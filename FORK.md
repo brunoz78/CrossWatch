@@ -14,6 +14,12 @@ Lizenz wie das Original: AGPL-3.0. Geändert ab Oktober 2026.
 - Neue Texte des Originals: `tools/i18n/locale_sync.py` ergänzt fehlende Schlüssel in
   `assets/locales/de` (aus `assets/i18n/de.js`, wo der englische Text bekannt ist) und listet den
   Rest; übersetzte Texte mit `--apply datei.json` eintragen.
+- Das Original hat die deutsche Übersetzung übernommen (cenodude/CrossWatch#1990). Beim Abgleich
+  gewinnen darum dessen `assets/locales/de/*.json` und `languages.json` (Merge-Treiber `theirs`,
+  im Workflow gesetzt); `locale_sync.py` schreibt danach Schweizer Schreibweise (ss statt ß).
+  Für einen Merge von Hand dasselbe einrichten:
+  `git config merge.theirs.driver 'cp %B %A'` und die beiden Zeilen aus dem Workflow in
+  `.git/info/attributes`.
 - Die ältere Laufzeit-Übersetzung (`assets/i18n/i18n.js` mit `assets/i18n/de.js`) bleibt als
   Rückfall für Texte, die das Original noch nicht über Schlüssel führt. `tools/i18n/extract.py`
   findet dort neue Texte, `tools/i18n/translate.py` übersetzt sie über die Claude-API.

@@ -4,7 +4,9 @@
 Fork addition. Every key of assets/locales/en/*.json gets a German text in the matching
 assets/locales/de/*.json. Existing German texts are kept. New keys are filled from the
 runtime dictionary assets/i18n/de.js when the English text is known there; the rest is
-listed so it can be translated (and then passed in with --apply).
+listed so it can be translated (and then passed in with --apply). Since the original ships
+its own German catalog, the fork takes that one on every merge (see fork-sync.yml) and this
+script only converts it to Swiss spelling (ss instead of ß) and fills keys it still lacks.
 
 Usage:
     python tools/i18n/locale_sync.py               # add new keys, print the open ones
@@ -74,6 +76,11 @@ def same_as_english(text: str) -> bool:
     return not words or all(w[0].isupper() and len(words) <= 2 and not w.islower() for w in words) and len(text) <= 24
 
 
+def swiss(text: str) -> str:
+    """Swiss spelling: the original's German catalog uses ß, this fork writes ss."""
+    return text.replace("ß", "ss").replace("ẞ", "SS")
+
+
 def load(lang: str) -> dict[str, dict]:
     folder = LOCALES / lang
     return {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in sorted(folder.glob("*.json"))}
@@ -115,7 +122,7 @@ def main() -> int:
             if value is None:
                 open_keys[key] = text
                 value = text  # English until translated, so the catalog stays complete
-            merged[key] = value
+            merged[key] = swiss(value)
         out[name] = rebuild(tree, merged)
     save(LANG, out)
 

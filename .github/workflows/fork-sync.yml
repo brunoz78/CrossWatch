@@ -52,6 +52,10 @@ jobs:
           TAG=$(gh api repos/cenodude/CrossWatch/releases/latest -q .tag_name)
           echo "Latest release of the original: $TAG"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          # The original ships German itself: on a merge its catalog and language list win,
+          # locale_sync.py then converts them to Swiss spelling (ss instead of ß).
+          git config merge.theirs.driver 'cp %B %A'
+          printf '%s\n' 'assets/locales/de/*.json merge=theirs' 'assets/locales/languages.json merge=theirs' >> .git/info/attributes
           git remote add upstream "$UPSTREAM"
           git fetch --quiet --no-tags upstream "refs/tags/$TAG:refs/tags/upstream-$TAG"
           REF="upstream-$TAG"

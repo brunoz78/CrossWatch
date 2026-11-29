@@ -47,7 +47,7 @@ def test_registry_lists_english_first_and_dutch() -> None:
     assert i18n.DEFAULT_LANGUAGE == "en"
 
 
-@pytest.mark.parametrize("code", ["en", "nl", "de"])
+@pytest.mark.parametrize("code", _codes())
 def test_catalog_files_are_valid_json_without_duplicate_keys(code: str) -> None:
     files = sorted((LOCALES / code).glob("*.json"))
     assert [path.stem for path in files] == ["app", "common", "media", "settings"]
