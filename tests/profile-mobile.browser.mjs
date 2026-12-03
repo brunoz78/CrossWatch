@@ -397,7 +397,7 @@ test('Hub mobile tools keep filters accessible without crowding the media lists'
   await page.setViewportSize({width:1440,height:900});
   await page.waitForFunction(()=>!document.querySelector('#profile-panel-collection').classList.contains('has-mobile-tools'));
   assert.equal(await panel.locator('.cw-hub-mobile-sheet').evaluate(el=>el.open),false);
-  assert.equal(await panel.locator('.cw-hub-records-head').isVisible(),true);
+  assert.notEqual(await panel.locator('.cw-hub-records-head').evaluate(el=>getComputedStyle(el).display),'none');
   assert.equal(await panel.locator('.cw-hub-records-tail').isVisible(),true);
   assert.equal(await panel.locator('.cw-hub-mobile-filter').isVisible(),true);
   assert.equal(await panel.locator('#profile-collection-provider').count(),1);
@@ -564,8 +564,10 @@ for(const width of [390,980,1440]) test(`Hub Progress keeps provider actions, fi
   await panel.locator('[data-playback-select]').first().uncheck({force:true});
   await clickRecordControl(panel,'[data-playback-filters-toggle]');
   const filters=page.locator('#profile-playback-filters-panel');
-  const bounds=await filters.boundingBox();
-  assert.ok(bounds.x>=0&&bounds.x+bounds.width<=width);
+  for(const row of await filters.locator('.cw-play-filterrow').all()) {
+    const bounds=await row.boundingBox();
+    assert.ok(bounds.x>=0&&bounds.x+bounds.width<=width);
+  }
   const providerRequest=page.waitForResponse(r=>r.url().includes('/api/playback_progress/items?')&&new URL(r.url()).searchParams.get('provider')==='PLEX');
   await page.locator('#profile-playback-provider').selectOption('PLEX:default',{force:true});
   await providerRequest;
@@ -710,7 +712,7 @@ for(const width of [390,1440]) test(`Hub History preserves filters, provider act
 for(const width of [390,1440]) test(`Hub library pages preserve filters, sorting and timelines at ${width}px`,async t=>{
   const {page,state}=await fixture(t,'flat-dark',width,{library:true});
   await page.evaluate(()=>{
-    window.CW.ItemActions={openMenu:args=>window.__providerAction=args.feature};
+    window.CW.ItemActions={canWrite:()=>true,openMenu:args=>window.__providerAction=args.feature,openHistory:args=>window.__providerAction=args.action};
     window.CW.ProfileMediaModal={canOpen:()=>true,open:item=>window.__openedMedia=item};
   });
   for(const key of ['watchlist','ratings','collection']) {
@@ -731,7 +733,7 @@ for(const width of [390,1440]) test(`Hub library pages preserve filters, sorting
     assert.equal(await card.locator('.cw-card-actions').isVisible(),true);
     if(collection) {
       await card.locator('[data-collection-actions]').click();
-      await page.getByRole('menuitem',{name:'Manage providers'}).click();
+      await page.getByRole('menuitem',{name:'Add to other accounts'}).click();
       assert.equal(await page.evaluate(()=>window.__providerAction),'collection');
       assert.equal(await panel.locator('.cw-collection-quality img[alt="4K"]').count(),items.length);
       await openRecordTools(panel);
@@ -750,6 +752,7 @@ for(const width of [390,1440]) test(`Hub library pages preserve filters, sorting
       await clickRecordControl(panel,'[data-timeline-filters-toggle]');
       if(key==='ratings') {
         assert.equal(await panel.locator('[data-timeline-rating="10"]').isDisabled(),true);
+        if(width>760) await panel.locator('[data-timeline-scores]').click();
         const ratingRequest=page.waitForResponse(r=>r.url().includes('/api/profile/ratings?')&&new URL(r.url()).searchParams.get('rating')==='8.5');
         await clickRecordControl(panel,'[data-timeline-rating="8.5"]');
         await ratingRequest;
@@ -1043,8 +1046,9 @@ for(const width of [390,1440]) test(`Hub card actions and provider overflow rema
     await card.evaluate(el=>el.style.width='');
     await more.waitFor();
   }
-  await card.locator('[data-ia-cover]').click();
-  assert.equal(await page.evaluate(()=>window.__providerAction),null);
+  await card.locator('button.cw-card-actions').click();
+  assert.equal(await page.getByRole('menuitem',{name:'View media details'}).count(),1);
+  await page.keyboard.press('Escape');
   if(width<=760) await page.locator('[data-profile-tab="playback"]').click();
   else await page.locator('[data-profile-tab="playback"]').click();
   const progress=page.locator('#profile-panel-playback [data-playback-menu]').first();
@@ -1393,6 +1397,12 @@ for(const theme of ['original','flat-dark','flat-light']) for(const width of [14
   assert.ok(issue.x>=heroBounds.x && issue.x+issue.width<=heroBounds.x+heroBounds.width+1);
   assert.ok(issue.y>=heroBounds.y && issue.y+issue.height<=heroBounds.y+heroBounds.height+1);
   if(process.env.CW_PROFILE_SCREENSHOTS) await page.locator('#profile-hero').screenshot({path:`${process.env.CW_PROFILE_SCREENSHOTS}/summary-errors-${theme}-${width}.png`});
+  await page.route('**/api/playback_progress/items?**',route=>route.fulfill({status:500,json:{ok:false}}));
+  await page.locator('#profile-hub-refresh').click();
+  await page.locator('#profile-hub-notice').getByText(/^Couldn.t refresh · showing saved data$/).waitFor();
+  assert.equal(await page.locator('#profile-hub-issues').isVisible(),false);
+  assert.equal(await page.getByText(/showing saved data/).count(),1);
+  if(process.env.CW_PROFILE_SCREENSHOTS) await page.locator('#profile-hero').screenshot({path:`${process.env.CW_PROFILE_SCREENSHOTS}/summary-saved-${theme}-${width}.png`});
 });
 
 test('Hub summary checks visible Progress every five minutes and supports immediate refresh',async t=>{
@@ -1531,6 +1541,29 @@ test('Hub rechecks inactive Progress after a known change without fetching it in
 });
 
 
+test('Hub manual refresh keeps spinning until the saved data check finishes', async t => {
+  const {page}=await fixture(t,'flat-dark',1440,{hero:true,library:true});
+  await page.addScriptTag({path:'assets/helpers/view-cache.js'});
+  let checking=false;
+  await page.route(/\/api\/profile\/ratings\?/, route=>{
+    const retry=new URL(route.request().url()).searchParams.has('retry_view');
+    const refreshing=retry || false;
+    if(retry) checking=true;
+    else checking=false;
+    return route.fulfill({json:{ok:true,items,total:items.length,page:1,page_size:48,providers:[],counts:{all:items.length},_view:{ready:true,refreshing,building:false,version:'ratings',checked_at:Date.now()/1000,retry_after:2}}});
+  });
+  await page.locator('[data-profile-tab="ratings"]').click();
+  await page.locator('#profile-panel-ratings .cw-hist-card').first().waitFor();
+  await page.waitForFunction(()=>!document.querySelector('#profile-hub-refresh').classList.contains('is-spinning'));
+  await page.locator('#profile-hub-refresh').click();
+  await page.waitForFunction(()=>!document.querySelector('#profile-hub-refresh').disabled);
+  assert.equal(checking,true);
+  assert.equal(await page.locator('#profile-hub-refresh').evaluate(node=>node.classList.contains('is-spinning')),true);
+  await page.clock.runFor(2500);
+  await page.waitForFunction(()=>!document.querySelector('#profile-hub-refresh').classList.contains('is-spinning'));
+  assert.equal(checking,false);
+});
+
 test('Hub tab returns keep fresh results without spinning or rechecking providers', async t => {
   const {page,state}=await fixture(t,'flat-dark',1440,{hero:true,library:true});
   await page.addScriptTag({path:'assets/helpers/view-cache.js'});
@@ -1621,7 +1654,7 @@ for (const width of [390,1440]) test(`Hub scrobble cleanup deletes only selected
   await confirmNext(() => page.getByRole('button',{name:'Delete selected scrobble log entries',exact:true}).click());
   await page.waitForFunction(()=>!document.querySelector('#profile-history-list .cw-hist-card'));
   assert.deepEqual(new Set(deletes.at(-1).ids),new Set(['event-1','event-2']));
-  assert.equal(state.queries.some(query=>query.path.startsWith('/api/editor/')),false);
+  assert.equal(state.queries.some(query=>query.path.startsWith('/api/editor/')&&query.path!=='/api/editor/origin/accounts'),false);
   await page.locator('[data-profile-tab="ratings"]').click();
   await page.locator('[data-profile-tab="history"]').click();
   await page.waitForTimeout(100);

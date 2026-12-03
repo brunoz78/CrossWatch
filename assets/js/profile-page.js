@@ -82,11 +82,17 @@
     return document.querySelector(`#profile-panel-${section}.active`);
   }
 
+  const hubSide = () => (accountPage ? null : window.CW?.HubSide || null);
   const HUB_REFRESH_MS = 5 * 60 * 1000;
   const hubSources = new Map();
   let hubRefreshing = false;
+  let hubForced = false;
+  let hubForceQueued = false;
+  let hubManualTab = "";
+  const HUB_SLOW_REQUEST_MS = 400;
   const hubLastAttempts = new Map();
   let hubEventPending = false;
+  let hubChangeTimer = 0;
   const hubRevisions = new Map();
   let hubMetricsSignature = "";
   let hubOverviewMetrics = [];
@@ -108,6 +114,10 @@
       hubSources.set(key, entry);
     }
     entry.url = url;
+    if (!entry.pending) {
+      entry.pendingSince = Date.now();
+      window.setTimeout(renderHubSummary, HUB_SLOW_REQUEST_MS + 50);
+    }
     entry.pending++;
     renderHubSummary();
     return entry;
@@ -117,7 +127,8 @@
     if (!entry) return;
     entry.pending = Math.max(0, entry.pending - 1);
     const meta = data?._view;
-    entry.refreshing = !failed && (!!meta?.refreshing || !!data?.loading?.length);
+    entry.refreshing = !failed && (!!(meta?.building ?? meta?.refreshing) || !!data?.loading?.length);
+    entry.checking = !failed && !meta?.error && !!meta?.refreshing;
     entry.errors = failed || meta?.error ? [{message:T("profile.refresh.savedData")}] : data?.errors || [];
     const checked = Number(data?.checked_at || meta?.checked_at || meta?.updated_at);
     if (checked > 0) entry.checked = checked * 1000;
@@ -154,7 +165,9 @@
       }
     }
     const entries = activeHubSources();
-    const busy = hubRefreshing || entries.some(entry => entry.refreshing || entry.pending);
+    const manual = hubManualTab === tab && entries.some(entry => entry.checking || entry.pending);
+    if (hubManualTab && !manual && !hubRefreshing) hubManualTab = "";
+    const busy = (hubRefreshing && hubForced) || manual || entries.some(entry => entry.refreshing || (entry.pending && (!entry.checked || Date.now() - entry.pendingSince >= HUB_SLOW_REQUEST_MS)));
     const pull = $(".cw-hub-pull-refresh");
     if (pull?.dataset.refreshing) {
       pull.classList.toggle("is-spinning", busy);
@@ -178,20 +191,38 @@
     const issueSignature = JSON.stringify(unique);
     if (issues.dataset.signature !== issueSignature) {
       issues.dataset.signature = issueSignature;
-      issues.hidden = !unique.length;
-      issues.querySelector("summary").textContent = unique.some(error => !error.provider) ? T("profile.refresh.savedData") : T("profile.refresh.providersFailed", { count: unique.length });
-      issues.querySelector("div").textContent = unique.map(error => [error.instance_label || error.provider_label || error.provider, error.message || T("profile.refresh.failed")].filter(Boolean).join(": ")).join("\n");
-      if (!unique.length) issues.open = false;
+      const failed = unique.filter(error => error.provider);
+      const notice = $("#profile-hub-notice");
+      notice.hidden = failed.length === unique.length;
+      notice.textContent = notice.hidden ? "" : T("profile.refresh.savedData");
+      issues.hidden = !failed.length;
+      issues.querySelector("summary").textContent = T("profile.refresh.providersFailed", { count: failed.length });
+      issues.querySelector("div").textContent = failed.map(error => [error.instance_label || error.provider_label || error.provider, error.message || T("profile.refresh.failed")].filter(Boolean).join(": ")).join("\n");
+      if (!failed.length) issues.open = false;
     }
   }
 
   async function refreshHub(force = false, changed = false) {
-    if (hubRefreshing || document.hidden) return;
+    if (document.hidden) return;
+    if (hubRefreshing) {
+      if (force) {
+        hubForced = true;
+        hubManualTab = activeHubTab();
+        hubForceQueued = true;
+        renderHubSummary();
+      }
+      return;
+    }
     const tab = activeHubTab();
     hubRefreshing = true;
+    hubForced = force;
+    if (force) hubManualTab = tab;
     hubEventPending = false;
     hubLastAttempts.set(`${profileCacheKey("summary")}:${tab}`, Date.now());
-    if (force || changed) activeHubSources().forEach(entry => window.CW?.ViewCache?.retry(entry.url));
+    if (force || changed) {
+      activeHubSources().forEach(entry => window.CW?.ViewCache?.retry(entry.url));
+      hubSide()?.markStale();
+    }
     renderHubSummary();
     try {
       if (tab === "overview") await Promise.allSettled([loadOverview({force}), loadProfileActivity({preserve:true})]);
@@ -200,7 +231,16 @@
       else await ({history:historyPanel, ratings:ratingsPanel, watchlist:watchlistPanel})[tab]?.refresh();
     } finally {
       hubRefreshing = false;
+      hubForced = false;
       renderHubSummary();
+      if (force || changed) {
+        hubSide()?.refresh();
+        refreshSideActivity();
+      }
+      if (hubForceQueued) {
+        hubForceQueued = false;
+        void refreshHub(true);
+      }
     }
   }
 
@@ -213,7 +253,19 @@
     if (entries.some(entry => Date.now() - entry.checked >= HUB_REFRESH_MS)) void refreshHub();
   }
 
+  function queueHubChange() {
+    clearTimeout(hubChangeTimer);
+    hubChangeTimer = setTimeout(() => {
+      invalidateLists();
+      playbackPanel?.invalidate();
+      hubEventPending = true;
+      checkHubFreshness();
+    }, 400);
+  }
+
   function wireHubSummary() {
+    window.addEventListener("cw:item-changed", queueHubChange);
+    window.addEventListener("cw:manual-watched-saved", queueHubChange);
     document.querySelectorAll('[id^="profile-"][id$="-metrics"]').forEach(host => {
       if (host.id === "profile-hub-metrics") return;
       host.hidden = true;
@@ -344,7 +396,9 @@
     try { localStorage.setItem(key, JSON.stringify({ t: Date.now(), payload })); } catch {}
   };
   function invalidateLists() {
+    clearTimeout(hubChangeTimer);
     window.CW?.ViewCache?.discard();
+    hubSide()?.markStale();
     overviewScope = "";
     try { sessionStorage.removeItem("cw.hub.lists.v1"); sessionStorage.removeItem("cw.tracker.lists.v1"); } catch {}
   }
@@ -499,6 +553,16 @@
     const s = sRaw === undefined ? -1 : Number(sRaw);
     const e = Number(item?.episode || item?.episode_number || item?.episode?.episode_number || 0);
     return s >= 0 && e ? `S${String(s).padStart(2, "0")}E${String(e).padStart(2, "0")}` : "";
+  };
+  const detailView = (item) => {
+    const type = String(item?.type || item?.media_type || "").toLowerCase();
+    const nested = objectOf(item?.episode);
+    const season = Number(item?.season ?? item?.season_number ?? nested.season_number ?? nested.season);
+    if (!Number.isInteger(season) || season < 0) return null;
+    if (type === "season") return { season };
+    if (!/^(episode|anime_episode)$/.test(type)) return null;
+    const episode = Number(item?.episode_number ?? nested.episode_number ?? nested.number ?? (typeof item?.episode === "object" ? NaN : item?.episode));
+    return Number.isInteger(episode) && episode >= 1 ? { season, episode } : null;
   };
   const poster = (item, size = "w342") => {
     const show = objectOf(item?.show || item?.series || item?.anime);
@@ -827,21 +891,49 @@
     if (feedRes.status === "fulfilled") writeCache(cacheKey, next);
   }
 
+  function openActivityRow(event) {
+    const row = event.target?.closest?.("[data-event-group-id]");
+    if (!row || !window.openEvents) return;
+    const groupId = String(row.dataset.eventGroupId || "").trim();
+    const domain = String(row.dataset.eventDomain || "sync").trim();
+    if (/^\d+$/.test(groupId)) {
+      window.openEvents({ groupId, domain, visibility: "all", mode: "grouped" });
+    } else {
+      window.openEvents();
+    }
+  }
+
+  const SIDE_ACTIVITY_LIMIT = 3;
+  const sideActivityAsked = new Map();
+
+  async function loadSideActivity(feature, key) {
+    sideActivityAsked.set(key, Date.now());
+    const params = new URLSearchParams({ limit: String(SIDE_ACTIVITY_LIMIT), visibility: "all", feature });
+    const userProfile = String(window.CW?.OverviewProfile?.id || "").trim();
+    if (userProfile) params.set("user_profile", userProfile);
+    const data = await api(`/api/events/feed?${params.toString()}`);
+    writeCache(key, { items: Array.isArray(data.items) ? data.items : [] });
+    hubSide()?.render();
+  }
+
+  function sideActivityHtml(feature) {
+    if (!feature) return "";
+    const key = profileCacheKey(`activity.${feature}`);
+    const recent = Date.now() - (sideActivityAsked.get(key) || 0) < OVERVIEW_CACHE_TTL_MS;
+    if (!recent && !readCache(key)) void loadSideActivity(feature, key).catch(() => {});
+    return (readCache(key, SNAPSHOT_RETENTION_MS)?.items || []).slice(0, SIDE_ACTIVITY_LIMIT).map(profileActivityRow).join("");
+  }
+
+  function refreshSideActivity() {
+    const feature = hubSide()?.feature();
+    if (feature) void loadSideActivity(feature, profileCacheKey(`activity.${feature}`)).catch(() => {});
+  }
+
   function wireProfileActivity() {
     $("#profile-activity-view-all")?.addEventListener("click", () => {
       if (window.openEvents) window.openEvents();
     });
-    $("#profile-activity")?.addEventListener("click", (event) => {
-      const row = event.target?.closest?.("[data-event-group-id]");
-      if (!row || !window.openEvents) return;
-      const groupId = String(row.dataset.eventGroupId || "").trim();
-      const domain = String(row.dataset.eventDomain || "sync").trim();
-      if (/^\d+$/.test(groupId)) {
-        window.openEvents({ groupId, domain, visibility: "all", mode: "grouped" });
-      } else {
-        window.openEvents();
-      }
-    });
+    $("#profile-activity")?.addEventListener("click", openActivityRow);
     window.addEventListener("cw:overview-profile-changed", () => {
       loadProfileActivity().catch(() => {
         const host = $("#profile-activity");
@@ -1134,6 +1226,7 @@
       poster_url: poster(item),
       backdrop_url: backdrop(item),
       episode_label: episodeOf(item),
+      detail_view: detailView(item) || item?.detail_view || null,
     };
   }
 
@@ -1292,7 +1385,7 @@
       if (current && modal?.canOpen?.(current)) {
         event?.preventDefault?.();
         event?.stopPropagation?.();
-        void modal.open(current);
+        void modal.open(current, { view: current.detail_view });
         return;
       }
       const open = window.CW?.WatchlistPreview?.openPreviewDrawer || window.openPreviewDrawer;
@@ -1310,10 +1403,35 @@
 
   let heroLastItem = null;
   let heroLiveItem = null;
+  let heroPickItem = null;
+  let heroPickTimer = 0;
   let heroMediaRequest = 0;
+  const HERO_PICK_MS = 150;
+
+  function setHeroPick(item) {
+    clearTimeout(heroPickTimer);
+    const mark = (value) => (value ? [value.type, value.tmdb || value.title, value.season, value.episode].join(":") : "");
+    if (mark(item) === mark(heroPickItem)) {
+      heroPickItem = item;
+      return;
+    }
+    heroPickTimer = setTimeout(() => {
+      heroPickItem = item;
+      renderHeroMedia();
+      paintHeroState();
+    }, item ? HERO_PICK_MS : 0);
+  }
+
+  function paintHeroState() {
+    const item = heroPickItem || heroLastItem;
+    const hero = $("#profile-hero");
+    paintHeroArt(item);
+    hero?.classList.toggle("has-last", !!item);
+    hero?.classList.toggle("no-last", !item);
+  }
 
   function renderHeroMedia() {
-    const item = heroLiveItem || heroLastItem;
+    const item = heroLiveItem || heroPickItem || heroLastItem;
     const host = $("#profile-hero-media");
     if (!host) return;
     const request = ++heroMediaRequest;
@@ -1389,11 +1507,8 @@
     const item = newestItem([...(scrobbleItems || []), ...(historyItems || [])]);
     heroLastItem = item;
     renderHeroMedia();
-    const hero = $("#profile-hero");
     const last = $(".cw-profile-last");
-    paintHeroArt(item);
-    hero?.classList.toggle("has-last", !!item);
-    hero?.classList.toggle("no-last", !item);
+    paintHeroState();
     last?.classList.toggle("hidden", !item);
     if (!item) {
       if (last) {
@@ -1805,6 +1920,7 @@
     shelfStats: null,
     shelfFilter: "",
     shelfLocations: [],
+    accounts: [],
     items: [],
     total: 0,
     pageCount: 1,
@@ -2015,18 +2131,14 @@
 
   function removeCollectionSelection() {
     if (!collectionSelectable() || !collectionState.selected.size) return;
-    const keys = new Set(collectionState.selected.keys());
-    recordRemoval.open({
+    removeInQuickAdd({
       kind: "collection",
-      mode: "editor",
-      noun: "title",
       entries: [...collectionState.selected.values()],
-      cards: () => [...($("#profile-collection-grid")?.querySelectorAll("article[data-collection-key]") || [])].filter((node) => keys.has(node.dataset.collectionKey)),
-      trigger: $("#profile-collection-bulk")?.querySelector("[data-collection-remove]"),
-      onDone: async (clean) => {
-        if (clean) collectionState.selected.clear();
-        await loadCollection({ quiet: true });
+      clearSelection: () => {
+        collectionState.selected.clear();
+        syncCollectionSelection();
       },
+      reload: () => loadCollection({ quiet: true }),
     });
   }
 
@@ -2261,7 +2373,9 @@
       ["season", "stacks", T("common.media.seasons")],
       ["episode", "play_circle", T("common.media.episodes")],
     ];
-    host.innerHTML = rows.map(([key, icon, label]) => {
+    const shown = rows.filter(([key], index) => !index || Number(counts[key]) > 0 || collectionState.type === key);
+    host.parentElement.hidden = shown.length < 2;
+    host.innerHTML = shown.map(([key, icon, label]) => {
       const count = Number(counts[key] || 0);
       return `<button class="${collectionState.type === key ? "active" : ""}" type="button" data-collection-type="${esc(key)}" aria-pressed="${collectionState.type === key}">
         <span class="material-symbols-rounded" aria-hidden="true">${esc(icon)}</span>
@@ -2624,6 +2738,32 @@
     renderCollectionProviders(data.providers || []);
     paintCollectionItems();
     renderCollectionPager(data);
+    collectionState.accounts = Array.isArray(data.providers) ? data.providers : [];
+    hubSide()?.listChanged("collection");
+  }
+
+  function clearCollectionFilters() {
+    Object.assign(collectionState, { type: "all", provider: "", sort: "collected_at", shelf: "synced", shelfFilter: "" });
+    collectionState.selected.clear();
+    for (const [id, value] of [["provider", ""], ["sort", "collected_at"]]) {
+      const select = $(`#profile-collection-${id}`);
+      if (select) select.value = value;
+    }
+    enhanceCollectionProviderSelect();
+    enhanceCollectionSortSelect();
+    renderShelfFilter();
+    saveCollectionPrefs();
+    syncCollectionViewButtons();
+    void loadCollection({ reset: true });
+  }
+
+  function collectionSideModel() {
+    return {
+      accounts: collectionState.accounts.map((row) => {
+        const value = String(row?.provider || "").toLowerCase();
+        return { provider: value, label: visibleProviderLabel(value) || value.toUpperCase(), count: Number(row?.count) || 0, value, active: collectionState.provider === value };
+      }),
+    };
   }
 
   function collectionPageNumbers(page, pageCount) {
@@ -2758,6 +2898,21 @@
 
   function wireCollection() {
     let searchTimer = null;
+    recordTools.set("collection", clearCollectionFilters);
+    hubSide()?.register("collection", {
+      feature: () => "collection",
+      item: (key) => collectionState.items.find((row) => String(row?.key || "") === key),
+      model: collectionSideModel,
+      filter: (kind, value) => {
+        if (kind !== "provider") return;
+        collectionState.provider = value;
+        const select = $("#profile-collection-provider");
+        if (select) select.value = value;
+        enhanceCollectionProviderSelect(select);
+        void loadCollection({ reset: true });
+      },
+      reload: () => loadCollection({ quiet: true }),
+    });
     collectionBar().wire();
     const collectionPanel = $("#profile-panel-collection");
     collectionPanel?.addEventListener("click", (event) => {
@@ -2768,9 +2923,13 @@
         const item = collectionState.items.find((entry) => String(entry.key) === action.dataset.collectionActions);
         if (!item) return;
         const card = action.closest("[data-collection-key]");
-        const entries = [{ label: T("profile.cards.viewDetails"), icon: "info", run: () => card?.querySelector("[data-profile-poster-key]")?.click() }];
-        if (collectionSelectable() && !item.shelf_only && window.CW?.ItemActions) entries.unshift({ label: T("profile.cards.manageProviders"), icon: "edit", run: () => window.CW.ItemActions.openMenu({ anchor: action, feature: "collection", item: { ...collectionSelectionEntry(item), tmdb: item.tmdb }, refs: { present: timelineEndpoints(collectionSelectionEntry(item).present), missing: [] }, fillMissing: true, scope: () => [card], onChanged: () => { invalidateLists(); return loadCollection({ quiet: true }); } }) });
-        openCardActions(action, entries, {title:item.title});
+        const reload = () => {
+          invalidateLists();
+          hubSide()?.refresh();
+          return loadCollection({ quiet: true });
+        };
+        const manage = collectionSelectable() && !item.shelf_only && window.CW?.ItemActions ? () => window.CW.ItemActions.openMenu({ anchor: action, feature: "collection", item: { ...collectionSelectionEntry(item), tmdb: item.tmdb }, refs: { present: timelineEndpoints(collectionSelectionEntry(item).present), missing: [] }, fillMissing: true, scope: () => [card], onChanged: reload }) : null;
+        openCardActions(action, hubCardEntries("collection", item, card, { reload, manage, anchor: action }), {title:item.title});
         return;
       }
       const pick = event.target?.closest?.("[data-collection-select]");
@@ -2952,7 +3111,7 @@
   }
 
   function cardActionsButton(attrs, label = T("profile.cards.actions")) {
-    return `<button type="button" class="cw-card-actions" ${attrs} title="${esc(label)}" aria-label="${esc(label)}" aria-haspopup="${attrs.includes("data-ia-cover") ? "dialog" : "menu"}"${attrs.includes("data-ia-cover") ? "" : ' aria-expanded="false"'}><span class="material-symbols-rounded" aria-hidden="true">more_horiz</span></button>`;
+    return `<button type="button" class="cw-card-actions" ${attrs} title="${esc(label)}" aria-label="${esc(label)}" aria-haspopup="menu" aria-expanded="false"><span class="material-symbols-rounded" aria-hidden="true">more_horiz</span></button>`;
   }
 
   function openCardActions(anchor, entries, options) {
@@ -3049,7 +3208,7 @@
     const state = conflict ? " is-conflict" : full ? " is-full" : "";
     const hint = conflict ? T("profile.coverage.scoresDiffer")
       : adjusted ? T("profile.coverage.scoresEquivalent") : T("profile.coverage.addRemove");
-    const labelHtml = cardActionsButton(actionable ? "data-ia-cover" : "data-hub-details", `${label}. ${hint}`);
+    const labelHtml = cardActionsButton("data-hub-details", `${label}. ${hint}`);
     return `<span class="cw-hist-coverage${state}"><span class="cw-hist-providers">${chips}</span>${labelHtml}</span>`;
   }
 
@@ -3252,374 +3411,218 @@
     return { load, get };
   })();
 
-  const recordRemoval = accountPage ? null : (() => {
-    const NOTES = {
-      history: { main: T("profile.remove.historyMain"), detail: T("profile.remove.historyDetail") },
-      ratings: { main: T("profile.remove.ratingsMain"), detail: T("profile.remove.restoreHint") },
-      collection: { main: T("profile.remove.collectionMain"), detail: T("profile.remove.restoreHint") },
-      watchlist: { main: T("profile.remove.watchlistMain"), detail: T("profile.remove.restoreHint") },
-    };
-    const PLACES = { history: "profile.remove.places.history", ratings: "profile.remove.places.ratings", collection: "profile.remove.places.collection", watchlist: "profile.remove.places.watchlist" };
-    const CONFIRM_MS = 4200;
-    const state = { ctx: null, targets: [], picked: new Set(), previewId: "", empty: null, busy: false, outcome: "", feedbackTimer: 0, armedUntil: 0, generation: 0 };
-    const emptyHtml = ({ icon = "info", title = "", text = "", tone = "", spin = false } = {}) => `<div class="cw-tl-remove-empty${tone ? ` is-${tone}` : ""}">
-        <span class="material-symbols-rounded${spin ? " is-spinning" : ""}" aria-hidden="true">${esc(icon)}</span>
-        <span class="cw-tl-remove-empty-copy"><strong>${esc(title)}</strong>${text ? `<small>${esc(text)}</small>` : ""}</span>
-      </div>`;
-    let armTimer = 0;
-    let wired = false;
-    const node = () => $("#profile-remove-dialog");
-    const part = (id) => $(`#profile-remove-${id}`);
-    const count = (value) => numberFmt.format(Number(value) || 0);
-    const targetKey = (target) => `${target.provider}:${target.instance}`;
-    const chosen = () => state.targets.filter((target) => state.picked.has(targetKey(target)));
-
-    function sendItem(entry) {
-      const out = { key: entry.key };
-      for (const field of ["type", "title", "year", "season", "episode"]) {
-        if (entry[field] != null && entry[field] !== "") out[field] = entry[field];
-      }
-      const raw = entry.ids && typeof entry.ids === "object" ? entry.ids : {};
-      const nested = raw.show_ids && typeof raw.show_ids === "object" ? raw.show_ids : {};
-      const extra = entry.show_ids && typeof entry.show_ids === "object" ? entry.show_ids : {};
-      const ids = Object.fromEntries(Object.entries(raw).filter(([, value]) => value != null && value !== "" && typeof value !== "object"));
-      const showIds = { ...nested, ...extra };
-      if (Object.keys(ids).length) out.ids = ids;
-      if (Object.keys(showIds).length) out.show_ids = showIds;
-      return out;
+  function removalItem(entry) {
+    const out = { key: entry.key };
+    for (const field of ["type", "title", "year", "season", "episode"]) {
+      if (entry[field] != null && entry[field] !== "") out[field] = entry[field];
     }
-
-    function removable(entry) {
-      const item = sendItem(entry);
-      const hasIds = [item.ids, item.show_ids].some((ids) => ids && Object.values(ids).some((value) => value != null && value !== ""));
-      if (!hasIds) return false;
-      const type = String(entry.type || "").toLowerCase();
-      if (type !== "episode" && type !== "season") return true;
-      const season = Number(entry.season);
-      if (!Number.isInteger(season) || season < 0) return false;
-      const episode = Number(entry.episode);
-      return type === "season" || (Number.isInteger(episode) && episode >= 1);
-    }
-
-    async function postJson(url, body, ms = 180000) {
-      const controller = typeof AbortController === "function" ? new AbortController() : null;
-      const timer = controller ? window.setTimeout(() => controller.abort("timeout"), ms) : 0;
-      try {
-        const res = await fetch(url, { method: "POST", cache: "no-store", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: controller?.signal });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error((typeof data?.detail === "string" && data.detail) || data?.error || `HTTP ${res.status}`);
-        return data;
-      } finally {
-        if (timer) window.clearTimeout(timer);
+    const raw = entry.ids && typeof entry.ids === "object" ? entry.ids : {};
+    const nested = raw.show_ids && typeof raw.show_ids === "object" ? raw.show_ids : {};
+    const extra = entry.show_ids && typeof entry.show_ids === "object" ? entry.show_ids : {};
+    const ids = Object.fromEntries(Object.entries(raw).filter(([, value]) => value != null && value !== "" && typeof value !== "object"));
+    if (!Object.keys(ids).length && entry.type !== "episode" && entry.type !== "season") {
+      for (const token of [entry.key, ...(Array.isArray(entry.aliases) ? entry.aliases : [])]) {
+        const match = /^(tmdb|imdb|tvdb|trakt|simkl|mal|anilist|kitsu|anidb):([^\s#@|:]+)(?:#show)?$/i.exec(String(token || "").trim());
+        if (match && !ids[match[1].toLowerCase()]) ids[match[1].toLowerCase()] = match[2];
       }
     }
+    const showIds = { ...nested, ...extra };
+    if (Object.keys(ids).length) out.ids = ids;
+    if (Object.keys(showIds).length) out.show_ids = showIds;
+    return out;
+  }
 
-    function watchlistTargets(entries) {
-      const map = new Map();
-      for (const entry of entries) {
-        for (const ref of timelineEndpoints(entry.present)) {
-          const key = targetKey(ref);
-          const target = map.get(key) || { provider: ref.provider, instance: ref.instance, label: "", instanceLabel: "", matched: 0, count: 0, entries: [] };
-          target.matched += 1;
-          target.count += 1;
-          target.entries.push(entry);
-          map.set(key, target);
-        }
-      }
-      return [...map.values()].sort((a, b) => a.provider.localeCompare(b.provider) || (a.instance !== "default") - (b.instance !== "default") || a.instance.localeCompare(b.instance));
+  function removableEntry(entry) {
+    const item = removalItem(entry);
+    const hasIds = [item.ids, item.show_ids].some((ids) => ids && Object.values(ids).some((value) => value != null && value !== ""));
+    if (!hasIds) return false;
+    const type = String(entry.type || "").toLowerCase();
+    if (type !== "episode" && type !== "season") return true;
+    const season = Number(entry.season);
+    if (!Number.isInteger(season) || season < 0) return false;
+    const episode = Number(entry.episode);
+    return type === "season" || (Number.isInteger(episode) && episode >= 1);
+  }
+
+  async function removalFetch(url, options = {}) {
+    const res = await fetch(url, { cache: "no-store", credentials: "same-origin", ...options });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const error = new Error((typeof data?.detail === "string" && data.detail) || data?.error || `HTTP ${res.status}`);
+      error.status = res.status;
+      throw error;
     }
+    return data;
+  }
 
-    function syncFeedback(button, fallback = "delete") {
-      if (!button) return;
-      const pending = state.busy && !state.outcome;
-      button.setAttribute("aria-busy", String(pending));
-      button.dataset.actionResult = state.outcome;
-      const icon = button.querySelector(".material-symbols-rounded");
-      if (icon) icon.textContent = pending ? "progress_activity" : state.outcome ? (state.outcome === "success" ? "check" : "close") : fallback;
-      const label = pending ? T("profile.phase.removing") : state.outcome === "success" ? T("profile.remove.completed") : state.outcome === "failure" ? T("profile.remove.failedIncomplete") : fallback === "warning" ? T("profile.remove.confirmRemoval") : T("common.actions.remove");
-      button.title = label;
-      button.setAttribute("aria-label", label);
+  function removeInQuickAdd({ kind, entries, liveCheck = false, clearSelection, reload }) {
+    const items = entries.filter(removableEntry);
+    if (!items.length) return void toast(T("profile.remove.empty.nothingText"), true);
+    if (typeof window.openManualWatchedModal !== "function") return;
+    const accounts = new Map();
+    if (liveCheck) {
+      for (const ref of items.flatMap((entry) => timelineEndpoints(entry.present))) accounts.set(`${ref.provider}:${ref.instance}`, { provider: ref.provider, instance: ref.instance });
     }
-
-    function syncActions() {
-      const dialog = node();
-      if (!dialog) return;
-      const records = chosen().reduce((sum, target) => sum + target.count, 0);
-      const armed = Date.now() < state.armedUntil;
-      const submit = dialog.querySelector("[data-remove-submit]");
-      if (submit) {
-        submit.disabled = state.busy || !records;
-        submit.classList.toggle("is-confirming", armed);
-        syncFeedback(submit, armed ? "warning" : "delete");
-        submit.lastElementChild.textContent = armed
-          ? T("profile.remove.confirmCount", { count: records })
-          : (records ? T("profile.remove.removeRecords", { count: records }) : T("common.actions.remove"));
-      }
-      if (state.ctx?.trigger) {
-        state.ctx.trigger.disabled = state.busy;
-        syncFeedback(state.ctx.trigger);
-      }
-      const all = dialog.querySelector("[data-remove-all]");
-      if (all) {
-        all.disabled = state.busy || !state.targets.length;
-        all.textContent = state.targets.length && state.targets.every((target) => state.picked.has(targetKey(target))) ? T("common.selection.selectNone") : T("common.selection.selectAll");
-      }
-      dialog.querySelectorAll("[data-remove-close]").forEach((button) => {
-        button.disabled = state.busy;
-      });
-    }
-
-    function render() {
-      const list = part("targets");
-      if (!list) return;
-      list.innerHTML = state.targets.length ? state.targets.map((target) => {
-        const key = targetKey(target);
-        const on = state.picked.has(key);
-        const name = target.label || visibleProviderLabel(target.provider) || target.provider;
-        const profile = target.instanceLabel || providerInstanceLabels.get(target.provider, target.instance);
-        return `<label class="cw-tl-remove-target${on ? " is-on" : ""}">
-          <input type="checkbox" data-remove-target="${esc(key)}"${on ? " checked" : ""}${state.busy ? " disabled" : ""}>
-          ${providerIconHtml(target.provider)}
-          <span class="cw-tl-remove-copy"><strong>${esc(name)}</strong><small>${esc(profile)} · ${count(target.matched)} selected</small></span>
-        </label>`;
-      }).join("") : emptyHtml(state.empty || {});
-      syncActions();
-    }
-
-    async function loadTargets() {
-      const ctx = state.ctx;
-      const generation = ++state.generation;
-      state.targets = [];
-      state.previewId = "";
-      if (!ctx.entries.length) {
-        state.empty = { icon: "link_off", title: T("profile.remove.empty.nothingTitle"), text: T("profile.remove.empty.nothingText") };
-      } else if (ctx.mode === "watchlist") {
-        state.targets = watchlistTargets(ctx.entries);
-        state.empty = { icon: "bookmark_remove", title: T("profile.remove.empty.notOnWatchlistTitle"), text: T("profile.remove.empty.notOnWatchlistText") };
-      } else {
-        state.empty = { icon: "progress_activity", title: T("dashboard.status.checking"), text: T("profile.remove.empty.lookingUp"), spin: true };
-        render();
-        try {
-          const data = await postJson("/api/editor/send/preview", { kind: ctx.kind, items: ctx.entries.map(sendItem) }, 60000);
-          if (generation !== state.generation) return;
-          state.previewId = String(data.preview_id || "");
-          state.targets = (Array.isArray(data.providers) ? data.providers : []).map((row) => ({
-            provider: String(row.provider || "").toUpperCase(),
-            instance: String(row.instance || "default"),
-            label: row.label || row.display || "",
-            instanceLabel: row.instance_label || "",
-            matched: Number(row.matched) || 0,
-            count: Number(row.count) || 0,
-          }));
-          state.empty = data.empty_reason === "pair_baseline_unavailable"
-            ? { icon: "sync_problem", tone: "warn", title: T("profile.remove.empty.runPairsTitle"), text: T("profile.remove.empty.runPairsText") }
-            : { icon: "search_off", title: T("profile.remove.empty.noMatchTitle"), text: T("profile.remove.empty.noMatchText") };
-        } catch (e) {
-          if (generation !== state.generation) return;
-          state.empty = { icon: "error", tone: "bad", title: T("profile.remove.empty.checkFailedTitle"), text: e.message || T("profile.remove.empty.tryAgain") };
-        }
-      }
-      if (state.autoPick && state.targets.length) {
-        state.picked = new Set(state.targets.map(targetKey));
-        state.autoPick = false;
-      }
-      state.picked = new Set([...state.picked].filter((key) => state.targets.some((target) => targetKey(target) === key)));
-      render();
-    }
-
-    async function removeEditor(ctx, targets) {
-      const data = await postJson("/api/editor/send", {
-        kind: ctx.kind,
-        operation: "remove",
-        confirmed: true,
-        preview_id: state.previewId,
-        providers: targets.map(({ provider, instance }) => ({ provider, instance })),
-        items: ctx.entries.map(sendItem),
-      });
-      return (Array.isArray(data.results) ? data.results : []).map((row) => ({
-        provider: String(row.provider || "").toUpperCase(),
-        instance: String(row.instance || "default"),
-        label: row.display || row.label || "",
-        removed: Number(row.result?.removed ?? row.result?.confirmed) || 0,
-        skipped: Number(row.result?.skipped) || 0,
-        unresolved: Number(row.result?.unresolved) || 0,
-        error: row.error ? T("profile.remove.failed") : "",
-      }));
-    }
-
-    async function removeWatchlist(targets) {
-      const rows = [];
-      for (const target of targets) {
-        let removed = 0;
-        let error = "";
-        for (let start = 0; start < target.entries.length; start += 50) {
-          const keys = target.entries.slice(start, start + 50).map((entry) => (entry.aliases.length ? { key: entry.key, aliases: entry.aliases } : { key: entry.key }));
-          try {
-            const data = await postJson("/api/watchlist/delete", { provider: target.provider, provider_instance: target.instance, keys });
-            removed += Number(data?.deleted_ok) || 0;
-            if (data?.error) error = String(data.error);
-          } catch (e) {
-            error = e.message || T("profile.remove.failed");
-          }
-        }
-        rows.push({ provider: target.provider, instance: target.instance, label: "", removed, skipped: Math.max(0, target.entries.length - removed), unresolved: 0, error });
-      }
-      return rows;
-    }
-
-    function resultHtml(rows) {
-      return rows.map((row) => {
-        const name = row.label || visibleProviderLabel(row.provider) || row.provider;
-        const parts = [`${count(row.removed)} removed`];
-        if (row.skipped) parts.push(`${count(row.skipped)} not found`);
-        if (row.unresolved) parts.push(`${count(row.unresolved)} unresolved`);
-        const bad = !!row.error || row.unresolved > 0;
-        return `<div class="cw-tl-remove-line${bad ? " is-bad" : ""}">
-          <span class="material-symbols-rounded" aria-hidden="true">${row.error ? "error" : bad ? "warning" : "check_circle"}</span>
-          <strong>${esc(name)}</strong><small>${esc(providerInstanceLabels.get(row.provider, row.instance))}</small>
-          <span>${esc(row.error || parts.join(", "))}</span>
-        </div>`;
-      }).join("");
-    }
-
-    async function submit() {
-      const ctx = state.ctx;
-      const targets = chosen();
-      if (!ctx || state.busy || !targets.length) return;
-      if (Date.now() >= state.armedUntil) {
-        clearTimeout(state.feedbackTimer);
-        state.outcome = "";
-        state.armedUntil = Date.now() + CONFIRM_MS;
-        clearTimeout(armTimer);
-        armTimer = setTimeout(() => {
-          state.armedUntil = 0;
-          syncActions();
-        }, CONFIRM_MS);
-        syncActions();
-        return;
-      }
-      state.armedUntil = 0;
-      clearTimeout(armTimer);
-      clearTimeout(state.feedbackTimer);
-      state.outcome = "";
-      state.busy = true;
-      const markCards = (phase) => (ctx.cards?.() || []).forEach((card) => setRecordPhase(card, phase));
-      part("error").textContent = "";
-      part("result").innerHTML = `<div class="cw-tl-remove-line is-running"><span class="material-symbols-rounded" aria-hidden="true">progress_activity</span><span>${TH("profile.page.removingFrom", {count: targets.length, n: count(targets.length)})}</span></div>`;
-      render();
-      markCards("working");
-      let rows = null;
-      try {
-        rows = ctx.mode === "watchlist" ? await removeWatchlist(targets) : await removeEditor(ctx, targets);
-        const removed = rows.reduce((sum, row) => sum + row.removed, 0);
-        const clean = removed > 0 && rows.length === targets.length && rows.every((row) => !row.error && !row.unresolved && !row.skipped);
-        state.outcome = clean ? "success" : "failure";
-        markCards(removed ? "leaving" : "failed");
-        part("result").innerHTML = resultHtml(rows);
-        syncActions();
-        toast(removed ? T("profile.remove.removedRecords", { count: removed }) : T("profile.remove.nothingRemoved"), !removed);
-        await new Promise((resolve) => setTimeout(resolve, 750));
-        await ctx.onDone?.(clean);
-        if (clean) state.picked = new Set();
-        if (ctx.mode === "watchlist") {
-          if (clean) {
-            state.targets = [];
-            state.empty = { icon: "task_alt", tone: "good", title: T("common.status.done"), text: T("profile.remove.doneText") };
-          }
-        } else {
-          await loadTargets();
-        }
-      } catch (e) {
-        state.outcome = "failure";
-        markCards("failed");
-        part("error").textContent = e.message || T("profile.remove.failed");
-        if (!rows) part("result").innerHTML = "";
-      } finally {
-        state.busy = false;
-        render();
-        state.feedbackTimer = setTimeout(() => {
-          state.outcome = "";
-          syncActions();
-          markCards("");
-        }, 2000);
-      }
-    }
-
-    function wire() {
-      const dialog = node();
-      if (!dialog || wired) return;
-      wired = true;
-      dialog.addEventListener("change", (event) => {
-        const box = event.target?.closest?.("[data-remove-target]");
-        if (!box) return;
-        if (box.checked) state.picked.add(box.dataset.removeTarget);
-        else state.picked.delete(box.dataset.removeTarget);
-        state.armedUntil = 0;
-        render();
-      });
-      dialog.addEventListener("click", (event) => {
-        if (event.target?.closest?.("[data-remove-submit]")) {
-          void submit();
-          return;
-        }
-        if (event.target?.closest?.("[data-remove-all]")) {
-          const all = state.targets.every((target) => state.picked.has(targetKey(target)));
-          state.picked = all ? new Set() : new Set(state.targets.map(targetKey));
-          state.armedUntil = 0;
-          render();
-        }
-      });
-      dialog.addEventListener("cancel", (event) => {
-        if (state.busy) event.preventDefault();
-      });
-      dialog.addEventListener("close", () => {
-        state.generation += 1;
-        state.armedUntil = 0;
-        clearTimeout(armTimer);
-      });
-    }
-
-    function open(options) {
-      const dialog = node();
-      if (!dialog || state.busy || dialog.open) return;
-      const all = (options.entries || []).filter((entry) => entry?.key);
-      if (!all.length) return;
-      wire();
-      const usable = options.mode === "watchlist" ? all : all.filter(removable);
-      const entries = usable.slice(0, RECORD_SELECTION_MAX);
-      const skipped = all.length - usable.length;
-      const noun = options.noun || "item";
-      clearTimeout(state.feedbackTimer);
-      state.outcome = "";
-      syncActions();
-      state.ctx = { ...options, entries };
-      state.picked = new Set();
-      state.autoPick = true;
-      state.armedUntil = 0;
-      part("sub").textContent = [
-        T("profile.remove.about", { items: T(`profile.nouns.selected.${noun}`, { count: entries.length }), place: T(PLACES[options.kind] || "profile.remove.places.providers") }),
-        usable.length > entries.length ? T("profile.remove.onlyFirst", { count: entries.length }) : "",
-        skipped ? T("profile.remove.skipped", { count: skipped }) : "",
-      ].filter(Boolean).join(" ");
-      const note = NOTES[options.kind];
-      part("note").hidden = !note;
-      part("note-main").textContent = note?.main || "";
-      part("note-detail").textContent = note?.detail || "";
-      part("error").textContent = "";
-      part("result").innerHTML = "";
-      if (!dialog.open) if (!window.CW?.MobileUI?.openDialog(dialog)) dialog.showModal();
-      Promise.resolve(providerInstanceLabels.load()).then(() => {
-        if (!state.busy && dialog.open) render();
-      }).catch(() => {});
-      void loadTargets();
-    }
-
-    return { open };
-  })();
+    void window.openManualWatchedModal({ mode: "rows", rowsCtx: {
+      state: { kind },
+      operation: "remove",
+      selectedRowsForSend: (operation = "add") => (operation === "remove" ? items : []),
+      rowToSendItem: removalItem,
+      fetchJSON: removalFetch,
+      liveCheck: () => [...accounts.values()],
+      clearSelection,
+      loadState: reload,
+    } });
+  }
 
   function createMonthBar(options) {
     const monthFmt = timelineFormatter({ month: "long", year: "numeric", timeZone: "UTC" });
     return window.CW.MonthBar.create({ ...options, monthLabel: (year, month) => monthFmt(Date.UTC(year, month - 1, 1) / 1000) });
+  }
+
+  const recordTools = new Map();
+  const accountName = (ref) => {
+    const name = visibleProviderLabel(ref.provider) || String(ref.provider || "");
+    const instance = String(ref.instance || "default");
+    return instance === "default" ? name : `${name} · ${providerInstanceLabels.get(ref.provider, instance)}`;
+  };
+
+  function sideRowHtml(tab, raw) {
+    if (String(raw.key || "").startsWith("scrobble:")) {
+      const source = timelineEndpoints([raw.source])[0] || null;
+      const sinks = timelineEndpoints(raw.targets).filter((ref) => !source || `${ref.provider}:${ref.instance}` !== `${source.provider}:${source.instance}`);
+      const arrow = `<span class="material-symbols-rounded cw-hist-route-arrow" aria-hidden="true">arrow_forward</span>`;
+      const to = sinks.length ? `${arrow}${providerChipStrip(sinks.map((ref) => timelineChipEntry(ref, "sink")), "cw-hist-provider")}` : `<span>${TH("profile.scrobble.notSent")}</span>`;
+      return { route: true, html: `${source ? timelineProviderChip(source, "source") : ""}${to}` };
+    }
+    if (!["history", "ratings", "watchlist"].includes(tab)) return null;
+    const action = canWriteRecords() && raw.coverage_comparable !== false && !!window.CW?.ItemActions;
+    const chips = [
+      ...timelineEndpoints(raw.present).map((ref) => timelineChipEntry(ref, "present", { action, rating: tab === "ratings" ? ref.rating : null })),
+      ...timelineEndpoints(raw.missing).map((ref) => timelineChipEntry(ref, "missing", { action })),
+    ];
+    return chips.length ? { html: providerChipStrip(chips, "cw-hist-provider") } : null;
+  }
+
+  const ORIGIN_FEATURES = { history: "history", ratings: "ratings", watchlist: "watchlist", collection: "collection", playback: "progress" };
+  let originAccounts = null;
+
+  async function loadOriginAccounts() {
+    if (!canWriteRecords()) return;
+    const key = profileCacheKey("origins");
+    originAccounts = readCache(key);
+    if (!originAccounts) {
+      const data = await api("/api/editor/origin/accounts");
+      originAccounts = data.accounts || {};
+      writeCache(key, originAccounts);
+    }
+    hubSide()?.render();
+  }
+
+  function itemAccounts(tab, item) {
+    if (String(item.key || "").startsWith("scrobble:") || tab === "scrobble") return timelineEndpoints([item.source, ...(Array.isArray(item.targets) ? item.targets : [])]);
+    if (tab === "playback") return timelineEndpoints((Array.isArray(item.records) && item.records.length ? item.records : [item]).map((row) => ({ provider: row.provider, instance: row.instance_id || "default" })));
+    return timelineEndpoints(tab === "collection" ? collectionSelectionEntry(item).present : item.present);
+  }
+
+  function originRefs(tab, item) {
+    const fed = originAccounts?.[ORIGIN_FEATURES[tab]];
+    if (!item || !Array.isArray(fed) || !canWriteRecords()) return [];
+    const allowed = new Set(fed.map((ref) => `${ref.provider}:${ref.instance}`));
+    return itemAccounts(tab, item).filter((ref) => allowed.has(`${ref.provider}:${ref.instance}`));
+  }
+
+  function originItem(item) {
+    const raw = objectOf(item.ids);
+    const scalar = (ids) => Object.fromEntries(Object.entries(objectOf(ids)).filter(([, value]) => value != null && value !== "" && typeof value !== "object"));
+    const out = { type: String(item.type || item.media_type || ""), title: titleOf(item), ids: scalar(raw) };
+    const showIds = { ...scalar(raw.show_ids), ...scalar(item.show_ids) };
+    if (out.type === "anime_episode") out.type = "episode";
+    if (Object.keys(showIds).length) out.show_ids = showIds;
+    for (const field of ["year", "season", "episode", "series_title"]) if (item[field] != null && item[field] !== "") out[field] = item[field];
+    return out;
+  }
+
+  let originSeq = 0;
+  async function showOrigin(tab, item, ref) {
+    const dialog = $("#profile-origin-dialog"), body = $("#profile-origin-body");
+    if (!dialog || !body) return;
+    const seq = ++originSeq;
+    $("#profile-origin-sub").textContent = accountName(ref);
+    body.textContent = T("editor.origin.looking");
+    if (!dialog.open && !window.CW?.MobileUI?.openDialog(dialog)) dialog.showModal();
+    try {
+      const [{ renderItemOrigin }, res] = await Promise.all([
+        import(`/assets/js/editor/origin.js${hubAssetVersion ? `?v=${encodeURIComponent(hubAssetVersion)}` : ""}`),
+        fetch("/api/editor/origin", { method: "POST", credentials: "same-origin", cache: "no-store", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ provider: ref.provider, instance: ref.instance, feature: ORIGIN_FEATURES[tab], original: originItem(item) }) }),
+      ]);
+      const data = await res.json().catch(() => null);
+      if (seq !== originSeq) return;
+      if (!res.ok || !data) throw new Error(typeof data?.detail === "string" ? data.detail : "");
+      renderItemOrigin(body, data, { snapshot: ref.provider, instance: ref.instance });
+    } catch (error) {
+      if (seq === originSeq) body.textContent = error?.message || T("editor.origin.failed");
+    }
+  }
+
+  function openOrigin(tab, item, anchor) {
+    const refs = originRefs(tab, item);
+    if (refs.length < 2) {
+      if (refs.length) void showOrigin(tab, item, refs[0]);
+      return;
+    }
+    window.setTimeout(() => openCardActions(anchor, refs.map((ref) => ({ label: accountName(ref), icon: "account_circle", run: () => void showOrigin(tab, item, ref) })), { title: T("editor.table.origin") }), 0);
+  }
+
+  const originEntry = (tab, item, anchor) => (originRefs(tab, item).length ? [{ label: T("editor.table.origin"), icon: "alt_route", run: () => openOrigin(tab, item, anchor) }] : []);
+
+  let shelfEditorLoad = null;
+  const hubAssetVersion = (() => { try { return new URL(document.currentScript?.src || location.href).searchParams.get("v") || ""; } catch { return ""; } })();
+
+  async function openShelfEditor(media) {
+    shelfEditorLoad ||= window.CW?.ShelfEditor ? Promise.resolve() : new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = `/assets/js/shelf-editor.js${hubAssetVersion ? `?v=${encodeURIComponent(hubAssetVersion)}` : ""}`;
+      script.onload = resolve;
+      script.onerror = reject;
+      document.head.appendChild(script);
+    }).catch(() => { shelfEditorLoad = null; });
+    await shelfEditorLoad;
+    window.CW?.ShelfEditor?.open({ type: media.type === "movie" ? "movie" : "tv", id: media.tmdb, title: media.title, year: media.year || "", ids: { tmdb: media.tmdb }, canEdit: canWriteRecords() });
+  }
+
+  function hubCardEntries(kind, item, card, { reload, manage = null, anchor = null } = {}) {
+    const media = posterItems.get(card?.querySelector("[data-profile-poster-key]")?.dataset.profilePosterKey || "");
+    const entries = [{ label: T("profile.cards.viewDetails"), icon: "info", run: () => openCardDetails(card) }];
+    const actions = canWriteRecords() && window.CW?.ItemActions?.canWrite?.() ? window.CW.ItemActions : null;
+    if (!actions?.openHistory || !item || !media) return entries;
+    if (!media.tmdb) {
+      if (manage) entries.push({ label: T("profile.cards.manageProviders"), icon: "edit", run: manage });
+      return entries;
+    }
+    const title = { type: media.type, title: media.title, year: media.year || "", ids: { tmdb: media.tmdb }, tmdb: media.tmdb };
+    const season = media.type === "show" && item.season != null ? Number(item.season) : null;
+    const episode = season != null && item.episode != null ? Number(item.episode) : null;
+    const part = season == null ? title : { ...title, type: episode == null ? "season" : "episode", season, ...(episode == null ? {} : { episode }), show_ids: { tmdb: media.tmdb } };
+    const quick = (options, target = part) => () => void actions.openHistory({ item: target, itemAccounts: itemAccounts(kind, item), onChanged: reload, ...options });
+    const rating = kind === "ratings" ? item.rating : item.user_rating ?? null;
+    const missing = item.coverage_comparable === false ? [] : timelineEndpoints(item.missing);
+    const dated = part.type === "movie" || part.type === "episode" ? epochOf(item.sort_epoch) : 0;
+    const watch = { label: T(kind === "history" || kind === "scrobble" ? "tracker.actions.logRewatch" : "profile.cards.addWatch"), icon: kind === "history" || kind === "scrobble" ? "replay" : "add_circle", run: quick({ action: "history", direct: true }) };
+    const rate = { label: T(rating != null ? "tracker.actions.editRating" : "tracker.actions.rate"), icon: rating != null ? "edit" : "star", run: quick({ mode: "rate", rating }) };
+    const list = { label: T("profile.side.addWatchlist"), icon: "bookmark_add", run: quick({ action: "watchlist", direct: true }, title) };
+    const fill = (options) => (missing.length ? [{ label: T("profile.cards.addMissing"), icon: "library_add", run: quick({ direct: true, accounts: missing, ...options }) }] : []);
+    const origin = anchor ? originEntry(kind, item, anchor) : [];
+    const remove = (removeKind, label, target = part) => ({ label: T(label), icon: "delete", danger: true, run: quick({ mode: "remove", removeKind }, target) });
+    if (kind === "history") entries.push(watch, rate, list, ...fill({ action: "history", sameEpoch: dated }), ...(media.type === "show" ? [{ label: T("profile.media.manageWatches"), icon: "history", run: quick({ action: "history", start: "details" }, title) }] : []), ...origin, remove("history", "profile.cards.removeWatches"));
+    else if (kind === "ratings") entries.push(rate, watch, list, ...fill({ mode: "rate", rating }), ...origin, remove("rating", "profile.cards.removeRating"));
+    else if (kind === "watchlist") entries.push(watch, rate, ...fill({ action: "watchlist" }), ...origin, remove("watchlist", "profile.cards.removeWatchlist", title));
+    else if (kind === "collection") {
+      const shelf = window.CW?.Shelf?.peek?.(media.type === "movie" ? "movie" : "tv", media.tmdb);
+      entries.push(watch, rate, list, { label: T(shelf ? "tracker.actions.editShelf" : "tracker.actions.addShelf"), icon: "shelves", run: () => void openShelfEditor(media) });
+      if (!item.shelf_only) entries.push({ label: T("profile.cards.addOther"), icon: "library_add", run: quick({ action: "collection", direct: true, itemAccounts: [], pickAccounts: true }, title) }, ...origin, remove("collection", "profile.cards.removeCollection", title));
+    } else if (kind === "scrobble") entries.push(watch, rate);
+    return entries;
   }
 
   function createTimelinePanel(cfg) {
@@ -3641,14 +3644,20 @@
       type: "all",
       provider: "",
       coverage: "all",
+      missing: "",
+      sort: "recent",
       rating: "",
       search: "",
+      endpoints: [],
+      stats: {},
+      counts: {},
       page: 1,
       pageSize: TIMELINE_PAGE_SIZES.includes(Number(prefs.pageSize)) ? Number(prefs.pageSize) : 48,
       pageCount: 1,
       view: prefs.view === "list" ? "list" : "grid",
       zoom: Number.isInteger(prefs.zoom) && prefs.zoom >= 0 && prefs.zoom < TIMELINE_ZOOM_STEPS.length ? prefs.zoom : 0,
       timeline: prefs.timeline === true,
+      showScores: prefs.showScores === true,
       months: [],
       items: [],
       total: 0,
@@ -3656,17 +3665,19 @@
       removingLog: false,
     };
     setupResponsivePaging(state, prefs);
+    const STATE_FIELDS = ["source", "type", "provider", "coverage", "missing", "sort", "rating", "search", "page"];
     let scoresSignature = "";
     const meta = () => cfg.sources[state.source];
     const count = (value) => numberFmt.format(Number(value) || 0);
     const noun = (value) => T(`profile.nouns.${meta().noun}`, { count: Number(value) || 0 });
+    const dated = () => state.sort === "recent" || state.sort === "oldest";
     const selectable = () => !!cfg.selectable && canWriteRecords();
     const selectionKey = (item) => String(item?.key || "");
     const selectionEntry = selectionFields;
 
     function savePrefs() {
       try {
-        window.localStorage?.setItem(cfg.prefsKey, JSON.stringify({ source: state.source, view: state.view, pageSize: state.desktopPageSize, mobilePageSize: state.mobilePageSize, zoom: state.zoom, timeline: state.timeline }));
+        window.localStorage?.setItem(cfg.prefsKey, JSON.stringify({ source: state.source, view: state.view, pageSize: state.desktopPageSize, mobilePageSize: state.mobilePageSize, zoom: state.zoom, showScores: state.showScores, timeline: state.timeline }));
       } catch {}
     }
 
@@ -3677,16 +3688,19 @@
       return mode === "route" ? timelineRoute(item) : timelineCoverage(item, mode === "ratings", !!itemActions());
     }
 
-    function openItemActions(node) {
+    function openItemActions(node, card = node.closest("[data-timeline-key]")) {
       const actions = itemActions();
-      const card = node.closest("[data-timeline-key]");
       const item = card ? state.items.find((row) => selectionKey(row) === card.dataset.timelineKey) : null;
       if (!actions || !item) return;
       const feature = meta().removeKind;
       const [provider, ...instance] = String(node.dataset.iaRef || "").split(":");
       const entry = { ...selectionEntry(item), tmdb: item.tmdb };
       const tmdb = String(item.ids?.tmdb || item.tmdb || "");
-      const reload = () => { invalidateLists(); return load({ quiet: true }); };
+      const reload = () => {
+        invalidateLists();
+        hubSide()?.refresh();
+        return load({ quiet: true });
+      };
       const movie = String(item.type || "").toLowerCase() === "movie";
       void actions.openMenu({
         anchor: node.hidden ? node.closest(".cw-provider-strip")?.querySelector("[data-provider-overflow]") || node : node,
@@ -3699,9 +3713,9 @@
         scope: () => [card],
         onChanged: reload,
         openHistory: feature === "history" && movie && tmdb
-          ? () => actions.openHistory({ item: entry, poster: `/art/tmdb/movie/${encodeURIComponent(tmdb)}?fallback=2&size=w342${window.CW?.ArtChoice?.param?.("movie", tmdb) || ""}`, onChanged: reload })
+          ? () => actions.openHistory({ item: entry, start: "details", itemAccounts: timelineEndpoints(item.present), poster: `/art/tmdb/movie/${encodeURIComponent(tmdb)}?fallback=2&size=w342${window.CW?.ArtChoice?.param?.("movie", tmdb) || ""}`, onChanged: reload })
           : null,
-        openDetails: card.querySelector("[data-profile-poster-key]") ? () => card.querySelector("[data-profile-poster-key]")?.click() : null,
+        openDetails: card.querySelector("[data-profile-poster-key]") ? () => openCardDetails(card) : null,
       });
     }
 
@@ -3876,18 +3890,15 @@
     function removeSelected() {
       if (!selectable() || !state.selected.size) return;
       if (state.source === "scrobble") return void removeScrobbleLog([...state.selected.values()]);
-      const keys = new Set(state.selected.keys());
-      recordRemoval.open({
+      removeInQuickAdd({
         kind: meta().removeKind,
-        mode: cfg.removeMode || "editor",
-        noun: meta().noun,
         entries: [...state.selected.values()],
-        cards: () => [...(q("list")?.querySelectorAll("article[data-timeline-key]") || [])].filter((node) => keys.has(node.dataset.timelineKey)),
-        trigger: q("bulk")?.querySelector("[data-timeline-remove]"),
-        onDone: async (clean) => {
-          if (clean) state.selected.clear();
-          await load({ quiet: true });
+        liveCheck: cfg.removeMode === "watchlist",
+        clearSelection: () => {
+          state.selected.clear();
+          syncSelection();
         },
+        reload: () => load({ quiet: true }),
       });
     }
 
@@ -3902,6 +3913,8 @@
         page_size: String(state.pageSize),
       });
       if (meta().scores && state.rating) params.set("rating", state.rating);
+      if (meta().coverage && state.missing) params.set("missing", state.missing);
+      if (state.sort !== "recent") params.set("sort", state.sort);
       return params;
     }
 
@@ -3916,10 +3929,8 @@
         syncSelection();
         return;
       }
-      const timeFmt = timelineFormatter({ hour: "2-digit", minute: "2-digit" });
-      const render = (item) => (list ? row(item, timeFmt) : card(item, timeFmt));
       const groups = [];
-      if (state.timeline) {
+      if (state.timeline && dated()) {
         for (const item of state.items) {
           const epoch = epochOf(item?.sort_epoch);
           const key = timelineDayKey(epoch);
@@ -3928,7 +3939,10 @@
           else groups.push({ key, epoch, items: [item] });
         }
       }
-      if (!groups.some((group) => group.epoch)) {
+      const grouped = groups.some((group) => group.epoch);
+      const timeFmt = timelineFormatter(grouped ? { hour: "2-digit", minute: "2-digit" } : { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+      const render = (item) => (list ? row(item, timeFmt) : card(item, timeFmt));
+      if (!grouped) {
         host.innerHTML = `<section class="cw-hist-day"><div class="cw-hist-day-body">${state.items.map(render).join("")}</div></section>`;
       } else {
         const dayFmt = timelineFormatter({ weekday: "long", day: "numeric", month: "long", year: "numeric" });
@@ -3979,7 +3993,9 @@
     function renderTypeChips(counts = {}) {
       const host = q("types");
       if (!host) return;
-      host.innerHTML = meta().types.map(([key, icon, label]) => `<button class="${state.type === key ? "active" : ""}" type="button" data-timeline-type="${esc(key)}" aria-pressed="${state.type === key}">
+      const shown = meta().types.filter(([key], index) => !index || Number(counts[key]) > 0 || state.type === key);
+      host.parentElement.hidden = shown.length < 2;
+      host.innerHTML = shown.map(([key, icon, label]) => `<button class="${state.type === key ? "active" : ""}" type="button" data-timeline-type="${esc(key)}" aria-pressed="${state.type === key}">
           <span class="material-symbols-rounded" aria-hidden="true">${esc(icon)}</span>
           <span>${esc(label)}</span>
           <strong>${esc(count(counts[key]))}</strong>
@@ -4018,19 +4034,42 @@
       });
     }
 
+    const endpointRef = (ref) => `${ref.provider}:${ref.instance}`;
+    const endpointValue = (ref) => (state.endpoints.filter((row) => row.provider === ref.provider).length > 1 ? `${ref.provider.toLowerCase()}:${ref.instance}` : ref.provider.toLowerCase());
+
     function renderProviders(providers = []) {
       const select = q("provider");
       if (!select) return;
-      const rows = Array.isArray(providers) ? providers : [];
-      const known = rows.map((entry) => String(entry?.provider || "").toLowerCase()).filter(Boolean);
-      if (state.provider && !known.includes(state.provider)) state.provider = "";
-      select.innerHTML = [`<option value="">${TH("profile.records.allProviders")}</option>`].concat(rows.map((entry) => {
-        const key = String(entry?.provider || "").toLowerCase();
-        const label = visibleProviderLabel(key) || key.toUpperCase();
-        return `<option value="${esc(key)}" data-provider="${esc(key)}" data-label="${esc(label)}">${esc(label)} (${esc(count(entry?.count))})</option>`;
-      })).join("");
+      const rows = state.endpoints.length
+        ? state.endpoints.map((ref) => ({ value: endpointValue(ref), provider: ref.provider.toLowerCase(), label: accountName(ref), count: ref.count }))
+        : (Array.isArray(providers) ? providers : []).map((entry) => {
+          const key = String(entry?.provider || "").toLowerCase();
+          return { value: key, provider: key, label: visibleProviderLabel(key) || key.toUpperCase(), count: entry?.count };
+        });
+      if (state.provider && !rows.some((row) => row.value === state.provider)) state.provider = "";
+      select.innerHTML = [`<option value="">${TH("profile.records.allProviders")}</option>`].concat(rows.map((row) => (
+        `<option value="${esc(row.value)}" data-provider="${esc(row.provider)}" data-label="${esc(row.label)}">${esc(row.label)} (${esc(count(row.count))})</option>`
+      ))).join("");
       select.value = state.provider;
       enhanceCollectionProviderSelect(select);
+    }
+
+    const coverageValue = () => (state.missing ? `missing:${state.missing}` : state.coverage);
+    let coverageOptions = null;
+
+    function renderCoverage() {
+      const select = q("coverage");
+      if (!select) return;
+      coverageOptions ??= select.innerHTML;
+      const rows = state.endpoints.length > 1 ? state.endpoints.filter((ref) => ref.missing != null) : [];
+      if (state.missing && !rows.some((ref) => endpointRef(ref) === state.missing)) state.missing = "";
+      const html = coverageOptions + rows.map((ref) => `<option value="${esc(`missing:${endpointRef(ref)}`)}" data-provider="${esc(ref.provider)}">${esc(T("profile.side.missingOn", { name: accountName(ref) }))} (${esc(count(ref.missing))})</option>`).join("");
+      if (select.dataset.signature !== html) {
+        select.dataset.signature = html;
+        select.innerHTML = html;
+      }
+      select.value = coverageValue();
+      enhanceCoverageSelect(select);
     }
 
     function enhanceCoverageSelect(select = q("coverage")) {
@@ -4040,11 +4079,73 @@
         className: "cw-profile-collection-select",
         menuClassName: "cw-profile-collection-menu",
         menuMinWidth: 230,
-        getOptionData: (value, option) => ({
-          label: option?.textContent?.trim() || T("profile.coverage.label"),
-          icons: [{ symbol: icons[value] || "filter_list" }],
-        }),
+        getOptionData: (value, option) => {
+          const logo = option?.dataset?.provider ? providerLogLogo(option.dataset.provider) : "";
+          return {
+            label: option?.textContent?.trim() || T("profile.coverage.label"),
+            icons: [logo ? { src: logo, alt: "" } : { symbol: icons[value] || "filter_list" }],
+          };
+        },
       });
+    }
+
+    function enhanceSortSelect(select = q("sort")) {
+      if (!select || typeof window.CW?.IconSelect?.enhance !== "function") return;
+      const icons = { recent: "schedule", oldest: "history", title: "sort_by_alpha", rating_high: "star", rating_low: "star_outline" };
+      window.CW.IconSelect.enhance(select, {
+        className: "cw-profile-collection-select",
+        menuClassName: "cw-profile-collection-menu",
+        menuMinWidth: 200,
+        getOptionData: (value, option) => ({ label: option?.textContent?.trim() || T("common.labels.sort"), icons: [{ symbol: icons[value] || "sort" }] }),
+      });
+    }
+
+    function syncSelects() {
+      for (const [suffix, value] of [["provider", state.provider], ["coverage", coverageValue()], ["sort", state.sort]]) {
+        const select = q(suffix);
+        if (select) select.value = value;
+      }
+      enhanceCollectionProviderSelect(q("provider"));
+      enhanceCoverageSelect();
+      enhanceSortSelect();
+    }
+
+    function clearFilters() {
+      Object.assign(state, { type: "all", provider: "", coverage: "all", missing: "", sort: "recent", rating: "" });
+      syncSelects();
+      syncSourceUi();
+      void load({ reset: true });
+    }
+
+    function sideModel() {
+      const errors = activeHubSources().flatMap((entry) => entry.errors);
+      return {
+        accounts: state.endpoints.filter((ref) => ref.count != null).map((ref) => ({
+          provider: ref.provider,
+          label: accountName(ref),
+          count: ref.count,
+          missing: ref.missing,
+          value: endpointValue(ref),
+          active: state.provider === endpointValue(ref),
+          missingValue: endpointRef(ref),
+          missingActive: state.missing === endpointRef(ref),
+        })),
+        attention: [
+          { icon: "compare_arrows", label: T("profile.records.coverageMismatch"), count: state.stats.mismatch, filter: "coverage", value: "mismatch", active: state.coverage === "mismatch" },
+          ...(state.endpoints.length > 1 ? [{ icon: "sync_problem", label: T("profile.records.coveragePartial"), count: state.stats.partial, filter: "coverage", value: "partial", active: state.coverage === "partial" }] : []),
+          ...(errors.length ? [{ icon: "warning", label: errors[0].message || T("profile.refresh.savedData") }] : []),
+        ],
+      };
+    }
+
+    function sideFilter(kind, value) {
+      if (kind === "missing") setCoverage(value ? `missing:${value}` : "all");
+      else if (kind === "coverage") setCoverage(value || "all");
+      else if (kind === "provider") {
+        state.provider = value;
+        syncSelects();
+        void load({ reset: true });
+      }
     }
 
     function renderPager(data = {}) {
@@ -4089,8 +4190,6 @@
         if (node) node.textContent = text;
       };
       setText("title", cfg.title || source.title);
-      setText("lede", source.lede);
-      q("lede")?.toggleAttribute("hidden", !source.lede);
       const search = q("search");
       if (search) search.placeholder = source.search;
       host?.querySelectorAll("[data-timeline-source]").forEach((btn) => {
@@ -4109,11 +4208,18 @@
         btn.title = state.timeline ? T("profile.records.hideTimeline") : T("profile.records.showTimeline");
         btn.setAttribute("aria-label", btn.title);
       });
+      host?.toggleAttribute("data-scores", state.showScores);
+      host?.querySelectorAll("[data-timeline-scores]").forEach((btn) => {
+        btn.classList.toggle("active", state.showScores);
+        btn.setAttribute("aria-pressed", String(state.showScores));
+        btn.title = T(state.showScores ? "profile.records.hideScores" : "profile.records.showScores");
+        btn.setAttribute("aria-label", btn.title);
+      });
       const filters = host?.querySelector("[data-timeline-filters-toggle]");
       if (filters) {
         filters.hidden = !source.coverage;
-        filters.textContent = state.coverage === "all" ? T("common.labels.filters") : `${T("common.labels.filters")} · 1`;
-        filters.classList.toggle("active", state.coverage !== "all");
+        filters.textContent = coverageValue() === "all" ? T("common.labels.filters") : `${T("common.labels.filters")} · 1`;
+        filters.classList.toggle("active", coverageValue() !== "all");
         if (!source.coverage) {
           q("filters").hidden = true;
           filters.setAttribute("aria-expanded", "false");
@@ -4134,7 +4240,7 @@
 
     async function load({ reset = false, month = "", scroll = false, quiet = false } = {}) {
       if (reset) state.page = 1;
-      rememberMobileState(cfg.key, state, ['source', 'type', 'provider', 'coverage', 'rating', 'search', 'page']);
+      rememberMobileState(cfg.key, state, STATE_FIELDS);
       const seq = ++state.seq;
       const host = q("list");
       const params = baseParams();
@@ -4143,15 +4249,20 @@
       const snapshot = listSnapshot(`${url}&layout=${state.view}&timeline=${state.timeline}`, data => {
         state.items = Array.isArray(data.items) ? data.items : [];
         state.total = Number(data.total || 0);
+        state.endpoints = (Array.isArray(data.endpoints) ? data.endpoints : []).filter((ref) => ref?.provider && ref.count != null);
+        state.stats = data.stats || {};
+        state.counts = data.counts || {};
         state.loaded = true;
         renderMetrics(data);
         renderTypeChips(data.counts || {});
         renderScores(data.counts || {});
         renderProviders(data.providers || []);
+        renderCoverage();
         renderPager(data);
         paintItems();
         state.months = Array.isArray(data.months) ? data.months : [];
         renderTimeline(state.months);
+        hubSide()?.listChanged(cfg.key, String(data.version || ""), state.source);
       }, host);
       if (host && !quiet && !snapshot.restored) {
         timelineImages.release(host);
@@ -4183,14 +4294,8 @@
       if (source === state.source && state.loaded) return;
       state.source = source;
       state.selected.clear();
-      state.provider = "";
-      state.coverage = "all";
-      state.rating = "";
-      const coverage = q("coverage");
-      if (coverage) {
-        coverage.value = "all";
-        enhanceCoverageSelect(coverage);
-      }
+      Object.assign(state, { provider: "", coverage: "all", missing: "", sort: "recent", rating: "", endpoints: [], stats: {}, counts: {} });
+      syncSelects();
       savePrefs();
       syncSourceUi();
       writeHash();
@@ -4198,12 +4303,9 @@
     }
 
     function setCoverage(value, syncSelect = true) {
+      state.missing = String(value).startsWith("missing:") ? value.slice("missing:".length) : "";
       state.coverage = TIMELINE_COVERAGE.includes(value) ? value : "all";
-      const select = q("coverage");
-      if (select && syncSelect) {
-        select.value = state.coverage;
-        enhanceCoverageSelect(select);
-      }
+      if (syncSelect) syncSelects();
       syncSourceUi();
       void load({ reset: true });
     }
@@ -4216,11 +4318,11 @@
 
     function open({ fromHash = false } = {}) {
       if (cfg.selectable) void providerInstanceLabels.load();
-      const restored = restoreMobileState(cfg.key, state, ['source', 'type', 'provider', 'coverage', 'rating', 'search', 'page']);
+      const restored = restoreMobileState(cfg.key, state, STATE_FIELDS);
       if (!sourceKeys.includes(state.source)) state.source = sourceKeys[0];
       if (restored) {
         if (q('search')) q('search').value = state.search;
-        if (q('coverage')) q('coverage').value = state.coverage;
+        syncSelects();
       }
       const wanted = fromHash ? sourceFromHash() : "";
       if (wanted && wanted !== state.source) {
@@ -4239,8 +4341,16 @@
       let searchTimer = null;
       monthBar.wire();
       syncSourceUi();
-      enhanceCollectionProviderSelect(q("provider"));
-      enhanceCoverageSelect();
+      syncSelects();
+      hubSide()?.register(cfg.key, {
+        feature: () => (state.source === "synced" ? "history" : state.source),
+        item: (key) => state.items.find((row) => selectionKey(row) === key),
+        model: sideModel,
+        filter: sideFilter,
+        reload: () => load({ quiet: true }),
+        rowAction: (node, key) => openItemActions(node, [...(q("list")?.querySelectorAll("article[data-timeline-key]") || [])].find((card) => card.dataset.timelineKey === key)),
+      });
+      recordTools.set(cfg.key, clearFilters);
       host.addEventListener("click", (event) => {
         const target = event.target;
         const routeActions = target?.closest?.("[data-hub-route-actions],[data-hub-details]");
@@ -4249,14 +4359,19 @@
           event.stopPropagation();
           const card = routeActions.closest("[data-timeline-key]");
           const item = state.items.find(row => selectionKey(row) === card?.dataset.timelineKey);
+          const reload = () => {
+            invalidateLists();
+            hubSide()?.refresh();
+            return load({ quiet: true });
+          };
           openCardActions(routeActions, [
-            { label: T("profile.cards.viewDetails"), icon: "info", run: () => card?.querySelector("[data-profile-poster-key]")?.click() },
+            ...hubCardEntries(state.source === "scrobble" ? "scrobble" : cfg.key, item, card, { reload, anchor: routeActions, manage: itemActions() ? () => openItemActions(routeActions, card) : null }),
             ...(routeActions.hasAttribute("data-hub-route-actions") ? [{ label: T("profile.cards.openHistory"), icon: "history", run: () => setSource("synced") }] : []),
             ...(state.source === "scrobble" && selectable() && item?.id ? [{ label: T("profile.cards.deleteLog"), icon: "delete", danger: true, disabled:state.removingLog, run: () => void removeScrobbleLog([item]) }] : []),
-          ]);
+          ], { title: titleOf(item), subtitle: timelineCode(item) });
           return;
         }
-        const actionNode = target?.closest?.("[data-ia-chip],[data-ia-cover]");
+        const actionNode = target?.closest?.("[data-ia-chip]");
         if (actionNode) {
           event.preventDefault();
           openItemActions(actionNode);
@@ -4289,6 +4404,12 @@
           syncSourceUi();
           paintItems();
           renderTimeline(state.months);
+          return;
+        }
+        if (target?.closest?.("[data-timeline-scores]")) {
+          state.showScores = !state.showScores;
+          savePrefs();
+          syncSourceUi();
           return;
         }
         const refreshBtn = target?.closest?.("[data-timeline-refresh]");
@@ -4357,6 +4478,10 @@
       q("coverage")?.addEventListener("change", (event) => {
         setCoverage(event.target?.value || "all", false);
       });
+      q("sort")?.addEventListener("change", (event) => {
+        state.sort = event.target?.value || "recent";
+        void load({ reset: true });
+      });
       q("search")?.addEventListener("input", (event) => {
         state.search = event.target?.value || "";
         clearTimeout(searchTimer);
@@ -4390,7 +4515,6 @@
         coverage: true,
         scores: false,
         title: T("profile.history.sourceSynced"),
-        lede: "",
         noun: "play",
         search: T("profile.history.search"),
         empty: T("profile.history.empty"),
@@ -4407,7 +4531,6 @@
         coverage: false,
         scores: false,
         title: T("profile.history.sourceScrobbles"),
-        lede: T("profile.scrobble.lede"),
         noun: "scrobble",
         search: T("profile.scrobble.search"),
         empty: T("profile.scrobble.empty"),
@@ -4435,7 +4558,6 @@
         coverage: true,
         scores: true,
         title: T("profile.ratings.title"),
-        lede: "",
         noun: "rating",
         search: T("profile.ratings.search"),
         empty: T("profile.ratings.empty"),
@@ -4467,7 +4589,6 @@
         coverage: true,
         scores: false,
         title: T("common.media.watchlist"),
-        lede: "",
         noun: "title",
         search: T("profile.watchlist.search"),
         empty: T("profile.watchlist.empty"),
@@ -4481,7 +4602,7 @@
     },
   });
 
-  const PLAYBACK_PROVIDER_KEYS = ["crosswatch", "trakt", "simkl", "mdblist", "publicmetadb", "wetrakr", "punchplay", "flicklist", "plex", "emby", "jellyfin", "nuvio", "kodi", "stremio", "floppy", "silo", "tofa"];
+  const PLAYBACK_PROVIDER_KEYS = ["crosswatch", "trakt", "simkl", "mdblist", "publicmetadb", "wetrakr", "movieparadise", "punchplay", "flicklist", "plex", "emby", "jellyfin", "nuvio", "kodi", "stremio", "floppy", "silo", "tofa"];
 
   const playbackPanel = accountPage ? null : (() => {
     const DEFAULT_TIMEOUT = 20;
@@ -4524,6 +4645,7 @@
       loading: [],
       loadingTimer: 0,
       summary: {},
+      accounts: [],
       selected: new Map(),
       filters: { provider: "", type: "", progress: "", age: "", sort: "last_updated", search: "" },
       syncedAt: 0,
@@ -4844,7 +4966,9 @@
       const summary = state.summary || {};
       const rows = [["", "apps", T("profile.types.all"), summary.total], ["movie", "movie", T("common.media.movies"), summary.movies], ["episode", "play_circle", T("common.media.episodes"), summary.episodes]];
       if (Number(summary.anime) > 0 || state.filters.type === "anime_episode") rows.push(["anime_episode", "animation", T("common.media.anime"), summary.anime]);
-      host.innerHTML = rows.map(([value, icon, label, amount]) => `<button class="${state.filters.type === value ? "active" : ""}" type="button" data-playback-type="${esc(value)}" aria-pressed="${state.filters.type === value}">
+      const shown = rows.filter(([value, , , amount]) => !value || Number(amount) > 0 || state.filters.type === value);
+      host.parentElement.hidden = shown.length < 2;
+      host.innerHTML = shown.map(([value, icon, label, amount]) => `<button class="${state.filters.type === value ? "active" : ""}" type="button" data-playback-type="${esc(value)}" aria-pressed="${state.filters.type === value}">
           <span class="material-symbols-rounded" aria-hidden="true">${esc(icon)}</span>
           <span>${esc(label)}</span>
           <strong>${esc(count(amount))}</strong>
@@ -5036,6 +5160,7 @@
         }
         state.failed = data.ok === false;
         if (data.summary && typeof data.summary === "object") state.summary = data.summary;
+        updateAccounts(data);
         state.total = Number(data.total || 0);
         state.page = Number(data.page || state.page) || 1;
         state.loaded = true;
@@ -5048,6 +5173,7 @@
         state.months = Array.isArray(data.months) ? data.months : [];
         renderTimeline();
         renderSync();
+        hubSide()?.listChanged("playback");
       }, host);
       if (host && !state.loaded && !snapshot.restored) {
         timelineImages.release(host);
@@ -5373,6 +5499,36 @@
       await load({ force: true });
     }
 
+
+    function updateAccounts(data) {
+      const rows = Array.isArray(data.accounts) ? data.accounts : [];
+      if (!state.filters.provider) state.accounts = rows;
+      else for (const row of rows) {
+        const known = state.accounts.find((entry) => endpointKey(entry) === endpointKey(row));
+        if (known) known.count = row.count;
+        else state.accounts = [...state.accounts, row];
+      }
+    }
+
+    function sideModel() {
+      return {
+        accounts: state.accounts.map((row) => {
+          const value = `${row.provider}:${row.instance_id || "default"}`;
+          return { provider: String(row.provider || ""), label: accountName({ provider: row.provider, instance: row.instance_id }), count: Number(row.count) || 0, value, active: state.filters.provider === value };
+        }),
+        attention: [
+          { icon: "flag", label: T("profile.playback.almostDone"), count: state.summary.almost_done, filter: "progress", value: "90:100", active: state.filters.progress === "90:100" },
+          { icon: "hourglass_bottom", label: T("profile.tiles.paused30"), count: state.summary.stale, filter: "age", value: "older_30d", active: state.filters.age === "older_30d" },
+          ...state.errors.slice(0, 4).map((error) => ({ icon: "warning", label: `${errorName(error)} · ${errorTitle(error)}` })),
+        ],
+      };
+    }
+
+    function clearAll() {
+      state.filters.type = "";
+      clearFilters();
+    }
+
     function open() {
       if (restoreMobileState('playback', state.filters, Object.keys(state.filters))) {
         restoreMobileState('playback-page', state, ['page']);
@@ -5392,6 +5548,7 @@
         for (const [action, icon, label] of [["update_progress", "edit", T("profile.playback.edit")], ["mark_watched", "check_circle", T("profile.playback.markWatchedTitle")], ["remove_progress", "delete", T("profile.playback.removeResume")]]) {
           if (item[CAPABILITY[action]]) entries.push({ label, icon, danger: action === "remove_progress", attrs: ` data-playback-action="${action}"`, run: () => runAction(action, [item]) });
         }
+        entries.splice(entries.at(-1).danger ? entries.length - 1 : entries.length, 0, ...originEntry("playback", item, anchor));
       }
       openCardActions(anchor, entries, {title:titleFor(item),subtitle:item.season != null && item.episode != null ? `S${String(item.season).padStart(2,"0")} · E${String(item.episode).padStart(2,"0")}` : ""});
     }
@@ -5408,6 +5565,8 @@
         openActions(button, overviewCardItems.get(card), () => card.querySelector(".cw-cw-open")?.click());
       });
       let searchTimer = null;
+      hubSide()?.register("playback", { feature: () => "progress", item: (key) => state.items.find((row) => keyOf(row) === key), model: sideModel, filter: setFilter, reload: () => load({ background: true }) });
+      recordTools.set("playback", clearAll);
       q("settings")?.toggleAttribute("hidden", !canConfigure());
       enhanceSelects();
       syncViewButtons();
@@ -5431,7 +5590,7 @@
         if (menuButton) {
           event.preventDefault();
           const item = state.items.find((entry) => keyOf(entry) === menuButton.dataset.playbackMenu);
-          openActions(menuButton, item, () => menuButton.closest("[data-playback-key]")?.querySelector("[data-profile-poster-key]")?.click());
+          openActions(menuButton, item, () => openCardDetails(menuButton.closest("[data-playback-key]")));
           return;
         }
         const chip = target?.closest?.("[data-ia-chip]");
@@ -5447,7 +5606,11 @@
               progressRows: progressRowsOf(item),
               focusRow: chip.dataset.iaPlay ?? null,
               scope: () => [card],
-              onChanged: () => { invalidateLists(); return load({ background: true }); },
+              onChanged: () => {
+                invalidateLists();
+                hubSide()?.refresh();
+                return load({ background: true });
+              },
             });
           }
           return;
@@ -5588,6 +5751,8 @@
     return data;
   }
 
+  const lastTabKey = () => `cw.hub.tab.${$(".cw-profile-shell")?.dataset.username || "default"}`;
+
   function wireTabs() {
     const tabs = document.querySelector('.cw-profile-tabs');
     const mobileUI = window.CW?.MobileUI;
@@ -5624,6 +5789,9 @@
       document.querySelectorAll("[data-profile-tab]").forEach((tab) => tab.classList.toggle("active", tab === btn));
       document.querySelectorAll(".cw-profile-panel").forEach((panel) => panel.classList.toggle("active", panel.id === `profile-panel-${key}`));
       document.body.dataset.profileView = key;
+      if (!viewingAs()) {
+        try { window.localStorage?.setItem(lastTabKey(), key); } catch {}
+      }
       renderNowPlaying(nowPlayingPayload);
       renderHubSummary();
       if (mobilePaging.matches && tabs) tabs.scrollLeft = Math.max(0, btn.offsetLeft - tabs.offsetLeft - 12);
@@ -5634,6 +5802,7 @@
         void loadOverview({reuse:true}).catch(() => {});
       }
       if (key === "overview" && overviewProgressResume) { clearTimeout(overviewLoadingTimer); overviewProgressResume(); }
+      hubSide()?.show(key);
       if (key !== "overview") void loadHeroPreview().catch(() => {});
       if (key === "collection") void loadCollection({ reset: !collectionState.loaded, quiet: collectionState.loaded });
       if (key === "history") historyPanel.open(opts);
@@ -5656,7 +5825,14 @@
       if (key) selectTab(key, { fromHash: true });
     });
     const initial = tabFromHash();
-    selectTab(initial || "overview", { fromHash: true });
+    let saved = "";
+    if (!window.location.hash && !viewingAs()) {
+      try { saved = window.localStorage?.getItem(lastTabKey()) || ""; } catch {}
+    }
+    if (saved && saved !== "overview" && document.querySelector(`[data-profile-tab="${CSS.escape(saved)}"]`)) {
+      window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}#${saved}`);
+    } else saved = "";
+    if (!selectTab(initial || saved || "overview", { fromHash: true })) selectTab("overview", { fromHash: true });
   }
 
   function wireAvatar() {
@@ -6071,22 +6247,27 @@
     });
   }
 
+  function openMediaItem(item, view = item?.detail_view) {
+    const modal = window.CW?.ProfileMediaModal;
+    if (item && modal?.canOpen?.(item)) {
+      void modal.open(item, { view });
+      return true;
+    }
+    const open = window.CW?.WatchlistPreview?.openPreviewDrawer || window.openPreviewDrawer;
+    if (!item || !open) return false;
+    void open(item);
+    return true;
+  }
+
+  const openCardDetails = (card) => openMediaItem(posterItems.get(card?.querySelector("[data-profile-poster-key]")?.dataset.profilePosterKey || ""));
+
   function wirePosterOverlay() {
     const openFromTarget = (target, event) => {
       if (target?.closest?.(".cw-card-actions,[data-collection-resize],[data-provider-overflow],[data-collection-actions]")) return false;
       const btn = target?.closest?.("[data-profile-poster-key]");
       if (!btn) return false;
-      const item = posterItems.get(btn.dataset.profilePosterKey || "");
-      const modal = window.CW?.ProfileMediaModal;
-      if (item && modal?.canOpen?.(item)) {
-        event?.preventDefault?.();
-        void modal.open(item);
-        return true;
-      }
-      const open = window.CW?.WatchlistPreview?.openPreviewDrawer || window.openPreviewDrawer;
-      if (!item || !open) return false;
+      if (!hubSide()?.pick(btn) && !openMediaItem(posterItems.get(btn.dataset.profilePosterKey || ""))) return false;
       event?.preventDefault?.();
-      void open(item);
       return true;
     };
     const shell = $(".cw-profile-shell");
@@ -6279,6 +6460,7 @@
       const total = document.createElement("span");
       line.append(total);
       toolbar.before(line);
+      const tools = panel.querySelector(".cw-hub-tools") || panel;
       const chips = document.createElement("div");
       chips.className = "cw-hub-mobile-active";
       chips.setAttribute("aria-label", T("profile.filters.active"));
@@ -6300,7 +6482,27 @@
       const tail = document.createElement("div");
       tail.className = "cw-hub-records-tail";
       panel.querySelectorAll(".cw-hub-records-controls > .cw-hub-records-views, .cw-hub-records-controls > [data-timeline-refresh], .cw-hub-records-controls > [data-collection-refresh], .cw-hub-records-controls > [data-playback-open-settings], .cw-hub-records-controls > [data-playback-retry]").forEach((node) => tail.append(node));
-      toolbar.append(tail);
+      const end = toolbar.querySelector(".cw-hub-records-end");
+      if (end) end.before(tail);
+      else toolbar.append(tail);
+      const foot = document.createElement("div");
+      foot.className = "cw-hub-filterfoot";
+      const clearAll = document.createElement("button");
+      clearAll.type = "button";
+      clearAll.className = "cw-btn";
+      clearAll.textContent = T("tracker.filters.clear");
+      clearAll.disabled = true;
+      clearAll.addEventListener("click", () => recordTools.get(key)?.());
+      foot.append(chips);
+      const popActions = document.createElement("div");
+      popActions.className = "cw-hub-filteractions";
+      popActions.append(clearAll);
+      const layout = () => {
+        if (pop.hidden || mode !== "desktop") return;
+        pop.classList.remove("is-split");
+        pop.classList.toggle("is-split", pop.scrollWidth > pop.clientWidth + 1 || [...pop.querySelectorAll(".cw-hub-field-type,.cw-hub-filteractions,.cw-icon-select-label")].some((node) => node.scrollWidth > node.clientWidth + 1));
+      };
+      new ResizeObserver(layout).observe(tools);
       const dialog = document.createElement("dialog");
       dialog.className = "cw-hub-mobile-sheet";
       dialog.id = `profile-${key}-mobile-tools`;
@@ -6314,7 +6516,7 @@
       let mode = "";
       let signature = "";
       const holder = () => (mode === "desktop" ? pop : body);
-      const defaults = { coverage: "all", sort: key === "collection" ? "collected_at" : "last_updated", shelf: "synced" };
+      const defaults = { coverage: "all", sort: { collection: "collected_at", playback: "last_updated" }[key] || "recent", shelf: "synced" };
       const selectedFilters = () => {
         const entries = [];
         holder().querySelectorAll("select").forEach((select) => {
@@ -6330,12 +6532,14 @@
         const types = [...holder().querySelectorAll(typeSelector)];
         const active = types.find((button) => button.getAttribute("aria-pressed") === "true");
         if (active && active !== types[0]) entries.push({ label: active.querySelector("span:not(.material-symbols-rounded)")?.textContent || active.textContent, clear: () => types[0]?.click() });
-        const rating = holder().querySelector('[data-timeline-rating]:not([data-timeline-rating=""])[aria-pressed="true"]');
+        const rating = panel.querySelector('[data-timeline-rating]:not([data-timeline-rating=""])[aria-pressed="true"]');
         if (rating) entries.push({ label: `${rating.dataset.timelineRating}/10`, clear: () => rating.click() });
         return entries;
       };
       const sync = () => {
         if (!mode) return;
+        panel.querySelectorAll(".cw-hub-field:not([hidden]):has(> select[hidden])").forEach((field) => { field.hidden = true; });
+        panel.querySelectorAll(".cw-hub-field[hidden]:has(> select:not([hidden]))").forEach((field) => { field.hidden = false; });
         if (dialog.open && !panel.classList.contains("active")) dialog.close();
         const stats = [...metrics?.querySelectorAll(".cw-hub-records-stat") || []];
         const stat = key === "collection" ? stats.at(-1) : stats[0];
@@ -6372,10 +6576,13 @@
             chips.append(button);
           }
           chips.hidden = !chips.childElementCount;
+          clearAll.disabled = !entries.length;
           const badge = trigger.lastElementChild;
           badge.textContent = String(entries.length);
           badge.hidden = !entries.length;
         }
+        foot.hidden = chips.hidden;
+        layout();
       };
       const relocateMenus = (destination) => {
         panel.querySelectorAll(".cw-icon-select").forEach((wrap) => {
@@ -6389,6 +6596,7 @@
           pop.hidden = !pop.hidden;
           trigger.setAttribute("aria-expanded", String(!pop.hidden));
           sync();
+          layout();
           return;
         }
         relocateMenus(dialog);
@@ -6414,6 +6622,8 @@
       const observer = new MutationObserver(sync);
       observer.observe(body, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-pressed", "data-issues", "hidden"] });
       observer.observe(pop, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-pressed", "hidden"] });
+      const scores = panel.querySelector(".cw-hist-scores");
+      if (scores) observer.observe(scores, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-pressed"] });
       pop.addEventListener("keydown", (event) => {
         if (event.key !== "Escape" || mode !== "desktop") return;
         pop.hidden = true;
@@ -6449,7 +6659,10 @@
           trigger.setAttribute("aria-controls", dialog.id);
           trigger.removeAttribute("aria-expanded");
           toolbar.append(trigger);
-          moveInto([".cw-hub-records-chips", ".cw-hist-scores", ".cw-hub-records-controls", ".cw-hub-records-tail", ".cw-hub-records-filters", ".cw-hub-records-tiles", ".cw-hub-progress-summary", ".cw-play-status"], body);
+          tools.after(chips);
+          foot.remove();
+          popActions.remove();
+          moveInto([".cw-hub-field-type", ".cw-hist-scores", ".cw-hub-records-controls", ".cw-hub-records-tail", ".cw-hub-records-filters", ".cw-hub-records-tiles", ".cw-hub-progress-summary", ".cw-play-status"], body);
         } else {
           trigger.firstElementChild.textContent = "filter_list";
           trigger.setAttribute("aria-label", T("common.labels.filters"));
@@ -6457,7 +6670,16 @@
           trigger.setAttribute("aria-controls", pop.id);
           trigger.setAttribute("aria-expanded", "false");
           (panel.querySelector(".cw-hub-records-search") || toolbar).append(trigger);
-          moveInto([".cw-hist-scores", ".cw-hub-records-chips", ".cw-hub-records-controls", ".cw-hub-records-filters"], pop);
+          moveInto([".cw-hub-field-type", ".cw-hub-records-controls", ".cw-hub-records-filters"], pop);
+          if (scores) {
+            const marker = document.createTextNode("");
+            scores.before(marker);
+            moved.push({ node: scores, marker });
+            tools.after(scores);
+          }
+          foot.prepend(chips);
+          foot.append(popActions);
+          tools.append(foot);
         }
         const filters = holder().querySelector(".cw-play-filterpanel");
         if (filters) filters.hidden = false;
@@ -6466,6 +6688,28 @@
       narrow.addEventListener("change", adapt);
       adapt();
     });
+  }
+
+  function wireHubQuickAdd() {
+    const buttons = [...document.querySelectorAll("[data-hub-quick-add]")];
+    const sync = async () => {
+      const config = canWriteRecords() ? await window.CW?.API?.j?.("/api/config/meta").catch(() => null) : null;
+      buttons.forEach((button) => { button.hidden = config?.tmdb_configured !== true; });
+    };
+    buttons.forEach((button) => button.addEventListener("click", () => {
+      const tab = activeHubTab();
+      const action = { ratings: "rating", watchlist: "watchlist", collection: "collection" }[tab] || "history";
+      void window.openManualWatchedModal?.({
+        action,
+        onSaved: () => {
+          invalidateLists();
+          hubSide()?.refresh();
+          if (tab === "collection") return loadCollection({ quiet: true });
+          return tab === "playback" ? playbackPanel.refresh() : ({ history: historyPanel, ratings: ratingsPanel, watchlist: watchlistPanel })[tab]?.refresh();
+        },
+      });
+    }));
+    void sync();
   }
 
   async function initAccount() {
@@ -6507,10 +6751,36 @@
     const account = window.CW?.AuthState?.read?.()?.user;
     if (account) renderProfile({user:account});
     void refreshProfile().catch((error) => toast(error.message || T("profile.loadFailed"), true));
+    hubSide()?.init({
+      scope: () => profileCacheKey("titles"),
+      scopeUrl,
+      canWrite: canWriteRecords,
+      accountName,
+      providerIcon: (provider) => {
+        const logo = providerLogo(provider);
+        return logo ? `<img class="cw-side-logo" src="${esc(logo)}" alt="" loading="lazy">` : `<span class="cw-side-mark" aria-hidden="true">${esc(String(provider || "").slice(0, 2))}</span>`;
+      },
+      posterItem: (key) => posterItems.get(key) || null,
+      rowHtml: sideRowHtml,
+      itemAccounts,
+      relTime,
+      dateTime: timelineFormatter({ day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }),
+      openDetails: openMediaItem,
+      selected: setHeroPick,
+      originRefs,
+      openOrigin,
+      activityHtml: sideActivityHtml,
+      activityClick: openActivityRow,
+      afterRender: refreshProviderStrips,
+      invalidate: invalidateLists,
+    });
+    void providerInstanceLabels.load().then(() => hubSide()?.render());
+    void loadOriginAccounts().catch(() => {});
     historyPanel.wire();
     ratingsPanel.wire();
     playbackPanel.wire();
     watchlistPanel.wire();
+    wireHubQuickAdd();
     wireTabs();
     $("#profile-airing")?.addEventListener("click", event => {
       const action = event.target.closest("[data-hub-calendar]")?.dataset.hubCalendar;

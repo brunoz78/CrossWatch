@@ -49,6 +49,8 @@ async function fixture(t, providers, options = {}) {
   await page.goto("https://quick-add.test/");
   await page.waitForFunction(() => window.openRating);
   await page.evaluate(keys => window.openRating(keys), providers.map(row => `${row.provider}:${row.instance}`));
+  await page.locator('[data-role="next"]').click();
+  await page.locator(".cw-mw-flow[data-step=details]").waitFor();
   await page.evaluate(() => document.fonts.ready);
   return {page,writes};
 }
@@ -59,12 +61,14 @@ test("stars preview without saving, reset on exit, and submit the selected half 
   await page.locator('[data-rating="7.5"]').hover();
   assert.equal(await page.locator("[data-rating-value]").textContent(), "7.5/10");
   assert.equal(await page.locator(".cw-mw-star.is-lit").count(), 15);
-  assert.equal(await page.locator('[data-role="send"]').textContent(), "Rate 8/10 on 1 provider");
   await page.locator(".cw-mw-title").hover();
   assert.equal(await page.locator("[data-rating-value]").textContent(), "8/10");
   await page.locator('[data-rating="7.5"]').click();
   assert.equal(await page.locator('[data-rating="7.5"]').getAttribute("aria-pressed"), "true");
   assert.equal(writes.length, 0);
+  await page.locator('[data-role="next"]').click();
+  await page.locator('[data-role="next"]').click();
+  assert.match(await page.locator(".cw-mw-form").textContent(), /Rates it 7\.5\/10/);
   await page.locator('[data-role="send"]').click();
   await page.waitForFunction(() => document.querySelector(".cw-mw-status")?.textContent.includes("Saved"));
   assert.equal(writes[0].rating, 7.5);
@@ -82,7 +86,9 @@ test("whole-point targets restrict stars and keyboard choices, and deselection r
   await page.keyboard.press("End");
   await page.keyboard.press("Enter");
   assert.equal(await page.locator('[data-rating="10"]').getAttribute("aria-pressed"), "true");
+  await page.locator('[data-role="next"]').click();
   await page.locator('[data-provider-key="SIMKL:default"]').click();
+  await page.locator('[data-role="prev"]').click();
   assert.equal(await page.locator(".cw-mw-star").count(), 20);
 });
 
@@ -106,8 +112,10 @@ test("Silo keeps five stars and Stremio keeps reaction labels", async t => {
 test("incompatible targets show no stars and cannot submit", async t => {
   const {page} = await fixture(t, [target("SIMKL",whole),target("STREMIO",{values:[6.5,9.5],max:10,display_factor:1,labels:{6.5:"Liked",9.5:"Loved"}})]);
   assert.equal(await page.locator(".cw-mw-star").count(), 0);
-  assert.equal(await page.locator('[data-role="send"]').isDisabled(), true);
   assert.match(await page.locator(".cw-mw-form").textContent(), /no shared rating choices/);
+  await page.locator('[data-role="next"]').click();
+  assert.equal(await page.locator(".cw-mw-flow").getAttribute("data-step"), "details");
+  assert.equal(await page.locator('[data-role="send"]').count(), 0);
 });
 
 test("stars fit desktop and narrow dialogs in each theme, including unavailable scores", async t => {
@@ -129,5 +137,50 @@ test("stars fit desktop and narrow dialogs in each theme, including unavailable 
       assert.equal(await page.locator('[data-rating="0.5"]').isDisabled(), true);
       if (process.env.CW_RATING_SCREENSHOTS) await page.screenshot({path:`${process.env.CW_RATING_SCREENSHOTS}/${theme}-${width}.png`});
     }
+  }
+});
+
+test("stars and suggestions fit the phone layout of the Hub", async t => {
+  const {page} = await fixture(t, [target("CROSSWATCH", half)], {viewport:{width:360,height:780},hasTouch:true,isMobile:true});
+  await page.addStyleTag({url:"/assets/css/profile-page.css"});
+  await page.evaluate(() => document.body.classList.add("cw-profile-page"));
+  for (const width of [320, 360, 412]) {
+    await page.setViewportSize({width, height:780});
+    const layout = await page.locator(".cw-mw-stars").evaluate(node => ({overflow:node.scrollWidth > node.clientWidth + 1, right:node.getBoundingClientRect().right, stars:[...node.children].map(star => Math.round(star.getBoundingClientRect().width * 20) <= Math.ceil(node.clientWidth) + 20)}));
+    assert.equal(layout.overflow, false);
+    assert.ok(layout.right <= width);
+    assert.ok(layout.stars.every(Boolean));
+  }
+  await page.locator('[data-rating="4.5"]').tap();
+  assert.equal(await page.locator("[data-rating-value]").textContent(), "4.5/10");
+  const titles = Array.from({length:8}, (_, i) => ({tmdb:String(i + 1), type:"movie", title:`Glass Orchard ${i + 1}`, year:2026}));
+  await page.route("**/api/state/wall**", route => route.fulfill({json:{ok:true, items:titles}}));
+  await page.route("**/api/metadata/trending**", route => route.fulfill({json:{ok:true, results:titles}}));
+  await page.evaluate(async () => {
+    window.cxCloseModal();
+    const [{default:modal}, {ModalHost}] = await Promise.all([import("/assets/js/modals/manual-watched/index.js"), import("/assets/js/modals/core/host.js")]);
+    await new ModalHost().mount(modal, {});
+  });
+  await page.locator(".cw-mw-picks").nth(1).waitFor();
+  assert.deepEqual(await page.locator(".cw-mw-picks h3").allTextContents(), ["From your watchlist", "Trending this week"]);
+  assert.equal(await page.locator(".cw-mw-picks-nav:visible").count(), 0);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  if (process.env.CW_RATING_SCREENSHOTS) await page.screenshot({path:`${process.env.CW_RATING_SCREENSHOTS}/phone-search.png`});
+  await page.locator('[data-pick="trending:0"]').tap();
+  await page.locator(".cw-mw-flow[data-step=what]").waitFor();
+});
+
+test("the Next button keeps its colour on hover in every theme", async t => {
+  const {page} = await fixture(t, [target("CROSSWATCH", half)]);
+  const next = page.locator('[data-role="next"]');
+  const colour = () => next.evaluate(node => getComputedStyle(node).backgroundColor);
+  for (const theme of ["flat-dark", "flat-light"]) {
+    await page.evaluate(value => document.documentElement.dataset.cwTheme = value, theme);
+    await page.locator(".cw-mw-title").hover();
+    await page.waitForTimeout(250);
+    const rest = await colour();
+    await next.hover();
+    await page.waitForTimeout(250);
+    assert.equal(await colour(), rest, theme);
   }
 });

@@ -8,6 +8,7 @@ import math
 import re
 import threading
 import time
+from collections import Counter
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from datetime import datetime, timedelta, timezone
 from typing import Any, Mapping, cast
@@ -19,6 +20,7 @@ from cw_platform.profile_preferences import display_timezone
 from cw_platform.id_map import canonical_key, minimal as id_minimal
 from cw_platform.orchestrator._progress_completion import progress_caps_from_ops, progress_write_completion_policy
 from cw_platform.provider_instances import build_provider_config_view, get_instance_block, get_provider_block, list_instance_ids, normalize_instance_id, list_user_profiles
+from providers.sync._mod_common import single_write
 
 from .adapters.base import PlaybackProgressAdapter, configured_label
 from .adapters.crosswatch import CrossWatchPlaybackAdapter
@@ -36,6 +38,7 @@ from .adapters.simkl import SimklPlaybackAdapter
 from .adapters.stremio import StremioPlaybackAdapter
 from .adapters.trakt import TraktPlaybackAdapter
 from .adapters.wetrakr import WeTrakrPlaybackAdapter
+from .adapters.movieparadise import MovieParadisePlaybackAdapter
 from .models import PlaybackActionResult, PlaybackCapabilities, PlaybackListResult, clean_mapping, utc_now_iso
 
 
@@ -46,7 +49,7 @@ MAX_WORKERS = 6
 DEFAULT_PROVIDER_TIMEOUT_SECONDS = 20.0
 FIRST_RESPONSE_SECONDS = 2.5
 GROUP_PROGRESS_TOLERANCE = 2.0
-PHASE1_PROVIDERS = ("crosswatch", "trakt", "simkl", "mdblist", "publicmetadb", "wetrakr", "punchplay", "flicklist", "plex", "emby", "jellyfin", "nuvio", "kodi", "stremio", "floppy", "scrob", "silo", "tofa")
+PHASE1_PROVIDERS = ("crosswatch", "trakt", "simkl", "mdblist", "publicmetadb", "wetrakr", "movieparadise", "punchplay", "flicklist", "plex", "emby", "jellyfin", "nuvio", "kodi", "stremio", "floppy", "scrob", "silo", "tofa")
 SORT_VALUES = {"last_updated", "progress_high", "progress_low", "remaining_time", "rating_high", "title", "provider"}
 LIVE_MEDIA_PROVIDERS = {"plex", "emby", "jellyfin", "kodi"}
 LIVE_ACTIVE_STATES = {"playing", "paused", "buffering"}
@@ -867,6 +870,7 @@ def _instance_label(cfg: Mapping[str, Any], provider: str, instance_id: str) -> 
         "mdblist": "MDBList",
         "publicmetadb": "PublicMetaDB",
         "wetrakr": "WeTrakr",
+        "movieparadise": "Movie Paradise",
         "plex": "Plex",
         "emby": "Emby",
         "jellyfin": "Jellyfin",
@@ -925,6 +929,7 @@ def _profile_has_explicit_identity(cfg: Mapping[str, Any], provider: str, instan
         "trakt": ("access_token", "token", "oauth.access_token"),
         "simkl": ("access_token", "token", "oauth.access_token"),
         "wetrakr": ("access_token", "refresh_token"),
+        "movieparadise": ("access_token", "refresh_token"),
         "mdblist": ("access_token", "api_key", "key"),
         "publicmetadb": ("api_key",),
         "plex": (
@@ -1018,6 +1023,7 @@ class PlaybackProgressService:
         self.adapters: dict[str, PlaybackProgressAdapter] = {
             "trakt": TraktPlaybackAdapter(),
             "wetrakr": WeTrakrPlaybackAdapter(),
+            "movieparadise": MovieParadisePlaybackAdapter(),
             "simkl": SimklPlaybackAdapter(),
             "mdblist": MDBListPlaybackAdapter(),
             "publicmetadb": PublicMetaDBPlaybackAdapter(),
@@ -1373,6 +1379,7 @@ class PlaybackProgressService:
         _overlay_live_streams(items, cfg=cfg, user_filter=user_filter)
         items = _without_completed_progress(items)
         summary_rows = [dict(item) for item in items]
+        account_counts = Counter((str(item["provider"]), str(item["instance_id"])) for item in items)
         grouping = not provider_filter and _grouping_mode(cfg) == "automatic"
         scopes = _grouping_scopes(cfg, readable_specs, user_filter)
         summary = _playback_summary(_group_records(summary_rows, scopes) if grouping else summary_rows)
@@ -1420,6 +1427,7 @@ class PlaybackProgressService:
             "errors": errors,
             "loading": loading,
             "summary": summary,
+            "accounts": [{"provider": key[0], "instance_id": key[1], "count": count} for key, count in account_counts.most_common()],
             "partial": bool((errors or loading) and items),
             "refreshed_at": utc_now_iso(),
             "checked_at": min(checked) if checked and all(checked) else None,
@@ -1611,7 +1619,8 @@ class PlaybackProgressService:
             return PlaybackActionResult(False, provider, inst, "mark_watched", error_code="unknown_provider", message="Unknown provider.").to_dict()
         label = _instance_label(cfg, provider, inst)
         LOG.info(f"mark watched requested provider={provider} instance={inst} remote_id={record.get('remote_id') or ''}")
-        result = adapter.mark_watched(config_view, record, instance_id=inst, instance_label=label, watched_at=str(payload.get("watched_at") or "").strip() or None)
+        with single_write():
+            result = adapter.mark_watched(config_view, record, instance_id=inst, instance_label=label, watched_at=str(payload.get("watched_at") or "").strip() or None)
         if result.ok:
             self.invalidate(provider, inst)
             cleanup = self._cleanup_after_mark(adapter, config_view, record, provider, inst, label)

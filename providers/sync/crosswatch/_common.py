@@ -17,6 +17,7 @@ except Exception:  # pragma: no cover
         pass
 
 from cw_platform import capture_mode
+from cw_platform.config_base import tracker_root
 from cw_platform.id_map import minimal as id_minimal, canonical_key
 from cw_platform.tracker_store import RestorePoint, TrackerStore, TrackerUnreadable
 
@@ -158,7 +159,7 @@ def _root(adapter: Any) -> Path:
         return base
     if isinstance(base, str) and base:
         return Path(base)
-    return Path("/config/.cw_provider")
+    return tracker_root()
 
 
 def _store_log(feature: str, level: str, msg: str, **fields: Any) -> None:
@@ -197,10 +198,10 @@ def read_state(adapter: Any, feature: str, *, snapshot_fallback: bool = True) ->
     return found.raw
 
 
-def write_state(adapter: Any, feature: str, items: Mapping[str, Any], *, ts: int | None = None) -> None:
+def write_state(adapter: Any, feature: str, items: Mapping[str, Any], *, ts: int | None = None, log: str = "") -> None:
     if _capture_mode() or _pair_scope() is None:
         return
-    tracker_store(adapter).write_state(feature, items, ts=ts)
+    tracker_store(adapter).write_state(feature, items, ts=ts, log=log)
 
 
 def may_persist(adapter: Any, feature: str) -> bool:

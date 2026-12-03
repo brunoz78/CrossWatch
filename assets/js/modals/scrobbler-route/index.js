@@ -3,10 +3,10 @@ import { createIdentityMap, identityMapSupported } from "../core/identity-map.js
 const T = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.t?.(key, vars) ?? key;
 const TH = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.html?.(key, vars) ?? key;
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const label = (v) => ({ plex: "Plex", jellyfin: "Jellyfin", emby: "Emby", kodi: "Kodi", trakt: "Trakt", simkl: "SIMKL", mdblist: "MDBList", crosswatch: "CrossWatch", floppy: "Floppy", punchplay: "PunchPlay", bingebase: "BingeBase", flicklist: "FlickList", wetrakr: "WeTrakr", anilist: "AniList", myanimelist: "MyAnimeList", kitsu: "Kitsu", scrob: "Scrob", stremio: "Stremio", silo: "Silo", tofa: "Tofa" }[String(v || "").toLowerCase()] || String(v || "").toUpperCase());
+const label = (v) => ({ plex: "Plex", jellyfin: "Jellyfin", emby: "Emby", kodi: "Kodi", trakt: "Trakt", simkl: "SIMKL", mdblist: "MDBList", crosswatch: "CrossWatch", floppy: "Floppy", punchplay: "PunchPlay", bingebase: "BingeBase", flicklist: "FlickList", wetrakr: "WeTrakr", movieparadise: "Movie Paradise", anilist: "AniList", myanimelist: "MyAnimeList", kitsu: "Kitsu", scrob: "Scrob", stremio: "Stremio", silo: "Silo", tofa: "Tofa" }[String(v || "").toLowerCase()] || String(v || "").toUpperCase());
 const sources = ["plex", "jellyfin", "emby", "kodi", "scrob", "stremio", "silo", "tofa"];
-const sinks = ["myanimelist", "kitsu", "plex", "jellyfin", "emby", "kodi", "crosswatch", "trakt", "simkl", "mdblist", "floppy", "punchplay", "bingebase", "flicklist", "wetrakr", "anilist", "scrob", "silo", "tofa"];
-const ratingSinks = ["kitsu", "myanimelist", "crosswatch", "trakt", "simkl", "mdblist", "floppy", "punchplay", "flicklist", "wetrakr", "anilist", "scrob", "silo"];
+const sinks = ["myanimelist", "kitsu", "plex", "jellyfin", "emby", "kodi", "crosswatch", "trakt", "simkl", "mdblist", "floppy", "punchplay", "bingebase", "flicklist", "wetrakr", "movieparadise", "anilist", "scrob", "silo", "tofa"];
+const ratingSinks = ["kitsu", "myanimelist", "crosswatch", "trakt", "simkl", "mdblist", "floppy", "punchplay", "flicklist", "wetrakr", "movieparadise", "anilist", "scrob", "silo"];
 const mediaSinks = ["plex", "jellyfin", "emby", "kodi", "silo", "tofa"];
 
 function flashCopied(btn) {
@@ -663,8 +663,6 @@ function optionsPanel(r) {
       ${manualMarks}
       ${animeMapping}
       ${r.sink === "simkl" ? `<label class="scrm-toggle-row"><span class="scrm-toggle-copy"><span class="material-symbols-rounded">replay</span><span><strong>${TH("scrobbler.routeModal.trackRewatches")}</strong><small>${TH("scrobbler.routeModal.simklRewatchHint")}</small></span></span><span class="scrm-switch"><input type="checkbox" id="scr-simkl-rewatches" ${r.options.watch?.simkl_rewatches === true ? "checked" : ""}><span class="scrm-switch-track"></span></span></label>` : ""}
-      ${r.sink === "crosswatch" ? `<label class="scrm-toggle-row"><span class="scrm-toggle-copy"><span class="material-symbols-rounded">replay</span><span><strong>${TH("scrobbler.routeModal.trackRewatches")}</strong><small>${TH("scrobbler.routeModal.cwRewatchHint")}</small></span></span><span class="scrm-switch"><input type="checkbox" id="scr-cw-rewatches" ${r.options.watch?.crosswatch_rewatches === true ? "checked" : ""}><span class="scrm-switch-track"></span></span></label>
-      <div class="scrm-fields two">${field(T("scrobbler.routeModal.rewatchWindow"), `<input class="input" id="scr-cw-rewatch-window" type="number" min="1" max="168" value="${esc(r.options.watch?.crosswatch_rewatch_window_hours ?? "")}" placeholder="12">`, "", T("scrobbler.routeModal.rewatchWindowHint"))}</div>` : ""}
     </section>
   `;
 }
@@ -847,11 +845,6 @@ function collect() {
   if (manualMarksEl && ["plex", "jellyfin", "emby", "silo", "tofa"].includes(provider)) watch.manual_marks = !!manualMarksEl.checked;
   if (["crosswatch", "simkl"].includes(String(root.querySelector("#scr-sink")?.value || draft.sink || "").toLowerCase())) watch.anime_mapping = !!root.querySelector("#scr-anime-mapping")?.checked;
   if (String(root.querySelector("#scr-sink")?.value || draft.sink || "").toLowerCase() === "simkl") watch.simkl_rewatches = !!root.querySelector("#scr-simkl-rewatches")?.checked;
-  if (String(root.querySelector("#scr-sink")?.value || draft.sink || "").toLowerCase() === "crosswatch") {
-    watch.crosswatch_rewatches = !!root.querySelector("#scr-cw-rewatches")?.checked;
-    const rewatchWindow = root.querySelector("#scr-cw-rewatch-window")?.value ?? "";
-    if (rewatchWindow !== "") watch.crosswatch_rewatch_window_hours = Number(rewatchWindow);
-  }
   const ratingsMode = root.querySelector("#scr-ratings-mode")?.value || "off";
   const sinkValue = String(sinkEl?.value || draft.sink || "").toLowerCase();
   const previousDestination = draft?.options?.destination || {};
@@ -991,6 +984,7 @@ function syncDraftFromDom() {
 export async function mount(shell, incoming = {}) {
   detachHandlers();
   root = shell;
+  shell?.closest?.(".cx-modal-shell")?.classList.add("cx-shell-scrm");
   props = incoming;
   draft = null;
   saving = false;

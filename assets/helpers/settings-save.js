@@ -552,13 +552,31 @@ async function saveSettings() {
   _cwWireAuthPair();
 
   try {
+    const notLoaded = () => {
+      _cwShowToast(T("settings.notLoaded"), false);
+      _cwAbortSave(T("settings.notLoaded"));
+    };
+    if (window.cwSettingsHydrated === false) notLoaded();
     const serverCfg = await _cwGetConfigFresh();
+    if (!serverCfg || typeof serverCfg !== "object" || serverCfg.__public_meta || !Object.keys(serverCfg).length) notLoaded();
     const cfg = JSON.parse(JSON.stringify(serverCfg || {}));
     let changed = false;
 
     const mark = () => { changed = true; };
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
     const ensureObj = (root, key) => root[key] && typeof root[key] === "object" ? root[key] : (root[key] = {});
+
+    const prevMetaLocale = _cwNorm(serverCfg?.metadata?.locale);
+    const metaLocaleEl = _cwEl("metadata_locale");
+    const uiMetaLocale = _cwNorm(metaLocaleEl?.value);
+    if (metaLocaleEl && uiMetaLocale && (uiMetaLocale.length > 64 || !/^[a-zA-Z0-9]{1,8}(-[a-zA-Z0-9]{1,8})*$/.test(uiMetaLocale))) {
+      throw new Error(T("settings.meta.tmdb.localeInvalid"));
+    }
+    if (metaLocaleEl && uiMetaLocale !== prevMetaLocale) {
+      const meta = ensureObj(cfg, "metadata");
+      meta.locale = uiMetaLocale;
+      mark();
+    }
 
     try { delete cfg.app_auth; } catch {}
 
@@ -638,15 +656,6 @@ async function saveSettings() {
         Object.assign(ensureObj(cfg, "runtime"), { debug: wantDebug, debug_mods: wantMods, debug_http: wantHttp });
         mark();
       }
-    }
-
-    const prevMetaLocale = _cwNorm(serverCfg?.metadata?.locale);
-    const metaLocaleEl = _cwEl("metadata_locale");
-    const uiMetaLocale = _cwNorm(metaLocaleEl?.value);
-    if (metaLocaleEl && uiMetaLocale !== prevMetaLocale) {
-      const meta = ensureObj(cfg, "metadata");
-      uiMetaLocale ? (meta.locale = uiMetaLocale) : delete meta.locale;
-      mark();
     }
 
     const normalizeUiDisplay = (value, fallbackLimit) => {
@@ -1046,7 +1055,7 @@ async function saveSettings() {
       _cwEl("schCustomValue") ||
       _cwFn("getSchedulingPatch", window)
     );
-    if (hasSchedulingControls) {
+    if (hasSchedulingControls && window.cwSchedulingLoaded !== false) {
       try {
         let sched = {
               enabled: readToggle("schEnabled"),

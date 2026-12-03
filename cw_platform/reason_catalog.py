@@ -211,6 +211,71 @@ for _provider in ("mdblist", "nuvio", "simkl", "trakt"):
     ALIASES[f"{_provider}_media_type_unsupported"] = "unsupported_type"
 
 
+OUTCOMES.update({
+    "movieparadise_waiting_daily_limit": ("Waiting for the Movie Paradise daily limit", "Movie Paradise accepts a limited number of changes per UTC day. This item was not sent yet and is tried again on the next sync after 00:00 UTC."),
+    "movieparadise_retry_later": ("Movie Paradise asked to retry later", "Movie Paradise did not process this item this time. It is tried again on the next sync."),
+    "movieparadise_catalog_pending": ("Title still being added to Movie Paradise", "Movie Paradise is still fetching this title or its episodes. It is tried again on the next sync."),
+    "movieparadise_new_title_limit": ("Movie Paradise new-title limit reached", "Movie Paradise adds a limited number of titles it does not have yet per 24 hours. This item is tried again on a later sync."),
+    "movieparadise_in_library": ("Already tracked in Movie Paradise", "Movie Paradise keeps the watchlist as a status. This title is already tracked with another status, so it cannot be put on the watchlist."),
+    "movieparadise_not_in_library": ("Title not tracked in Movie Paradise", "Movie Paradise only accepts ratings for titles in your library. The rating is written once the title is tracked, for example after its history syncs."),
+    "movieparadise_library_limit": ("Movie Paradise library limit reached", "Your Movie Paradise plan allows no more tracked titles."),
+    "movieparadise_protected_tracking_data": ("Movie Paradise entry kept", "The title carries your own data in Movie Paradise, such as notes, a rating, a favorite, tags or progress, so it was not removed."),
+    "movieparadise_structure_changed": ("Movie Paradise episode structure changed", "Movie Paradise changed the episode structure of this show. The next sync uses the new structure."),
+    "movieparadise_state_changed": ("Changed in Movie Paradise meanwhile", "The value changed in Movie Paradise after it was read. Nothing was written; the next sync uses the current value."),
+    "scrob_undated_unsupported": ("Scrob version cannot store an unknown date", "This Scrob version saves today for a watch without a date, so the watch was not kept. Update Scrob to store unknown dates."),
+    "bulk_delete_failed": ("Watches not removed", "PublicMetaDB did not confirm the removal of every watch of this title. Try again, or remove it on PublicMetaDB."),
+    "flicklist_single_play_remove_unsupported": ("Single watch cannot be removed", "FlickList removes every watch of a title at once, so one watch was left alone. Remove the single watch on FlickList."),
+    "movieparadise_claimed": ("Watched as part of a whole show", "This episode is watched in Movie Paradise because the whole show was marked watched. Removing plays cannot undo that; change it in the Movie Paradise app."),
+    "movieparadise_too_many_plays": ("Too many plays to remove", "Movie Paradise removes at most 50 plays of one title at once. Remove them in the Movie Paradise app."),
+    "movieparadise_unreleased": ("Episode not aired yet", "Movie Paradise does not record watches for episodes that have not aired."),
+    "movieparadise_skipped": ("Episode marked as skipped", "This episode is marked as skipped in Movie Paradise, so no watch was recorded."),
+    "movieparadise_rewatch_limit": ("Movie Paradise rewatch limit reached", "Movie Paradise allows no more rewatches of this title."),
+    "movieparadise_has_rewatches": ("First watch still has rewatches", "Movie Paradise does not remove a first watch while the episode still has rewatches."),
+    "movieparadise_managed_play": ("Play managed by Movie Paradise", "This play comes from a whole-show rewatch or an import in Movie Paradise and cannot be removed on its own."),
+    "movieparadise_unknown_episode": ("Episode not in Movie Paradise", "Movie Paradise has no such season or episode for this show."),
+    "movieparadise_ambiguous_episode": ("Episode ID matches several episodes", "The episode ID matches more than one episode in Movie Paradise, so nothing was written."),
+    "movieparadise_ambiguous": ("Title ID matches several titles", "The ID matches more than one title in Movie Paradise, so nothing was written."),
+    "movieparadise_type_mismatch": ("Movie or show mismatch", "The ID belongs to a movie in Movie Paradise while the item is a show, or the other way round."),
+    "movieparadise_too_many_episodes": ("Too many episodes in one change", "Movie Paradise accepts at most 300 episodes in one show or season change."),
+    "movieparadise_smart_list": ("Movie Paradise smart list", "Smart lists fill themselves in Movie Paradise and cannot be changed."),
+    "movieparadise_list_locked": ("Movie Paradise list locked", "This list is locked by your Movie Paradise plan limit."),
+    "movieparadise_list_full": ("Movie Paradise list full", "This Movie Paradise list cannot take more titles."),
+    "movieparadise_list_not_found": ("Movie Paradise list not found", "The list no longer exists in Movie Paradise."),
+    "movieparadise_not_in_list": ("Title not in the list", "The title is not on this Movie Paradise list, so it cannot be moved."),
+    "movieparadise_duplicate": ("Title named twice", "The title appears more than once in the same request."),
+    "movieparadise_request_failed": ("Movie Paradise request failed", "CrossWatch could not complete the request to Movie Paradise. It is tried again on the next sync."),
+    "movieparadise_rejected": ("Movie Paradise refused this item", "Movie Paradise did not accept this change. Check the item in Movie Paradise before retrying."),
+})
+
+
+OUTCOMES.update({
+    "apply_failed": ("Write not confirmed", "The provider did not confirm this write. It is tried again on the next sync."),
+    "apply_unconfirmed": ("Write not confirmed", "The provider accepted the request but did not confirm this item was saved. It is tried again on the next sync."),
+    "apply_provider_unresolved": ("Not found at the provider", "The provider could not match this title. Check its IDs or add a mapping in the Analyzer."),
+    "flapper": ("Retries paused after repeated failures", "This item failed on several syncs in a row, so automatic retries stopped. Fix the cause, then release it in the Analyzer to try again."),
+    "blackbox": ("Skipped, retries are paused", "This item failed on several earlier syncs, so it is no longer retried automatically. Fix the cause, then release it in the Analyzer to try again."),
+    "missing_destination_duration": ("Running time unknown at the destination", "The destination has no running time for this item, so the playback position could not be set."),
+    "episode_ratings_unsupported": ("Episode ratings are unsupported by this integration", "This service does not accept episode ratings, so they are skipped."),
+    "plex_cloud_title_unresolved": ("Title not found on Plex", "Plex could not find this title in its online catalog, so it was not added to the Plex list. Check its IDs."),
+    "plex_lists_write_not_confirmed": ("List change not confirmed by Plex", "Plex did not show this change in the list when it was checked afterwards. It is tried again on the next sync."),
+    "edit_dates_failed": ("SIMKL date change failed", "SIMKL did not accept the watch date change. It is tried again on the next sync."),
+    "simkl_edit_dates_requires_auth_v2": ("Reconnect SIMKL to change dates", "Changing a watch date needs the newer SIMKL sign-in. Reconnect SIMKL in Settings, then sync again."),
+    "simkl_edit_dates_unreadable": ("SIMKL date change unclear", "SIMKL answered the date change with a response CrossWatch could not read. It is checked again on the next sync."),
+    "simkl_edit_dates_unconfirmed": ("SIMKL date change not confirmed", "SIMKL did not show the new watch date when it was checked afterwards. It is tried again on the next sync."),
+    "wrong_media_type": ("Wrong type for this list", "This list only holds movies or only shows, so this item was skipped."),
+    "remove_not_verified": ("Removal not confirmed", "The provider did not confirm the removal. It is tried again on the next sync."),
+})
+
+ALIASES["simkl_write_response_unconfirmed:edit_dates"] = "simkl_edit_dates_unconfirmed"
+
+for _op in ("add", "remove", "update"):
+    for _prefix in ("", "two:"):
+        ALIASES[f"{_prefix}apply:{_op}:failed"] = "apply_failed"
+        ALIASES[f"{_prefix}apply:{_op}:no_confirmations_fallback"] = "apply_unconfirmed"
+        ALIASES[f"{_prefix}apply:{_op}:fallback_unresolved"] = "apply_unconfirmed"
+        ALIASES[f"{_prefix}apply:{_op}:provider_unresolved"] = "apply_provider_unresolved"
+
+
 HTTP_OUTCOMES = {
     400: ("Invalid provider request", "The provider rejected the request format or data. Check the item metadata and provider response before retrying."),
     401: ("Authentication required", "The provider requires valid authentication. Reconnect the selected account before retrying."),

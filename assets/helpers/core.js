@@ -701,6 +701,7 @@
       if (info.username) tips.push(T("dashboard.status.account", { name: info.username }));
       if (info.vip || info.plan === "premium") tips.push(T("dashboard.status.plan", { plan: "Premium" }));
       else if (info.plan === "free") tips.push(T("dashboard.status.plan", { plan: T("dashboard.status.planFree") }));
+      tips.push(...(META.movieParadiseQuotaDetails?.(info) || []));
     }
     if (providerKey === "TRAKT" && info && typeof info === "object") {
       const limits = info.limits || {};
@@ -1267,7 +1268,6 @@
           ensurePageModule("editor-load-controller", "/assets/js/editor/load-controller.js", "CrossWatchEditorLoadController"),
           ensurePageModule("editor-extra-editors", "/assets/js/editor/extra-editors.js", "CrossWatchEditorExtraEditors"),
           ensurePageModule("editor-metadata-replacer", "/assets/js/editor/metadata-replacer.js", "CrossWatchEditorMetadataReplacer"),
-          ensurePageModule("editor-send-modal", "/assets/js/editor/send-modal.js", "CrossWatchEditorSendModal"),
         ]);
         if (!isCurrentNavigation()) return;
         await ensurePageModule("editor", "/assets/js/editor.js", "Editor");
@@ -1385,7 +1385,7 @@
     if (!script) {
       script = document.createElement("script");
       script.id = "scrobbler-js";
-      const version = encodeURIComponent(String(window.APP_VERSION || window.__CW_VERSION__ || ""));
+      const version = encodeURIComponent(String(window.__cwAssetVersions?.["/assets/js/scrobbler.js"] || window.APP_VERSION || window.__CW_VERSION__ || ""));
       script.src = `/assets/js/scrobbler.js${version ? `?v=${version}` : ""}`;
       script.defer = true;
       script.onload = start;

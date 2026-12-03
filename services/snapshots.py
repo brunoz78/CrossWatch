@@ -637,6 +637,12 @@ def _cleanup_feature_enabled(ops: Any, feature: Feature) -> bool:
     return True
 
 
+def _restore_rank(ops: Any, child: Mapping[str, Any]) -> int:
+    cap = _provider_capabilities(ops).get("ratings")
+    needs_library = isinstance(cap, Mapping) and cap.get("needs_library") is True
+    return 1 if needs_library and child.get("feature") == "ratings" else 0
+
+
 def _configured(ops: Any, cfg: Mapping[str, Any]) -> bool:
     fn = getattr(ops, "is_configured", None)
     if not callable(fn):
@@ -935,6 +941,9 @@ def _create_single_snapshot(
         statuses = capture_statuses(cfg, pid, normalize_instance_id(instance))
         if statuses is not None:
             stats["title_statuses"] = len(statuses["items"])
+            if statuses.get("skipped"):
+                stats["title_statuses_skipped"] = len(statuses["skipped"])
+                stats["title_statuses_skipped_titles"] = statuses["skipped"][:50]
     _capture_progress_update(
         progress_id,
         stage="writing",
@@ -1098,6 +1107,10 @@ def _create_snapshot(
             stats = {"feature": "all", "count": total, "features": feats_total}
             if any("title_statuses" in child.get("stats", {}) for child in children):
                 stats["title_statuses"] = sum(child.get("stats", {}).get("title_statuses", 0) for child in children)
+                skipped = sum(child.get("stats", {}).get("title_statuses_skipped", 0) for child in children)
+                if skipped:
+                    stats["title_statuses_skipped"] = skipped
+                    stats["title_statuses_skipped_titles"] = [row for child in children for row in child.get("stats", {}).get("title_statuses_skipped_titles", [])][:50]
 
             payload: dict[str, Any] = {
                 "kind": SNAPSHOT_BUNDLE_KIND,
@@ -1690,7 +1703,9 @@ def restore_snapshot(
             if not isinstance(children, list):
                 children = []
             child_paths = [str(c.get("path") or "").strip() for c in children if isinstance(c, Mapping) and str(c.get("path") or "").strip()]
-            captured_children = [read_snapshot(child_path) for child_path in child_paths]
+            captured = sorted(((child_path, read_snapshot(child_path)) for child_path in child_paths), key=lambda row: _restore_rank(ops, row[1]))
+            child_paths = [child_path for child_path, _ in captured]
+            captured_children = [child for _, child in captured]
             for child in captured_children:
                 if _norm_provider(str(child.get("provider") or "")) != pid or normalize_instance_id(child.get("instance")) != snap_inst:
                     raise ValueError("Capture bundle contains a different provider or instance")

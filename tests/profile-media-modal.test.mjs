@@ -105,18 +105,17 @@ test("a tile without a sync pair says so and offers the other accounts", () => {
   assert.equal((html.match(/data-ia-more/g) || []).length, 1);
 });
 
-test("the add button opens Quick add for the other accounts of that tile", async () => {
-  const api = modal({ ratings: null }, "movie", { canWrite: () => true });
+test("the add button opens the account menu of that tile instead of a separate one-off window", async () => {
+  const menus = [];
+  const api = modal({ ratings: null }, "movie", { canWrite: () => true, openMenu: (options) => menus.push(options) });
   Object.assign(api.state, { meta: { title: "Michael", year: 2026 }, actionOthers: { ratings: [{ provider: "MDBLIST", instance: "default" }] } });
   const opened = [];
   api.window.openManualWatchedModal = (props) => opened.push(props);
-  await api.openItemActions({ hasAttribute: (name) => name === "data-ia-more", closest: () => ({ dataset: { mmLive: "ratings" } }), dataset: {} });
-  assert.equal(opened.length, 1);
-  assert.equal(opened[0].action, "rating");
-  assert.equal(opened[0].item.type, "movie");
-  assert.equal(opened[0].item.tmdb, "123");
-  assert.equal(opened[0].item.title, "Michael");
-  assert.deepEqual([...opened[0].only], ["MDBLIST:default"]);
+  await api.openItemActions({ hasAttribute: (name) => name === "data-ia-more", closest: (selector) => (selector === "[data-mm-live]" ? { dataset: { mmLive: "ratings" } } : null), dataset: {} });
+  assert.equal(opened.length, 0);
+  assert.equal(menus.length, 1);
+  assert.equal(menus[0].feature, "ratings");
+  assert.equal(menus[0].focus, null);
 });
 
 test("the add button goes away once the title is on the only other account", () => {
@@ -263,7 +262,7 @@ function loadingModal(playback = false) {
     document:{createElement:()=>root,body:{appendChild(){}},addEventListener(){},documentElement:{dataset:{cwPermPlayback:playback ? "on" : "off"},classList:{add(){},remove(){}}}},
     fetch:url=>{const d=deferred();requests.push({url,...d});return d.promise;},
   };
-  vm.runInNewContext(source.replace("  (window.CW ||= {}).ProfileMediaModal =", "  patchContent = (host, html) => { host.innerHTML = html; };\n  window.testExtra = { loadCollection, openPerson, onClick, state, scheduleRender };\n  (window.CW ||= {}).ProfileMediaModal ="),context);
+  vm.runInNewContext(source.replace("  (window.CW ||= {}).ProfileMediaModal =", "  patchContent = (host, html) => { host.innerHTML = html; };\n  window.testExtra = { loadCollection, openPerson: (id) => go({ person: id, view: currentView() }), onClick, state, scheduleRender, step, go };\n  (window.CW ||= {}).ProfileMediaModal ="),context);
   return {api:context.window.CW.ProfileMediaModal,extra:context.window.testExtra,metas,requests,body,panel};
 }
 
@@ -344,11 +343,12 @@ test("episode details use full metadata and only that episode's provider records
   api.state.seasons.get("1").episodes[0] = { episode: 1, name: "Pilot", overview: "Full synopsis & ending", runtime: 42, vote_average: 8.2, air_date: "2026-01-01" };
   api.state.episode = { season: 1, episode: 1 };
   const html = api.episodeDetail();
-  assert.match(html, /Back to series/);
+  assert.match(html, /data-mm-crumb="title"/);
+  assert.match(html, /data-mm-crumb="season"/);
   assert.match(html, /Pilot/);
   assert.match(html, /Full synopsis &amp; ending/);
   assert.match(html, /42m/);
-  assert.match(html, /8.2\/10/);
+  assert.ok(html.includes("<b>8.2</b></span><span><strong>TMDB</strong>"));
   assert.match(html, /Watched/);
   assert.match(html, /PLEX/);
   assert.doesNotMatch(html, /TRAKT/);
@@ -356,23 +356,20 @@ test("episode details use full metadata and only that episode's provider records
 });
 
 
-test("episode credits show guests and their characters without series cast or empty sections", () => {
+test("episode details list the director and writers and leave out guest and series cast", () => {
   const api = show({});
   api.state.episode = { season: 1, episode: 1 };
   api.state.meta.credits = { cast: [{ name: "Series regular" }] };
   const ep = api.state.seasons.get("1").episodes[0];
-  assert.doesNotMatch(api.episodeDetail(), /Guest cast|writing credits|Series regular/);
-  ep.guest_stars = [{ name: "Guest <One>", character: "A & B", profile_path: "/guest.jpg" }, { name: "Guest Two" }];
-  ep.crew = [{ name: "Director One", job: "Director" }, { name: "Writer One", job: "Teleplay" }];
+  assert.doesNotMatch(api.episodeDetail(), /Written by|Series regular/);
+  ep.guest_stars = [{ name: "Guest <One>", character: "A & B", profile_path: "/guest.jpg" }];
+  ep.crew = [{ name: "Director <One>", job: "Director" }, { name: "Writer One", job: "Teleplay" }, { name: "Writer One", job: "Story" }];
   const html = api.episodeDetail();
-  assert.match(html, /Guest cast/);
-  assert.match(html, /Guest &lt;One&gt;/);
-  assert.match(html, /A &amp; B/);
-  assert.match(html, /path=%2Fguest.jpg/);
-  assert.match(html, /cw-mm-initials/);
-  assert.match(html, /Director One/);
-  assert.match(html, /Teleplay/);
-  assert.doesNotMatch(html, /Series regular/);
+  assert.match(html, /Director &lt;One&gt;/);
+  assert.match(html, /Written by/);
+  assert.match(html, /Writer One/);
+  assert.doesNotMatch(html, /Writer One, Writer One/);
+  assert.doesNotMatch(html, /Guest|guest\.jpg|Series regular|data-mm-person/);
 });
 
 

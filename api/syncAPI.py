@@ -269,7 +269,7 @@ def _enforce_pair_feature_constraints(pair: dict[str, Any]) -> None:
     if isinstance(plex_history, Mapping) and plex_history.get("discover_fallback") is True and isinstance(feats.get("history"), dict):
         feats["history"]["library_only"] = False
 
-_DROPPED_SHOW_PROVIDERS = frozenset({"trakt", "mdblist", "simkl", "wetrakr", "flicklist", "crosswatch"})
+_DROPPED_SHOW_PROVIDERS = frozenset({"trakt", "mdblist", "simkl", "wetrakr", "flicklist", "crosswatch", "movieparadise"})
 
 
 def _normalize_pair_providers(p: Any) -> dict[str, Any]:
@@ -2746,8 +2746,8 @@ def _cw_state_dir() -> Path:
         from crosswatch import CW_STATE_DIR
         return Path(CW_STATE_DIR)
     except Exception:
-        p = Path('/config/.cw_state')
-        return p if p.exists() else Path('.cw_state')
+        from cw_platform.config_base import state_dir
+        return state_dir()
 
 def _purge_pair_state(pair_id: str, scopes: Sequence[str] = ()) -> dict[str, Any]:
     from cw_platform.status_mapping_store import StatusStore

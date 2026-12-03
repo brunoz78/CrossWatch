@@ -3,7 +3,9 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
+import hashlib
 import html as html_lib
+import json
 from html.parser import HTMLParser
 import logging
 import re
@@ -363,27 +365,15 @@ def _profile_bulk_bar(bar_id: str, scope: str) -> str:
     )
 
 
-def _profile_remove_dialog() -> str:
-    return """  <dialog id="profile-remove-dialog" class="cw-tl-dialog cw-tl-dialog--wide" aria-labelledby="profile-remove-title">
+def _profile_origin_dialog() -> str:
+    return """  <dialog id="profile-origin-dialog" class="cw-tl-dialog cw-tl-dialog--wide" aria-labelledby="profile-origin-title">
     <form method="dialog" class="cw-tl-dialog-body">
       <div class="cw-tl-remove-head">
-        <span class="cw-tl-remove-icon" aria-hidden="true"><span class="material-symbols-rounded">delete</span></span>
-        <div class="cw-tl-remove-heading"><strong id="profile-remove-title">[[t:profile.remove.title]]</strong><small id="profile-remove-sub"></small></div>
-        <button class="cw-tl-remove-x" value="cancel" data-remove-close aria-label="[[t:common.actions.close]]" title="[[t:common.actions.close]]"><span class="material-symbols-rounded" aria-hidden="true">close</span></button>
+        <span class="cw-tl-remove-icon" aria-hidden="true"><span class="material-symbols-rounded">alt_route</span></span>
+        <div class="cw-tl-remove-heading"><strong id="profile-origin-title">[[t:editor.table.origin]]</strong><small id="profile-origin-sub"></small></div>
+        <button class="cw-tl-remove-x" value="cancel" aria-label="[[t:common.actions.close]]" title="[[t:common.actions.close]]"><span class="material-symbols-rounded" aria-hidden="true">close</span></button>
       </div>
-      <div id="profile-remove-targets" class="cw-tl-remove-list" aria-live="polite"></div>
-      <div id="profile-remove-note" class="cw-tl-remove-info" hidden>
-        <span class="material-symbols-rounded" aria-hidden="true">info</span>
-        <div><strong id="profile-remove-note-main"></strong><small id="profile-remove-note-detail"></small></div>
-      </div>
-      <div id="profile-remove-error" class="cw-tl-dialog-error" role="alert"></div>
-      <div id="profile-remove-result" class="cw-tl-remove-result" aria-live="polite"></div>
-      <div class="cw-tl-dialog-actions">
-        <button class="cw-tl-ghost" type="button" data-remove-all>[[t:common.selection.selectAll]]</button>
-        <span class="cw-tl-spacer"></span>
-        <button class="cw-tl-ghost" value="cancel" data-remove-close>[[t:common.actions.close]]</button>
-        <button class="cw-tl-primary cw-tl-remove-submit cw-danger-confirm" type="button" data-remove-submit disabled><span class="material-symbols-rounded" aria-hidden="true">delete</span><span>[[t:common.actions.remove]]</span></button>
-      </div>
+      <div id="profile-origin-body" class="cw-origin-body" aria-live="polite"></div>
     </form>
   </dialog>
 """
@@ -393,7 +383,6 @@ def _profile_timeline_panel(
     key: str,
     *,
     title: str,
-    lede: str,
     search: str,
     sources: tuple[tuple[str, str], ...],
     coverage: tuple[tuple[str, str], ...],
@@ -406,7 +395,6 @@ def _profile_timeline_panel(
         if timeline else ""
     )
     source_block = ""
-    lede_text = f'<p id="profile-{key}-lede"{" hidden" if not lede else ""}>{f"[[t:{lede}]]" if lede else ""}</p>'
     if len(sources) > 1:
         buttons = "\n".join(
             f'      <button class="{"active" if index == 0 else ""}" type="button" role="tab" aria-selected="{"true" if index == 0 else "false"}" data-timeline-source="{value}">\n'
@@ -414,42 +402,54 @@ def _profile_timeline_panel(
             "      </button>"
             for index, (value, label) in enumerate(sources)
         )
-        source_block = f'    <div class="cw-hub-source-line"><div class="cw-hub-sources" role="tablist" aria-label="[[t:profile.records.sourceLabel|title@{title}]]">\n{buttons}\n    </div>{lede_text}</div>\n'
+        source_block = f'      <div class="cw-hub-sources" role="tablist" aria-label="[[t:profile.records.sourceLabel|title@{title}]]">\n{buttons}\n      </div>\n'
     scores_block = f'    <div id="profile-{key}-scores" class="cw-hist-scores" aria-label="[[t:profile.records.filterByScore]]"></div>\n' if scores else ""
     options = "\n".join(f'          <option value="{value}">[[t:{label}]]</option>' for value, label in coverage)
     bulk_block = _profile_bulk_bar(f"profile-{key}-bulk", "timeline") if bulk else ""
     default_source = sources[0][0] if sources else ""
-    lede_block = "" if source_block else lede_text
     timeline_block = f'<div id="profile-{key}-timeline" class="cw-hist-timeline" aria-label="[[t:profile.records.perMonth|title@{title}]]" hidden></div>'
     coverage_select = f'<select id="profile-{key}-coverage" class="cw-hist-coverage-select" aria-label="[[t:profile.records.coverageFilter]]">{options}</select>'
     filter_button = f'<button type="button" class="cw-hub-filter-toggle" data-timeline-filters-toggle aria-controls="profile-{key}-filters" aria-expanded="false">[[t:common.labels.filters]]</button>'
-    filter_block = f'<div id="profile-{key}-filters" class="cw-hub-records-filters" hidden><label>[[t:profile.records.coverage]] {coverage_select}</label></div>'
+    filter_block = f'<div id="profile-{key}-filters" class="cw-hub-records-filters" hidden><label class="cw-hub-field"><span>[[t:profile.records.coverage]]</span>{coverage_select}</label></div>'
+    sorts = [("recent", "profile.side.sortNewest"), ("oldest", "profile.side.sortOldest"), ("title", "profile.playback.sort.title")]
+    if scores:
+        sorts += [("rating_high", "profile.playback.sort.highestRated"), ("rating_low", "profile.side.sortLowestRated")]
+    sort_options = "".join(f'<option value="{value}">[[t:{label}]]</option>' for value, label in sorts)
+    scores_button = (
+        '          <button type="button" data-timeline-scores title="[[t:profile.records.showScores]]" aria-label="[[t:profile.records.showScores]]" aria-pressed="false"><span class="material-symbols-rounded" aria-hidden="true">bar_chart</span></button>\n'
+        if scores else ""
+    )
     return f"""  <section id="profile-panel-{key}" class="cw-profile-panel cw-timeline-panel cw-hub-records cw-page-panel" data-source="{default_source}" data-coverage="on" data-dated="{"on" if timeline else "off"}">
     <div class="cw-hub-records-head">
       <div class="cw-hub-records-headline">
         <h2 id="profile-{key}-title">[[t:{title}]]</h2>
-        {lede_block}
       </div>
       <div class="cw-hub-records-tiles" id="profile-{key}-metrics"></div>
     </div>
-{source_block}
+    <div class="cw-hub-tools">
 {scores_block}    <div class="cw-hub-records-toolbar">
       <label class="cw-hub-records-search">
         <span class="material-symbols-rounded" aria-hidden="true">search</span>
         <input id="profile-{key}-search" type="search" placeholder="[[t:{search}]]">
       </label>
-      <div class="cw-hub-records-chips" id="profile-{key}-types" aria-label="[[t:profile.records.typeFilters|title@{title}]]"></div>
+{source_block}      <div class="cw-hub-field cw-hub-field-type"><span>[[t:tracker.filters.type]]</span><div class="cw-hub-records-chips" id="profile-{key}-types" role="group" aria-label="[[t:profile.records.typeFilters|title@{title}]]"></div></div>
       <div class="cw-hub-records-controls">
-        <select id="profile-{key}-provider" aria-label="[[t:profile.records.providerFilter]]"><option value="">[[t:profile.records.allProviders]]</option></select>
+        <label class="cw-hub-field"><span>[[t:common.labels.provider]]</span><select id="profile-{key}-provider" aria-label="[[t:profile.records.providerFilter]]"><option value="">[[t:profile.records.allProviders]]</option></select></label>
+        <label class="cw-hub-field"><span>[[t:common.labels.sort]]</span><select id="profile-{key}-sort" aria-label="[[t:common.labels.sort]]">{sort_options}</select></label>
         {filter_button}
         <div class="cw-hub-records-views" role="group" aria-label="[[t:profile.records.viewMode]]">
-{timeline_button}          <button class="active" type="button" data-timeline-view="grid" title="[[t:profile.records.gridView]]" aria-label="[[t:profile.records.gridView]]" aria-pressed="true"><span class="material-symbols-rounded" aria-hidden="true">grid_view</span></button>
+{scores_button}{timeline_button}          <button class="active" type="button" data-timeline-view="grid" title="[[t:profile.records.gridView]]" aria-label="[[t:profile.records.gridView]]" aria-pressed="true"><span class="material-symbols-rounded" aria-hidden="true">grid_view</span></button>
           <button type="button" data-timeline-view="list" title="[[t:profile.records.listView]]" aria-label="[[t:profile.records.listView]]" aria-pressed="false"><span class="material-symbols-rounded" aria-hidden="true">view_list</span></button>
         </div>
         <button id="profile-{key}-refresh" class="cw-tl-ghost cw-collection-refresh" type="button" data-timeline-refresh title="[[t:profile.records.refresh|title@{title}]]" aria-label="[[t:profile.records.refresh|title@{title}]]"><span class="material-symbols-rounded" aria-hidden="true">refresh</span></button>
       </div>
+      <div class="cw-hub-records-end">
+        <button class="cw-hub-side-toggle" type="button" data-hub-side-toggle aria-controls="profile-side" aria-pressed="true" title="[[t:profile.side.hide]]" aria-label="[[t:profile.side.hide]]" hidden><span class="material-symbols-rounded" aria-hidden="true">right_panel_open</span></button>
+        <button class="cw-btn primary cw-hub-quick-add" type="button" data-hub-quick-add aria-label="[[t:tracker.add.quickAdd]]" hidden><span class="material-symbols-rounded" aria-hidden="true">add_circle</span><span>[[t:tracker.add.quickAdd]]</span></button>
+      </div>
     </div>
     {filter_block}
+    </div>
     {timeline_block}
     <div id="profile-{key}-list" class="cw-hist-list" data-view="grid" aria-live="polite"></div>
     <div id="profile-{key}-footer" class="cw-collection-footer" hidden>
@@ -478,12 +478,13 @@ def _profile_playback_panel() -> str:
     <div id="profile-playback-status" class="cw-play-status">
       <span id="profile-playback-errors" class="cw-play-issues" role="status" hidden></span>
     </div>
+    <div class="cw-hub-tools">
     <div class="cw-hub-records-toolbar">
       <label class="cw-hub-records-search">
         <span class="material-symbols-rounded" aria-hidden="true">search</span>
         <input id="profile-playback-search" type="search" placeholder="[[t:profile.playback.search]]">
       </label>
-      <div class="cw-hub-records-chips" id="profile-playback-types" aria-label="[[t:profile.playback.typeFilters]]"></div>
+      <div class="cw-hub-field cw-hub-field-type"><span>[[t:tracker.filters.type]]</span><div class="cw-hub-records-chips" id="profile-playback-types" role="group" aria-label="[[t:profile.playback.typeFilters]]"></div></div>
       <div class="cw-hub-records-controls">
         <div class="cw-play-filters">
           <button id="profile-playback-filters-btn" class="cw-hub-filter-toggle cw-play-filterbtn" type="button" data-playback-filters-toggle aria-expanded="false" aria-haspopup="true" aria-controls="profile-playback-filters-panel" title="[[t:profile.playback.filter]]" aria-label="[[t:profile.playback.filter]]"><span class="material-symbols-rounded" aria-hidden="true">filter_list</span><span>[[t:common.labels.filters]]</span><span id="profile-playback-filters-count" class="cw-play-filtercount" aria-live="polite" hidden>0</span></button>
@@ -534,6 +535,11 @@ def _profile_playback_panel() -> str:
         <button id="profile-playback-settings" class="cw-hub-filter-toggle cw-play-toolbtn" type="button" data-playback-open-settings hidden title="[[t:profile.playback.chooseProviders]]" aria-label="[[t:profile.playback.chooseProviders]]"><span class="material-symbols-rounded" aria-hidden="true">tune</span></button>
         <button id="profile-playback-refresh" class="cw-hub-filter-toggle cw-play-toolbtn" type="button" data-playback-retry title="[[t:profile.playback.refresh]]" aria-label="[[t:profile.playback.refresh]]"><span class="material-symbols-rounded" aria-hidden="true">refresh</span></button>
       </div>
+      <div class="cw-hub-records-end">
+        <button class="cw-hub-side-toggle" type="button" data-hub-side-toggle aria-controls="profile-side" aria-pressed="true" title="[[t:profile.side.hide]]" aria-label="[[t:profile.side.hide]]" hidden><span class="material-symbols-rounded" aria-hidden="true">right_panel_open</span></button>
+        <button class="cw-btn primary cw-hub-quick-add" type="button" data-hub-quick-add aria-label="[[t:tracker.add.quickAdd]]" hidden><span class="material-symbols-rounded" aria-hidden="true">add_circle</span><span>[[t:tracker.add.quickAdd]]</span></button>
+      </div>
+    </div>
     </div>
     <div id="profile-playback-timeline" class="cw-hist-timeline" aria-label="[[t:profile.playback.perMonth]]" hidden></div>
     <div id="profile-playback-list" class="cw-hist-list" data-view="grid" aria-live="polite"></div>
@@ -802,6 +808,64 @@ def _asset_version_token() -> str:
     _ASSET_VERSION_CACHE["ts"] = now
     _ASSET_VERSION_CACHE["val"] = token
     return token
+
+
+_ASSET_REF_RE = re.compile(r"(/assets/[A-Za-z0-9_./-]+)\?v=__CW_VERSION__")
+_ASSET_FILE_TOKENS: dict[str, tuple[int, int, str]] = {}
+_ASSET_TOKENS: dict[str, dict[str, str]] = {}
+
+
+def _asset_tokens() -> dict[str, str]:
+    key = _asset_version_token()
+    cached = _ASSET_TOKENS.get(key)
+    if cached is not None:
+        return cached
+    root = Path(__file__).resolve().parent
+    out: dict[str, str] = {}
+    seen: set[str] = set()
+    for path in (root / "assets").rglob("*"):
+        try:
+            if not path.is_file():
+                continue
+            stat = path.stat()
+            name = str(path)
+            seen.add(name)
+            hit = _ASSET_FILE_TOKENS.get(name)
+            if hit and hit[0] == stat.st_mtime_ns and hit[1] == stat.st_size:
+                token = hit[2]
+            else:
+                token = hashlib.sha256(path.read_bytes()).hexdigest()[:12]
+                _ASSET_FILE_TOKENS[name] = (stat.st_mtime_ns, stat.st_size, token)
+        except OSError:
+            continue
+        out["/" + path.relative_to(root).as_posix()] = token
+    for name in [name for name in _ASSET_FILE_TOKENS if name not in seen]:
+        _ASSET_FILE_TOKENS.pop(name, None)
+    _ASSET_TOKENS.clear()
+    _ASSET_TOKENS[key] = out
+    return out
+
+
+_PAGE_MODULE_RE = re.compile(r'ensurePageModule\(\s*"[^"]+"\s*,\s*"(/assets/[A-Za-z0-9_./-]+\.js)"')
+
+
+def _lazy_asset_versions(tokens: dict[str, str]) -> dict[str, str]:
+    try:
+        core = (Path(__file__).resolve().parent / "assets" / "helpers" / "core.js").read_text(encoding="utf-8")
+    except OSError:
+        return {}
+    wanted = {*_PAGE_MODULE_RE.findall(core), "/assets/js/scrobbler.js"}
+    return {rel: tokens[rel] for rel in sorted(wanted) if rel in tokens}
+
+
+def _with_asset_versions(html: str) -> str:
+    fallback = _asset_version_token()
+    tokens = _asset_tokens()
+    html = _ASSET_REF_RE.sub(lambda match: f"{match.group(1)}?v={tokens.get(match.group(1)) or fallback}", html)
+    if "__CW_ASSET_VERSIONS__" in html:
+        lazy = {} if re.search(r'<html[^>]*\sdata-cw-role="user"', html) else _lazy_asset_versions(tokens)
+        html = html.replace("__CW_ASSET_VERSIONS__", json.dumps(lazy, separators=(",", ":")))
+    return html.replace("__CW_VERSION__", fallback)
 
 
 def _get_index_html_static() -> str:
@@ -2267,7 +2331,14 @@ __CW_NAV_PROFILE_MENU__
         </section>
 
         <section class="cw-settings-pane cw-page-maintenance" data-pane="maintenance">
-          <div class="mt-page-head"><h3>[[t:settings.panes.maintenance.title]]</h3><p>[[t:settings.maintenance.intro]]</p></div>
+          <div class="cw-settings-pane-head cw-settings-hero cw-settings-hero-maintenance">
+            <div>
+              <div class="cw-settings-pane-kicker">[[t:settings.panes.maintenance.title]]</div>
+              <h3>[[t:settings.panes.maintenance.sub]]</h3>
+              <p>[[t:settings.maintenance.intro]]</p>
+            </div>
+            <span class="material-symbols-rounded cw-settings-hero-shape" aria-hidden="true">build</span>
+          </div>
           <div id="sec-troubleshoot" data-accordion="off">
             <section class="cw-page-panel mt-debug">
               <div><h4>[[t:settings.maintenance.debug.title]]</h4><p>[[t:settings.maintenance.debug.intro]]</p></div>
@@ -2311,7 +2382,7 @@ __CW_NAV_PROFILE_MENU__
 </div>
 
 
-<script>(()=>{const $=id=>document.getElementById(id),closeMenu=id=>{const m=$("cw-"+id+"-menu"),b=$("tab-"+id);m?.classList.add("hidden");b?.setAttribute("aria-expanded","false")},closeAll=()=>{closeMenu("settings");closeMenu("about");closeMenu("tools")},toggleMenu=(id,e)=>{e?.preventDefault?.();e?.stopPropagation?.();const m=$("cw-"+id+"-menu"),b=$("tab-"+id);if(!m||!b)return;const open=m.classList.contains("hidden");closeAll();m.classList.toggle("hidden",!open);b.setAttribute("aria-expanded",String(open))},setHelp=open=>{const o=$("cw-help-overlay");if(!o)return;if(open){const f=$("cw-help-frame");if(f&&!f.src)f.src="https://wiki.crosswatch.app";o.classList.remove("hidden");o.setAttribute("aria-hidden","false")}else{o.classList.add("hidden");o.setAttribute("aria-hidden","true")}},openSettings=pane=>{window.showTab?.("settings");setTimeout(()=>window.cwSettingsSelect?.(pane),0)};window.CW_CURRENT_VERSION="__CW_CURRENT_VERSION__";window.APP_VERSION="__CW_VERSION__";window["__CW_"+"VERSION__"]=window.APP_VERSION;window.cwOpenHelp=()=>setHelp(true);window.cwCloseHelp=()=>setHelp(false);window.openHelp=()=>window.location?.protocol==="https:"?window.cwOpenHelp?.():window.open("https://wiki.crosswatch.app","_blank","noopener,noreferrer");window.cwCloseAboutMenu=()=>closeMenu("about");window.cwCloseSettingsMenu=()=>closeMenu("settings");window.cwToggleAboutMenu=e=>toggleMenu("about",e);window.cwToggleSettingsMenu=e=>toggleMenu("settings",e);window.cwCloseToolsMenu=()=>closeMenu("tools");window.cwToggleToolsMenu=e=>toggleMenu("tools",e);window.cwToolsMenuSelect=r=>{closeMenu("tools");const f={events:"openEvents",logs:"openLogs",analyzer:"openAnalyzer",import_export:"openExporter",maintenance:"openMaintenance"}[r];return f&&typeof window[f]==="function"?window[f]():window.showTab?.(r)};window.cwAboutMenuSelect=w=>(closeMenu("about"),w==="about"?window.openAbout?.():w==="help"?window.openHelp?.():w==="assistant"?window.openAssistant?.():undefined);window.cwSettingsMenuSelect=w=>{closeMenu("settings");if(w==="overview")return openSettings("overview");if(w==="providers")return openSettings("providers");if(w==="scheduling")return openSettings("scheduling");if(w==="pairs"||w==="sync")return openSettings("sync");if(w==="scrobbler")return openSettings("scrobbler");if(w==="app")return openSettings("app");if(w==="maintenance")return openSettings("maintenance")};document.addEventListener("click",e=>{const o=$("cw-help-overlay"),c=$("cw-help-card"),aboutHost=$("tab-about-menu"),settingsHost=$("tab-settings-menu"),toolsHost=$("tab-tools-menu");if(o&&!o.classList.contains("hidden")&&c&&!c.contains(e.target))window.cwCloseHelp?.();if(aboutHost&&!aboutHost.contains(e.target))closeMenu("about");if(settingsHost&&!settingsHost.contains(e.target))closeMenu("settings");if(toolsHost&&!toolsHost.contains(e.target))closeMenu("tools")},true);document.addEventListener("keydown",e=>{if(e.key!=="Escape")return;window.cwCloseHelp?.();closeAll()},true)})();</script>
+<script>(()=>{const $=id=>document.getElementById(id),closeMenu=id=>{const m=$("cw-"+id+"-menu"),b=$("tab-"+id);m?.classList.add("hidden");b?.setAttribute("aria-expanded","false")},closeAll=()=>{closeMenu("settings");closeMenu("about");closeMenu("tools")},toggleMenu=(id,e)=>{e?.preventDefault?.();e?.stopPropagation?.();const m=$("cw-"+id+"-menu"),b=$("tab-"+id);if(!m||!b)return;const open=m.classList.contains("hidden");closeAll();m.classList.toggle("hidden",!open);b.setAttribute("aria-expanded",String(open))},setHelp=open=>{const o=$("cw-help-overlay");if(!o)return;if(open){const f=$("cw-help-frame");if(f&&!f.src)f.src="https://wiki.crosswatch.app";o.classList.remove("hidden");o.setAttribute("aria-hidden","false")}else{o.classList.add("hidden");o.setAttribute("aria-hidden","true")}},openSettings=pane=>{window.showTab?.("settings");setTimeout(()=>window.cwSettingsSelect?.(pane),0)};window.CW_CURRENT_VERSION="__CW_CURRENT_VERSION__";window.APP_VERSION="__CW_VERSION__";window["__CW_"+"VERSION__"]=window.APP_VERSION;window.__cwAssetVersions=__CW_ASSET_VERSIONS__;window.cwOpenHelp=()=>setHelp(true);window.cwCloseHelp=()=>setHelp(false);window.openHelp=()=>window.location?.protocol==="https:"?window.cwOpenHelp?.():window.open("https://wiki.crosswatch.app","_blank","noopener,noreferrer");window.cwCloseAboutMenu=()=>closeMenu("about");window.cwCloseSettingsMenu=()=>closeMenu("settings");window.cwToggleAboutMenu=e=>toggleMenu("about",e);window.cwToggleSettingsMenu=e=>toggleMenu("settings",e);window.cwCloseToolsMenu=()=>closeMenu("tools");window.cwToggleToolsMenu=e=>toggleMenu("tools",e);window.cwToolsMenuSelect=r=>{closeMenu("tools");const f={events:"openEvents",logs:"openLogs",analyzer:"openAnalyzer",import_export:"openExporter",maintenance:"openMaintenance"}[r];return f&&typeof window[f]==="function"?window[f]():window.showTab?.(r)};window.cwAboutMenuSelect=w=>(closeMenu("about"),w==="about"?window.openAbout?.():w==="help"?window.openHelp?.():w==="assistant"?window.openAssistant?.():undefined);window.cwSettingsMenuSelect=w=>{closeMenu("settings");if(w==="overview")return openSettings("overview");if(w==="providers")return openSettings("providers");if(w==="scheduling")return openSettings("scheduling");if(w==="pairs"||w==="sync")return openSettings("sync");if(w==="scrobbler")return openSettings("scrobbler");if(w==="app")return openSettings("app");if(w==="maintenance")return openSettings("maintenance")};document.addEventListener("click",e=>{const o=$("cw-help-overlay"),c=$("cw-help-card"),aboutHost=$("tab-about-menu"),settingsHost=$("tab-settings-menu"),toolsHost=$("tab-tools-menu");if(o&&!o.classList.contains("hidden")&&c&&!c.contains(e.target))window.cwCloseHelp?.();if(aboutHost&&!aboutHost.contains(e.target))closeMenu("about");if(settingsHost&&!settingsHost.contains(e.target))closeMenu("settings");if(toolsHost&&!toolsHost.contains(e.target))closeMenu("tools")},true);document.addEventListener("keydown",e=>{if(e.key!=="Escape")return;window.cwCloseHelp?.();closeAll()},true)})();</script>
 
 __CW_ASSET_BLOCK__
 
@@ -2510,9 +2581,9 @@ __CW_ASSET_BLOCK__
 </script>
 <script>(()=>{window.cwScrobblerJump=sectionId=>{window.cwSettingsSelect?.('scrobbler');let tries=0;const jump=()=>{const el=document.getElementById(sectionId);if(el){el.scrollIntoView({behavior:'smooth',block:'start'});return}if(++tries<40)setTimeout(jump,50)};setTimeout(jump,0)};window.cwUiSettingsJump=tab=>(window.cwSettingsSelect?.('app'),setTimeout(()=>{const t=String(tab||'').trim().toLowerCase();window.cwUiSettingsSelect?.(t)},0))})();</script>
 
-<script>(()=>{const origFetch=window.fetch;if(typeof origFetch!=='function'||origFetch.__cwAuthPendingWrapped)return;const pending=()=>window.cwIsAuthSetupPending?.()===true,allowPath=p=>p.startsWith('/api/app-auth/')||p==='/api/config/meta'||p.startsWith('/api/config/meta?')||p.startsWith('/assets/')||p==='/favicon.svg';const emptyJson=(body='{}')=>new Response(body,{status:200,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}});window.fetch=Object.assign(async function(resource,init){try{if(!pending())return await origFetch(resource,init);const url=typeof resource==='string'?resource:String(resource?.url||'');const u=new URL(url,location.origin);if(u.origin!==location.origin||!u.pathname.startsWith('/api/')||allowPath(u.pathname)||allowPath(u.pathname+u.search))return await origFetch(resource,init);const method=String(init?.method||resource?.method||'GET').toUpperCase();if(method!=='GET'&&method!=='HEAD')return await origFetch(resource,init);if(u.pathname.startsWith('/api/config'))return emptyJson('{}');if(u.pathname.startsWith('/api/status'))return emptyJson('{"providers":{}}');if(u.pathname.startsWith('/api/pairs'))return emptyJson('[]');if(u.pathname.startsWith('/api/scheduling'))return emptyJson('{}');if(u.pathname.startsWith('/api/insights'))return emptyJson('{}');if(u.pathname.startsWith('/api/watch/'))return emptyJson('{}');if(u.pathname.startsWith('/api/webhooks/'))return emptyJson('{}');return emptyJson('{}')}catch{return await origFetch(resource,init)}},{__cwAuthPendingWrapped:true})})();</script>
+<script>(()=>{const origFetch=window.fetch;if(typeof origFetch!=='function'||origFetch.__cwAuthPendingWrapped)return;const pending=()=>window.cwIsAuthSetupPending?.()===true,allowPath=p=>p.startsWith('/api/app-auth/')||p==='/api/config/meta'||p.startsWith('/api/config/meta?')||p.startsWith('/assets/')||p==='/favicon.svg';const emptyJson=(body='{}')=>new Response(body,{status:200,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}});window.fetch=Object.assign(async function(resource,init){try{if(!pending())return await origFetch(resource,init);const url=typeof resource==='string'?resource:String(resource?.url||'');const u=new URL(url,location.origin);if(u.origin!==location.origin||!u.pathname.startsWith('/api/')||allowPath(u.pathname)||allowPath(u.pathname+u.search))return await origFetch(resource,init);const method=String(init?.method||resource?.method||'GET').toUpperCase();if(method!=='GET'&&method!=='HEAD')return await origFetch(resource,init);const boot=window.__cwAuthBootstrapPromise;if(boot&&!window.__cwAuthBootstrapState){try{await boot}catch{}if(!pending())return await origFetch(resource,init)}if(u.pathname.startsWith('/api/config'))return emptyJson('{}');if(u.pathname.startsWith('/api/status'))return emptyJson('{"providers":{}}');if(u.pathname.startsWith('/api/pairs'))return emptyJson('[]');if(u.pathname.startsWith('/api/scheduling'))return emptyJson('{}');if(u.pathname.startsWith('/api/insights'))return emptyJson('{}');if(u.pathname.startsWith('/api/watch/'))return emptyJson('{}');if(u.pathname.startsWith('/api/webhooks/'))return emptyJson('{}');return emptyJson('{}')}catch(err){const method=String(init?.method||resource?.method||'GET').toUpperCase();if(method!=='GET'&&method!=='HEAD')throw err;return await origFetch(resource,init)}},{__cwAuthPendingWrapped:true})})();</script>
 
-<script>(()=>{const $=id=>document.getElementById(id),fab=$('save-fab'),frost=$('save-frost'),page=$('page-settings'),tab=$('tab-settings'),noSave=new Set(['overview','providers','sync']),pane=()=>String(window.__cwSettingsPane||'overview').toLowerCase(),visible=()=>{if(!page||noSave.has(pane()))return false;const cs=getComputedStyle(page);return!page.classList.contains('hidden')&&cs.display!=='none'&&cs.visibility!=='hidden'},update=()=>{const on=visible();fab?.classList.toggle('hidden',!on);frost?.classList.toggle('hidden',!on)},watch=(el,attrs)=>el&&new MutationObserver(update).observe(el,{attributes:true,attributeFilter:attrs});document.addEventListener('DOMContentLoaded',()=>{watch(page,['class','style']);watch(tab,['class']);update()},{once:true});document.addEventListener('tab-changed',update);document.addEventListener('cw-settings-pane-changed',update);window.addEventListener('hashchange',update);document.querySelector('.tabs')?.addEventListener('click',update,true)})();</script>
+<script>(()=>{const $=id=>document.getElementById(id),fab=$('save-fab'),frost=$('save-frost'),page=$('page-settings'),tab=$('tab-settings'),noSave=new Set(['overview','providers','sync']),pane=()=>String(window.__cwSettingsPane||'overview').toLowerCase(),visible=()=>{if(!page||noSave.has(pane()))return false;const cs=getComputedStyle(page);return!page.classList.contains('hidden')&&cs.display!=='none'&&cs.visibility!=='hidden'},update=()=>{const on=visible();fab?.classList.toggle('hidden',!on);frost?.classList.toggle('hidden',!on)},watch=(el,attrs)=>el&&new MutationObserver(update).observe(el,{attributes:true,attributeFilter:attrs}),mark=e=>{const t=e.target;if(!e.isTrusted||!fab||!page?.contains(t)||t?.matches?.('input[type=search]'))return;fab.classList.add('has-changes')};document.addEventListener('DOMContentLoaded',()=>{watch(page,['class','style']);watch(tab,['class']);update()},{once:true});document.addEventListener('input',mark,true);document.addEventListener('change',mark,true);window.addEventListener('settings-changed',e=>{if(e.detail?.reason==='save')fab?.classList.remove('has-changes')});document.addEventListener('tab-changed',update);document.addEventListener('cw-settings-pane-changed',update);window.addEventListener('hashchange',update);document.querySelector('.tabs')?.addEventListener('click',update,true)})();</script>
 
 <script>(()=>{const install=()=>{const orig=window.saveSettings;if(typeof orig!=='function'||orig._wrapped)return;window.saveSettings=Object.assign(async function(btnOrEvent){const btn=btnOrEvent instanceof HTMLElement?btnOrEvent:document.getElementById('save-fab-btn');if(btn&&!btn.dataset.defaultHtml)btn.dataset.defaultHtml=btn.innerHTML;if(btn)btn.disabled=true;try{const ret=orig.apply(this,arguments);await(ret&&typeof ret.then==='function'?ret:Promise.resolve());window.invalidateConfigCache?.();window.manualRefreshStatus?.();const T=k=>window.CW.I18n.t(k),label=()=>{const s=document.createElement('span');s.className='btn-label';s.textContent=T('settings.saveFab');return s.outerHTML};if(btn){btn.textContent=T('settings.saved');setTimeout(()=>{btn.innerHTML=btn.dataset.defaultHtml||label();btn.disabled=false},1600)}return ret}catch(e){if(btn){btn.textContent=T('settings.saveFailed');setTimeout(()=>{btn.innerHTML=btn.dataset.defaultHtml||label();btn.disabled=false},2000)}throw e}},{_wrapped:true})};document.readyState==='complete'?install():window.addEventListener('load',install,{once:true})})();</script>
 </body></html>
@@ -2534,14 +2605,20 @@ def _seed_media_card_style(html: str, user: dict | None = None) -> str:
         chosen = " ".join(f"{key}={rev}" for key, rev in sorted(revisions().items()))
     except Exception:
         chosen = ""
-    return html.replace('<html lang="en"', f'<html lang="en" data-cw-media-card="{style}" data-cw-art="{art_version(cfg)}" data-cw-art-ov="{html_lib.escape(chosen, quote=True)}"', 1)
+    clock = ""
+    if isinstance(user, dict):
+        from cw_platform.profile_preferences import clean_user_preferences
+
+        prefs = clean_user_preferences(user.get("preferences"))
+        clock = f' data-cw-timezone="{html_lib.escape(prefs["timezone"], quote=True)}" data-cw-time-format="{prefs["time_format"]}"'
+    return html.replace('<html lang="en"', f'<html lang="en" data-cw-media-card="{style}" data-cw-art="{art_version(cfg)}" data-cw-art-ov="{html_lib.escape(chosen, quote=True)}"{clock}', 1)
 
 
 def _localize_page(html: str, user: dict | None, language: str | None) -> str:
     lang = i18n.clean_language(language) if language else i18n.request_language(None, user)
     signed_in = isinstance(user, dict) and bool(user.get("username") or user.get("id"))
-    head = i18n.head_tags(lang, _asset_version_token(), signed_in=signed_in)
-    html = html.replace("__CW_I18N_HEAD__", head, 1).replace('<html lang="en"', f'<html lang="{lang}"', 1)
+    head = i18n.head_tags(lang, "__CW_VERSION__", signed_in=signed_in)
+    html = _with_asset_versions(html.replace("__CW_I18N_HEAD__", head, 1)).replace('<html lang="en"', f'<html lang="{lang}"', 1)
     html = html.replace("__CW_LANGUAGE_OPTIONS__", i18n.language_options_html(lang))
     html = html.replace("__CW_LANGUAGE_HINT__", "[[t:common.language.hintAccount]]" if signed_in else "[[t:common.language.hintBrowser]]")
     return i18n.localize_html(html, lang)
@@ -2571,8 +2648,7 @@ def get_index_html(include_admin: bool = True, user: dict | None = None, languag
         html = _seed_nav_profile_avatar(html, user)
     return _localize_page(
         _seed_media_card_style(html, user)
-        .replace("__CW_CURRENT_VERSION__", CURRENT_VERSION)
-        .replace("__CW_VERSION__", _asset_version_token()),
+        .replace("__CW_CURRENT_VERSION__", CURRENT_VERSION),
         user,
         language,
     )
@@ -2668,7 +2744,6 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
     history_panel = _profile_timeline_panel(
         "history",
         title="profile.history.title",
-        lede="",
         search="profile.history.search",
         sources=(
             ("synced", "profile.history.sourceSynced"),
@@ -2680,7 +2755,6 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
     ratings_panel = _profile_timeline_panel(
         "ratings",
         title="profile.ratings.title",
-        lede="",
         search="profile.ratings.search",
         sources=(("ratings", "profile.ratings.title"),),
         coverage=(("all", "profile.records.coverageAny"), ("partial", "profile.records.coveragePartial"), ("full", "profile.records.coverageFull"), ("mismatch", "profile.records.coverageMismatch")),
@@ -2695,7 +2769,6 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
     watchlist_panel = _profile_timeline_panel(
         "watchlist",
         title="common.media.watchlist",
-        lede="",
         search="profile.watchlist.search",
         sources=(("watchlist", "common.media.watchlist"),),
         coverage=(("all", "profile.records.coverageAny"), ("partial", "profile.records.coveragePartial"), ("full", "profile.records.coverageFull")),
@@ -2703,7 +2776,7 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
         timeline=False,
     ) if watchlist_allowed else ""
     collection_bulk = _profile_bulk_bar("profile-collection-bulk", "collection")
-    remove_dialog = _profile_remove_dialog()
+    remove_dialog = _profile_origin_dialog()
     view_as_banner = """  <div id="profile-view-as-banner" class="cw-profile-viewas" role="status" hidden>
     <span class="material-symbols-rounded" aria-hidden="true">visibility</span>
     <span class="cw-profile-viewas-copy">[[t:profile.viewAs.viewing]] <strong id="profile-view-as-name"></strong> [[t:profile.viewAs.readOnly]]</span>
@@ -2746,6 +2819,7 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
       <div class="cw-hub-summary-tools">
         <span id="profile-hub-freshness" role="status">[[t:profile.hero.notChecked]]</span>
         <button id="profile-hub-refresh" type="button" class="cw-btn" aria-label="[[t:profile.hero.refreshOverview]]"><span class="material-symbols-rounded" aria-hidden="true">refresh</span><span>[[t:common.actions.refresh]]</span></button>
+        <span id="profile-hub-notice" role="status" hidden></span>
         <details id="profile-hub-issues" hidden><summary></summary><div></div></details>
       </div>
     </div>
@@ -2773,6 +2847,8 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
 {playback_tab}
     <button id="profile-tab-collection" type="button" data-profile-tab="collection"><span class="material-symbols-rounded" aria-hidden="true">video_library</span><span data-tab-label>[[t:profile.tabs.collection]]</span></button>
   </div>
+  <div class="cw-hub-layout">
+  <div class="cw-hub-main">
   <section id="profile-panel-overview" class="cw-profile-panel active">
     <article class="cw-hub-section cw-hub-continue">
       <div class="cw-hub-section-head"><h2>[[t:profile.overview.continueWatching]]</h2><a href="{playback_href}">[[t:common.actions.viewAll]]</a></div>
@@ -2876,24 +2952,25 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
       </div>
       <div class="cw-hub-records-tiles" id="profile-collection-metrics"></div>
     </div>
+    <div class="cw-hub-tools">
     <div class="cw-hub-records-toolbar">
       <label class="cw-hub-records-search">
         <span class="material-symbols-rounded" aria-hidden="true">search</span>
         <input id="profile-collection-search" type="search" placeholder="[[t:profile.collection.search]]">
       </label>
-      <div class="cw-hub-records-chips" id="profile-collection-types" aria-label="[[t:profile.collection.typeFilters]]"></div>
+      <div class="cw-hub-field cw-hub-field-type"><span>[[t:tracker.filters.type]]</span><div class="cw-hub-records-chips" id="profile-collection-types" role="group" aria-label="[[t:profile.collection.typeFilters]]"></div></div>
       <div class="cw-hub-records-controls">
-        <select id="profile-collection-shelf" aria-label="[[t:profile.collection.source]]">
+        <label class="cw-hub-field"><span>[[t:profile.side.source]]</span><select id="profile-collection-shelf" aria-label="[[t:profile.collection.source]]">
           <option value="synced">[[t:profile.collection.synced]]</option>
           <option value="shelf">[[t:profile.collection.myShelf]]</option>
           <option value="all">[[t:profile.collection.syncedAndShelf]]</option>
           <option value="unwatched">[[t:profile.collection.shelfNeverWatched]]</option>
           <option value="not_on_server">[[t:profile.collection.shelfNotOnServer]]</option>
           <option value="not_on_shelf">[[t:profile.collection.serverNotOnShelf]]</option>
-        </select>
-        <select id="profile-collection-shelf-filter" aria-label="[[t:profile.collection.shelfFilter]]" hidden><option value="">[[t:profile.collection.wholeShelf]]</option></select>
-        <select id="profile-collection-provider" aria-label="[[t:profile.records.providerFilter]]"><option value="">[[t:profile.records.allProviders]]</option></select>
-        <select id="profile-collection-sort" aria-label="[[t:profile.collection.sort]]">
+        </select></label>
+        <label class="cw-hub-field"><span>[[t:profile.collection.myShelf]]</span><select id="profile-collection-shelf-filter" aria-label="[[t:profile.collection.shelfFilter]]" hidden><option value="">[[t:profile.collection.wholeShelf]]</option></select></label>
+        <label class="cw-hub-field"><span>[[t:common.labels.provider]]</span><select id="profile-collection-provider" aria-label="[[t:profile.records.providerFilter]]"><option value="">[[t:profile.records.allProviders]]</option></select></label>
+        <label class="cw-hub-field"><span>[[t:common.labels.sort]]</span><select id="profile-collection-sort" aria-label="[[t:profile.collection.sort]]">
           <option value="collected_at">[[t:profile.collection.sortRecent]]</option>
           <option value="collected_at_asc">[[t:profile.collection.sortOldest]]</option>
           <option value="title">[[t:profile.playback.sort.title]]</option>
@@ -2902,7 +2979,7 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
           <option value="year_asc">[[t:profile.collection.sortYearOld]]</option>
           <option value="price_desc">[[t:profile.collection.sortPrice]]</option>
           <option value="purchased_desc">[[t:profile.collection.sortBought]]</option>
-        </select>
+        </select></label>
         <div class="cw-hub-records-views" role="group" aria-label="[[t:profile.records.viewMode]]">
           <button class="cw-view-shelf" type="button" data-collection-display="shelf" title="[[t:profile.collection.showShelf]]" aria-label="[[t:profile.collection.showShelf]]" aria-pressed="false"><span class="material-symbols-rounded" aria-hidden="true">shelves</span></button>
           <button class="cw-view-timeline" type="button" data-collection-timeline title="[[t:profile.records.showTimeline]]" aria-label="[[t:profile.records.showTimeline]]" aria-pressed="false"><span class="material-symbols-rounded" aria-hidden="true">timeline</span></button>
@@ -2911,6 +2988,11 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
         </div>
         <button id="profile-collection-refresh" class="cw-tl-ghost cw-collection-refresh" type="button" data-collection-refresh title="[[t:profile.collection.refresh]]" aria-label="[[t:profile.collection.refresh]]"><span class="material-symbols-rounded" aria-hidden="true">refresh</span></button>
       </div>
+      <div class="cw-hub-records-end">
+        <button class="cw-hub-side-toggle" type="button" data-hub-side-toggle aria-controls="profile-side" aria-pressed="true" title="[[t:profile.side.hide]]" aria-label="[[t:profile.side.hide]]" hidden><span class="material-symbols-rounded" aria-hidden="true">right_panel_open</span></button>
+        <button class="cw-btn primary cw-hub-quick-add" type="button" data-hub-quick-add aria-label="[[t:tracker.add.quickAdd]]" hidden><span class="material-symbols-rounded" aria-hidden="true">add_circle</span><span>[[t:tracker.add.quickAdd]]</span></button>
+      </div>
+    </div>
     </div>
     <div id="profile-collection-timeline" class="cw-hist-timeline" aria-label="[[t:profile.collection.perMonth]]" hidden></div>
     <div id="profile-collection-shelfstats" class="cw-shelf-stats-host" hidden></div>
@@ -2932,6 +3014,9 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
 {ratings_panel}
 {playback_panel}
 {watchlist_panel}
+  </div>
+  <aside id="profile-side" class="cw-hub-side" aria-label="[[t:profile.side.label]]" hidden></aside>
+  </div>
 {remove_dialog}
 """ if hub else f"""  <section class="cw-profile-hero cw-media-hero cw-account-hero" id="profile-account-hero" aria-label="[[t:profile.account.yourProfile]]">
     <div class="cw-profile-hero-art" id="profile-hero-art"></div>
@@ -3077,6 +3162,7 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
 <script src="/assets/js/activity.js?v=__CW_VERSION__" defer></script>
 <script src="/assets/js/item-actions.js?v=__CW_VERSION__" defer></script>
 <script src="/assets/js/profile-media-modal.js?v=__CW_VERSION__" defer></script>
+<script src="/assets/js/hub-side.js?v=__CW_VERSION__" defer></script>
 <script src="/assets/helpers/month-bar.js?v=__CW_VERSION__" defer></script>""" if hub else ""
     html = f"""<!DOCTYPE html>
 <html lang="en" data-cw-role="{role}" data-cw-page="{page_name}" data-cw-perm-dashboard="{dashboard}" data-cw-perm-watchlist="{watchlist}" data-cw-perm-playback="{playback}" data-cw-perm-write="{write}" data-cw-profile-id="{profile_id}">
@@ -3275,8 +3361,7 @@ __CW_I18N_HEAD__
 </html>"""
     return _localize_page(
         _seed_media_card_style(html, user)
-        .replace("__CW_CURRENT_VERSION__", CURRENT_VERSION)
-        .replace("__CW_VERSION__", _asset_version_token()),
+        .replace("__CW_CURRENT_VERSION__", CURRENT_VERSION),
         user,
         language,
     )

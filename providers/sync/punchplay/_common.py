@@ -13,22 +13,26 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Iterator, Mapping, Sequence
 
+from cw_platform.config_base import state_dir as cw_state_dir
 from .._pagination import PageGuard, page_numbers
 
 import requests
 
 from .._log import log as cw_log
+from .._mod_common import single_write_active
 from providers.auth._auth_PUNCHPLAY import (
     PLATFORM_BASE,
     is_configured as auth_configured,
     request_with_auth as punchplay_request_with_auth,
 )
 
-STATE_DIR = Path("/config/.cw_state")
-try:
-    STATE_DIR.mkdir(parents=True, exist_ok=True)
-except Exception:
-    pass
+STATE_DIR: Path | None = None
+
+
+def _state_dir() -> Path:
+    if STATE_DIR is None:
+        return cw_state_dir()
+    return STATE_DIR
 
 URL_SYNC_CHANGES = f"{PLATFORM_BASE}/me/sync/changes"
 URL_SYNC_SNAPSHOT = f"{PLATFORM_BASE}/me/sync/snapshot"
@@ -39,6 +43,7 @@ URL_LIST_ITEMS = f"{PLATFORM_BASE}/lists/{{list_id}}/items"
 URL_HISTORY = f"{PLATFORM_BASE}/me/history"
 URL_WATCH_HISTORY = f"{PLATFORM_BASE}/watch-history/{{entry_id}}"
 URL_TITLE_HISTORY = f"{PLATFORM_BASE}/title/{{kind}}/{{title_id}}/history"
+URL_TITLE = f"{PLATFORM_BASE}/title/{{kind}}/{{title_id}}"
 URL_RATINGS = f"{PLATFORM_BASE}/me/ratings"
 URL_FAVOURITES = f"{PLATFORM_BASE}/me/favourites"
 URL_WATCH_STATUS = f"{PLATFORM_BASE}/me/watch-status"
@@ -265,8 +270,8 @@ def state_file(name: str) -> Path:
     safe = _safe_scope(scope) if scope else "unscoped"
     p = Path(name)
     if p.suffix:
-        return STATE_DIR / f"{p.stem}.{safe}{p.suffix}"
-    return STATE_DIR / f"{name}.{safe}"
+        return _state_dir() / f"{p.stem}.{safe}{p.suffix}"
+    return _state_dir() / f"{name}.{safe}"
 
 
 def read_json(path: Path, default: Any = None) -> Any:
@@ -734,7 +739,8 @@ def bulk_write(
                 time.sleep(min(5.0, retry_after_of(resp) or 1.5 * (waits + 1)))
                 waits += 1
                 continue
-            if code == 409 and err in ("idempotency_conflict", "idempotency_indeterminate") and attempt < 2:
+            unclear = err == "idempotency_indeterminate" and single_write_active()
+            if code == 409 and err in ("idempotency_conflict", "idempotency_indeterminate") and attempt < 2 and not unclear:
                 _warn(feature, "bulk_idempotency_retry", resource=resource, error=err, request_id=request_id_of(resp))
                 attempt += 1
                 continue

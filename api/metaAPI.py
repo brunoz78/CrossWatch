@@ -31,6 +31,7 @@ from pydantic import BaseModel
 
 from cw_platform.config_base import CONFIG, load_config, save_config
 from cw_platform.metadata_cache import (
+    configured_metadata_locale,
     merge_metadata_cache_payload,
     metadata_cache_path,
     prune_metadata_cache,
@@ -187,10 +188,7 @@ def _meta_cache_path(entity: str, tmdb_id: str | int, locale: str | None) -> Pat
 def _cfg_ui_locale() -> str | None:
     try:
         cfg = load_config() or {}
-        md = cfg.get("metadata") or {}
-        loc = md.get("locale") or (cfg.get("ui") or {}).get("locale") or None
-        loc = str(loc).strip() if loc else None
-        return loc or None
+        return configured_metadata_locale(cfg)
     except Exception:
         return None
 
@@ -1227,6 +1225,7 @@ def api_tmdb_art(
         if rev:
             chosen = _artwork_choice_file(t, tmdb_id, art_kind, size_tag, base)
             if chosen is not None:
+                chosen = _sized_art_file(chosen[0], chosen[1], size_tag)
                 cache = "no-store" if stale_ov else (_ART_CACHE_KEEP if ov == rev else "no-cache")
                 return _art_conditional(request, FileResponse(chosen[0], media_type=chosen[1], headers={"Cache-Control": cache}))
         stale_av = (isinstance(av, str) and av != _fanart_art_version()) or stale_ov
@@ -1234,6 +1233,7 @@ def api_tmdb_art(
         fanart_cache: str | None = None
         if fanart_mode == "fanart":
             fanart_response, fanart_cache = _fanart_tmdb_override(t, tmdb_id, art_kind, eff_locale, title=title, year=year)
+            fanart_response = _sized_art_response(fanart_response, size_tag)
             if fanart_response is not None:
                 return _art_conditional(request, _no_store_if(fanart_response, stale_av))
         if art_kind in {"still", "episode_still"}:
@@ -1248,17 +1248,18 @@ def api_tmdb_art(
                 if _artwork.revision(t, tmdb_id):
                     chosen_backdrop = _artwork_choice_file(t, tmdb_id, "backdrop", size_tag, base)
                     if chosen_backdrop is not None:
+                        chosen_backdrop = _sized_art_file(chosen_backdrop[0], chosen_backdrop[1], size_tag)
                         return chosen_backdrop
                 mode = _fanart_mode("backdrop")
                 if mode == "fanart":
                     response, _ = _fanart_tmdb_override(t, tmdb_id, "backdrop", eff_locale)
                     if response is not None:
-                        return str(response.path), response.media_type or "image/jpeg"
+                        return _sized_art_file(str(response.path), response.media_type or "image/jpeg", size_tag)
                 path, mime = get_art_file(api_key, t, tmdb_id, size_tag, base, locale=eff_locale, kind="backdrop")
                 if mode == "tmdb_first" and _is_placeholder_art(path):
                     response, _ = _fanart_tmdb_override(t, tmdb_id, "backdrop", eff_locale)
                     if response is not None:
-                        return str(response.path), response.media_type or "image/jpeg"
+                        return _sized_art_file(str(response.path), response.media_type or "image/jpeg", size_tag)
                 return path, mime
 
             local_path, mime = get_episode_still_file(
@@ -1287,6 +1288,7 @@ def api_tmdb_art(
         safe_path = _safe_tmdb_art_response_path(base, local_path)
         if fanart_mode == "tmdb_first" and _is_placeholder_art(safe_path):
             fanart_response, fanart_cache = _fanart_tmdb_override(t, tmdb_id, art_kind, eff_locale, title=title, year=year)
+            fanart_response = _sized_art_response(fanart_response, size_tag)
             if fanart_response is not None:
                 return _art_conditional(request, _no_store_if(fanart_response, stale_av))
         if art_kind == "logo" and _is_placeholder_art(safe_path):
@@ -1517,7 +1519,88 @@ def _fanart_file(row: dict[str, Any] | None) -> tuple[str, str] | None:
     stem = _cache_base_path(cache_root, _safe_cache_digest_stem("fanart", url))
     dest = _ensure_under_root(cache_root, stem.with_suffix(extension))
     local_path, mime = _cache_download(url, dest)
-    return _safe_tmdb_art_response_path(base, local_path), mime
+    packed_path, mime = _packed_art_file(str(local_path), mime)
+    return _safe_tmdb_art_response_path(base, packed_path), mime
+
+
+_ART_COPY_MAX_PIXELS = 40_000_000
+_ART_COPY_MIMES = {"image/jpeg", "image/png", "image/webp"}
+
+
+def _art_copy(path: str, mime: str, width: int | None, quality: int) -> tuple[str, str]:
+    if mime not in _ART_COPY_MIMES:
+        return path, mime
+    tmp: Path | None = None
+    try:
+        source = Path(path)
+        st = source.stat()
+        _, base, _ = _env()
+        root = _cache_subdir(base, "art")
+        root.mkdir(parents=True, exist_ok=True)
+        label = f"w{width}" if width else "full"
+        stem = _safe_cache_digest_stem("sized" if width else "packed", os.path.realpath(source), label, st.st_mtime_ns, st.st_size)
+        dest = _ensure_under_root(root, _cache_base_path(root, stem).with_suffix(".webp"))
+        keep = dest.with_suffix(".keep")
+        if dest.is_file():
+            return str(dest), "image/webp"
+        if keep.is_file():
+            return path, mime
+        from PIL import Image
+
+        with Image.open(source) as img:
+            if img.width * img.height > _ART_COPY_MAX_PIXELS or (width and img.width <= width * 1.1):
+                return path, mime
+            target = width or img.width
+            height = max(1, round(img.height * target / img.width))
+            alpha = img.mode in {"RGBA", "LA"} or (img.mode == "P" and "transparency" in img.info)
+            if width and img.format == "JPEG":
+                img.draft("RGB", (target, height))
+            out = img.convert("RGBA" if alpha else "RGB")
+            if out.size != (target, height):
+                out = out.resize((target, height), Image.Resampling.LANCZOS)
+        tmp = dest.with_name(f"{dest.stem}.{os.getpid()}.{threading.get_ident()}.tmp")
+        out.save(tmp, "WEBP", quality=quality, method=4)
+        if not width and tmp.stat().st_size >= st.st_size:
+            keep.touch()
+            return path, mime
+        os.replace(tmp, dest)
+        tmp = None
+        return str(dest), "image/webp"
+    except Exception:
+        return path, mime
+    finally:
+        if tmp is not None:
+            try:
+                tmp.unlink(missing_ok=True)
+            except Exception:
+                pass
+
+
+def _sized_art_file(path: str, mime: str, size_tag: str) -> tuple[str, str]:
+    tag = str(size_tag or "")
+    if not tag.startswith("w") or not tag[1:].isdigit():
+        return path, mime
+    return _art_copy(path, mime, int(tag[1:]), 82)
+
+
+def _fanart_compress() -> bool:
+    try:
+        return _fanart_block(load_config() or {}).get("compress") is not False
+    except Exception:
+        return True
+
+
+def _packed_art_file(path: str, mime: str) -> tuple[str, str]:
+    return _art_copy(path, mime, None, 85) if _fanart_compress() else (path, mime)
+
+
+def _sized_art_response(response: FileResponse | None, size_tag: str) -> FileResponse | None:
+    if response is None:
+        return None
+    path, mime = _sized_art_file(str(response.path), response.media_type or "", size_tag)
+    if path == str(response.path):
+        return response
+    return FileResponse(path, media_type=mime, headers={"Cache-Control": response.headers.get("cache-control") or _ART_CACHE_KEEP})
 
 
 def _artwork_choice_file(t: str, tmdb_id: int, art_kind: str, size_tag: str, base: Path) -> tuple[str, str] | None:
@@ -1537,6 +1620,8 @@ def _artwork_choice_file(t: str, tmdb_id: int, art_kind: str, size_tag: str, bas
         pinned = _artwork.pin_file(t, tmdb_id, art_kind) or _artwork.repin(t, tmdb_id, art_kind)
         if pinned:
             found = (str(pinned[0]), pinned[1])
+            if row.get("source") == "fanart":
+                found = _packed_art_file(*found)
     _artwork.mark_missing(t, tmdb_id, art_kind, found is None)
     return found
 
@@ -1908,11 +1993,13 @@ def api_fanart_settings(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
             value = (payload or {}).get(name)
             if isinstance(value, bool) or (isinstance(value, str) and value in _FANART_ART_MODES):
                 block[name] = _fanart_art_mode(value)
+        if isinstance((payload or {}).get("compress"), bool):
+            block["compress"] = payload["compress"]
         if (payload or {}).get("nudge_dismissed") is True:
             block["nudge_dismissed"] = True
         cfg["fanart"] = block
         save_config(cfg)
-        return {"ok": True, "enabled": block.get("enabled") is True, "logos": _fanart_art_mode(block.get("logos")), "backgrounds": _fanart_art_mode(block.get("backgrounds"))}
+        return {"ok": True, "enabled": block.get("enabled") is True, "logos": _fanart_art_mode(block.get("logos")), "backgrounds": _fanart_art_mode(block.get("backgrounds")), "compress": block.get("compress") is not False}
     except Exception:
         LOG.warning("fanart.tv settings save failed")
         return {"ok": False, "error": "fanart.tv settings save failed"}
@@ -1957,6 +2044,7 @@ def api_tmdb_season(
             "runtime": row.get("runtime"),
             "overview": row.get("overview") or "",
             "vote_average": row.get("vote_average"),
+            "vote_count": row.get("vote_count"),
             "has_still": bool(row.get("still_path")),
             "guest_stars": [
                 {"id": person.get("id"), "name": person.get("name"),
@@ -1983,6 +2071,8 @@ def api_tmdb_season(
             "name": data.get("name") or "",
             "air_date": data.get("air_date") or "",
             "overview": _shorten(data.get("overview") or "", 400),
+            "poster_path": data.get("poster_path") or "",
+            "vote_average": data.get("vote_average") or 0,
             "episodes": episodes,
         },
         headers={"Cache-Control": "private, max-age=3600"},
@@ -2097,6 +2187,40 @@ def api_metadata_search(
             }
         )
 
+    return JSONResponse({"ok": True, "results": out})
+
+
+@router.get("/api/metadata/trending", tags=["metadata"])
+def api_metadata_trending(
+    typ: str = Query("movie"),
+    limit: int = Query(12, ge=1, le=20),
+) -> JSONResponse:
+    cfg = load_config() or {}
+    api_key = ((cfg.get("tmdb") or {}).get("api_key") or "").strip()
+    if not api_key:
+        return JSONResponse({"ok": False, "error": "TMDb key missing"}, status_code=200)
+    entity = _norm_media_type(typ)
+    base = "movie" if entity == "movie" else "tv"
+    params: dict[str, Any] = {"api_key": api_key, "language": (cfg.get("ui") or {}).get("locale") or "en-US"}
+    data = _tmdb_get_json(f"https://api.themoviedb.org/3/trending/{base}/week", params, timeout=8)
+    if not isinstance(data, dict):
+        return JSONResponse({"ok": False, "error": "trending failed"}, status_code=200)
+    out: list[dict[str, Any]] = []
+    for raw in data.get("results") or []:
+        tmdb_id = raw.get("id")
+        if not tmdb_id or raw.get("adult"):
+            continue
+        date = raw.get("release_date") or raw.get("first_air_date") or ""
+        out.append({
+            "tmdb": tmdb_id,
+            "type": entity,
+            "title": raw.get("title") or raw.get("name") or "",
+            "year": int(date.split("-", 1)[0]) if date[:4].isdigit() else None,
+            "overview": _shorten(raw.get("overview") or "", 240),
+            "poster_path": raw.get("poster_path"),
+        })
+        if len(out) >= limit:
+            break
     return JSONResponse({"ok": True, "results": out})
 
 

@@ -6,8 +6,10 @@ from __future__ import annotations
 import re
 from typing import Any, Iterable, Mapping
 
+from cw_platform import manual_mode
 from cw_platform.run_control import raise_if_cancelled
 
+from cw_platform.history_dates import is_unknown_watch, unknown_watch
 from cw_platform.history_events import history_sync_key, minimal_history_item
 from cw_platform.id_map import canonical_key, minimal as id_minimal
 
@@ -15,6 +17,7 @@ from ._common import (
     PunchPlayError,
     HISTORY_PAGE_MAX,
     URL_HISTORY,
+    URL_TITLE,
     URL_TITLE_HISTORY,
     URL_WATCH_HISTORY,
     bulk_write,
@@ -120,8 +123,9 @@ def _row_to_minimal(row: Mapping[str, Any]) -> dict[str, Any] | None:
     else:
         typ = "movie"
 
-    watched = iso_z(_pick(data, "watched_at", "watchedAt"))
-    if not watched:
+    undated = _pick(data, "dateUnknown", "date_unknown") is True
+    watched = None if undated else iso_z(_pick(data, "watched_at", "watchedAt"))
+    if not watched and not undated:
         return None
 
     if typ == "episode":
@@ -158,7 +162,10 @@ def _row_to_minimal(row: Mapping[str, Any]) -> dict[str, Any] | None:
         if year:
             out["year"] = year
 
-    out["watched_at"] = watched
+    if undated:
+        out = unknown_watch(out)
+    else:
+        out["watched_at"] = watched
     entry_id = _as_int(_pick(data, "id", "history_id", "historyId", "watch_history_id", "watchHistoryId"))
     if entry_id:
         out[HISTORY_ID_FIELD] = [str(entry_id)]
@@ -274,12 +281,16 @@ def _payload_for(adapter: Any, item: Mapping[str, Any]) -> tuple[dict[str, Any],
     if not has_write_id(payload):
         return None
 
-    watched = not_future(iso_z(item.get("watched_at")))
-    if not watched:
+    undated = is_unknown_watch(item)
+    watched = None if undated else not_future(iso_z(item.get("watched_at")))
+    if not watched and not undated:
         return None
 
     payload["kind"] = "episode" if is_episode else "movie"
-    payload["watched_at"] = watched
+    if undated:
+        payload["date_unknown"] = True
+    else:
+        payload["watched_at"] = watched
 
     if is_episode:
         season = _as_int(item.get("season"))
@@ -306,7 +317,7 @@ def _payload_for(adapter: Any, item: Mapping[str, Any]) -> tuple[dict[str, Any],
     if runtime and runtime > 0:
         payload["runtime_minutes"] = runtime
 
-    payload["client_item_id"] = client_item_id("cw", "history", key, watched)
+    payload["client_item_id"] = client_item_id("cw", "history", key, watched or "unknown")
     return payload, key
 
 
@@ -351,7 +362,29 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     return res
 
 
+def _entry_ids(item: Mapping[str, Any]) -> list[str]:
+    entry_ids = [str(x) for x in (item.get(HISTORY_ID_FIELD) or []) if str(x or "").strip()]
+    single = str(item.get(HISTORY_EVENT_ID_FIELD) or "").strip()
+    return entry_ids or ([single] if single else [])
+
+
+def _movie_entry_ids(adapter: Any, item: Mapping[str, Any]) -> list[str] | None:
+    tmdb = _as_int((id_minimal(item).get("ids") or {}).get("tmdb"))
+    if not tmdb:
+        return None
+    resp = punchplay_request(adapter, "GET", URL_TITLE.format(kind="movie", title_id=tmdb))
+    data = safe_json(resp) if resp.status_code == 200 else None
+    plays = data.get("watchHistory") if isinstance(data, Mapping) else None
+    if not isinstance(plays, list):
+        return None
+    ids = [_as_int(row.get("id")) if isinstance(row, Mapping) else None for row in plays]
+    if any(not entry_id for entry_id in ids):
+        return None
+    return [str(entry_id) for entry_id in ids]
+
+
 def remove(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
+    current: dict[str, dict[str, Any]] | None = None
     confirmed: list[str] = []
     unresolved_keys: list[str] = []
     unresolved: list[dict[str, Any]] = []
@@ -363,9 +396,17 @@ def remove(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
             continue
 
         typ = str(item.get("type") or "").strip().lower()
-        entry_ids = [str(x) for x in (item.get(HISTORY_ID_FIELD) or []) if str(x or "").strip()]
-        if not entry_ids and str(item.get(HISTORY_EVENT_ID_FIELD) or "").strip():
-            entry_ids = [str(item.get(HISTORY_EVENT_ID_FIELD)).strip()]
+        entry_ids = _entry_ids(item)
+        if not entry_ids and manual_mode.active("PUNCHPLAY") and key.startswith("tmdb:") and not _rewatches_enabled(adapter):
+            found = _movie_entry_ids(adapter, item) if typ == "movie" and current is None else None
+            if found is None:
+                if current is None:
+                    current = build_index(adapter)
+                found = _entry_ids(current.get(key) or {})
+            entry_ids = found
+            if not entry_ids:
+                confirmed.append(key)
+                continue
 
         if entry_ids:
             deleted = 0

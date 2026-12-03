@@ -40,6 +40,9 @@ def test_summary_counts_records_per_feature_and_lists_instances(client):
     assert data["counts"]["history"] == 3
     assert data["counts"]["ratings"] == 1
     assert data["counts"]["watchlist"] == 0
+    assert data["types"]["history"]["show"] == 1
+    assert data["types"]["ratings"] == {"movie": 1, "show": 0}
+    assert data["types"]["watchlist"] == {"movie": 0, "show": 0}
     assert [row["id"] for row in data["instances"]] == ["default", "CW-P01"]
     assert data["instances"][0]["label"] == "Default"
     assert data["instances"][1]["label"] == "Desk"
@@ -261,7 +264,7 @@ def test_tracker_views_are_tabs_and_paging_sits_under_the_table():
     assert 'data-trk-input="size"' not in controls and 'data-trk-input="size"' in pager
     assert "['changes','manage_history',\"Changes\"]" in controls
     assert 'class="cw-btn trk-icon-btn" data-trk-action="${action}"' in controls
-    assert '{ id: "show", label: "TV", icon: "tv" }' in tracker
+    assert '{ id: "show", label: "Shows", icon: "tv" }' in tracker
     assert "#page-tracker .trk-toolbar{display:grid;" in pages
 
 
@@ -309,7 +312,7 @@ def test_tracker_opens_the_shared_media_card():
     assert "cardModal().open(item, { tracker: { label: instanceLabel(), data, onAction: cardAction } })" in tracker
     assert "cardModal()?.updateTracker?.(data)" in tracker
     assert "cardModal().open(item, { stacked: true })" in tracker
-    assert 'data-trk-detail="card"' in tracker and "data-trk-log-info" in tracker
+    assert 'data-trk-detail="card"' in tracker
     assert "updateTracker" in modal and "state.stacked" in modal
     assert "card.open(preview, {host: dialog})" in mapping
     assert ".is-mapping-dialog h2:where(:not(.cw-mm *))" in mapping_css

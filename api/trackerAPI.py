@@ -719,6 +719,7 @@ def tracker_summary(request: Request, provider_instance: str | None = Query("def
     with store.session():
         try:
             counts = store.counts(current_progress=True)
+            types = store.type_counts(counts["progress"])
             attention = store.attention_counts(current_progress=True)
             health = store.health_counts(current_progress=True)
             notes = store.note_summary(personal_only=True)
@@ -736,6 +737,7 @@ def tracker_summary(request: Request, provider_instance: str | None = Query("def
         "instances": _instances(cfg, _user(request)),
         "features": list(FEATURES),
         "counts": counts,
+        "types": types,
         "attention": attention,
         "health": health,
         "notes": notes,
@@ -1257,6 +1259,42 @@ def tracker_changes(
         "ok": True, "provider_instance": inst, "total": total, "all": every, "offset": offset,
         "changes": [_change(b) for b in batches],
     }
+
+
+@router.get("/side", dependencies=_READY)
+def tracker_side(
+    request: Request,
+    provider_instance: str | None = Query("default"),
+    feature: str = Query("history", pattern=r"^(history|watchlist|ratings|progress|collection)$"),
+) -> Any:
+    from services.editor_origin import feeding_pairs
+
+    cfg, inst, store = _store(provider_instance, request)
+    try:
+        with store.session():
+            _, batches = store.change_log(limit=3, feature=feature)
+    except TrackerUnreadable:
+        return _unreadable()
+    user = request_user(request)
+    running = {**cfg, "pairs": [p for p in cfg.get("pairs") or [] if isinstance(p, Mapping) and coerce_bool(p.get("enabled", True), True)]}
+    sources: dict[tuple[str, str], dict[str, Any]] = {}
+    for pair in feeding_pairs(running, user, "CROSSWATCH", inst, feature):
+        ref = (str(pair["provider"]).upper(), normalize_instance_id(pair["instance"]))
+        if user_can_access_instance(cfg, user, *ref):
+            sources.setdefault(ref, {"kind": "pair", "pair_label": pair["pair_label"]})
+    try:
+        imports = tracker_import.origin_sources(cfg, inst, feature)
+    except Exception:
+        imports = []
+    for row in imports:
+        ref = (str(row["provider"]).upper(), normalize_instance_id(row["instance"]))
+        if user_can_access_instance(cfg, user, *ref):
+            sources.setdefault(ref, {"kind": "import", "pair_label": ""})
+    out = []
+    for (provider, instance), row in sorted(sources.items()):
+        label = sanitize_instance_label((get_provider_block(cfg, provider, instance) or {}).get("label"))
+        out.append({"provider": provider, "instance": instance, "label": label or instance, **row})
+    return {"ok": True, "provider_instance": inst, "feature": feature, "sources": out, "changes": [_change(b) for b in batches]}
 
 
 @router.get("/check", dependencies=_READY)
@@ -2052,24 +2090,30 @@ def tracker_stats(request: Request, provider_instance: str | None = Query("defau
 
 def _new_item(feature: str, raw: Mapping[str, Any]) -> dict[str, Any]:
     typ = str(raw.get("type") or "").lower()
-    if typ not in ("movie", "show", "episode"):
+    if typ not in ("movie", "show", "episode", "season"):
         raise ValueError("invalid_type")
-    if feature == "history" and typ == "show":
+    if feature == "history" and typ == "show" or typ == "season" and feature != "ratings":
         raise ValueError("invalid_type")
+    child = typ in ("episode", "season")
     ids = _id_map({}, {k: v for k, v in _map(raw.get("ids")).items() if k in _EDIT_IDS})
     item: dict[str, Any] = {"type": typ, "ids": ids}
-    title = str((raw.get("series_title") if typ == "episode" else raw.get("title")) or "").strip()
+    title = str((raw.get("series_title") if child else raw.get("title")) or "").strip()
     if not title or len(title) > 300:
         raise ValueError("invalid_title")
-    year = _int(raw.get("series_year") if typ == "episode" else raw.get("year"))
+    year = _int(raw.get("series_year") if child else raw.get("year"))
     if year is not None and not 1870 <= year <= 2100:
         raise ValueError("invalid_year")
-    if typ == "episode":
+    if child:
         show_ids = _id_map({}, {k: v for k, v in _map(raw.get("show_ids")).items() if k in _EDIT_IDS})
         season, episode = _int(raw.get("season")), _int(raw.get("episode"))
-        if not show_ids or season is None or season < 0 or not episode or episode < 1:
+        if not show_ids or season is None or season < 0:
             raise ValueError("invalid_episode")
-        item.update(show_ids=show_ids, series_title=title, season=season, episode=episode, title=f"S{season:02d}E{episode:02d}")
+        if typ == "episode":
+            if not episode or episode < 1:
+                raise ValueError("invalid_episode")
+            item.update(show_ids=show_ids, series_title=title, season=season, episode=episode, title=f"S{season:02d}E{episode:02d}")
+        else:
+            item.update(show_ids=show_ids, series_title=title, season=season, title=f"S{season:02d}")
         if year is not None:
             item["series_year"] = year
     else:
@@ -2114,9 +2158,10 @@ def tracker_add(request: Request, payload: dict[str, Any] = Body(...)) -> Any:
     except ValueError as exc:
         return _error(str(exc), 400)
     unlist = str(payload.get("remove_from_watchlist") or "")
+    rewatch = feature == "history" and payload.get("rewatch") is True
     _, inst, store = _store(payload.get("provider_instance"), request)
     try:
-        event_mode = feature == "history" and store.history_event_mode()
+        event_mode = feature == "history" and (rewatch or store.history_event_mode())
         changes: list[tuple[str, str | None, str | None, Mapping[str, Any] | None]] = []
         keys: list[str] = []
         for item in items:
@@ -2124,6 +2169,10 @@ def tracker_add(request: Request, payload: dict[str, Any] = Body(...)) -> Any:
             if not key or key.startswith("unknown:") or key in keys:
                 continue
             current = store.item(feature, key)
+            if rewatch:
+                base = store.item(feature, key.split("@", 1)[0])
+                if isinstance(current, Mapping) or isinstance(base, Mapping) and history_epoch_from_item(base) == history_epoch_from_item(item):
+                    return _error("duplicate_watch_times", 409)
             if isinstance(current, Mapping):
                 if feature == "history" and str(item["watched_at"]) > str(current.get("watched_at") or ""):
                     changes.append((feature, key, key, {**current, "watched_at": item["watched_at"]}))

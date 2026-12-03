@@ -43,7 +43,7 @@ from cw_platform.event_archive import (
     invalidate_calendar as _invalidate_calendar,
     purge as _purge_events,
 )
-from cw_platform.event_archive.groups import run_problem_items as _run_problem_items
+from cw_platform.event_archive.groups import _UNRESOLVED_TYPES_SQL, _run_feature_issues, _run_routes, run_problem_items as _run_problem_items
 from cw_platform.event_archive import titles as _titles
 from cw_platform.access_policy import filter_pairs_for_profile, filter_pairs_for_user, pair_refs, request_is_monitor, request_user, user_can_access_instance
 from cw_platform.config_base import load_config
@@ -528,11 +528,88 @@ def events_recent(
     return _ok(_filter_event_payload(cfg, request, _list_groups(visibility=visibility, order=order, limit=limit, offset=offset, domain=domain)))
 
 
+_FEED_FEATURES = frozenset({"watchlist", "history", "ratings", "progress", "collection", "scrobble"})
+_FEED_FEATURE_RUNS = 60
+_FEED_ENDPOINT_RUNS = 20
+
+
+def _endpoint_has_issues(conn: Any, run_id: str, feature: str, endpoint: tuple[str, str]) -> bool:
+    try:
+        rows = conn.execute(
+            f"SELECT destination_provider, destination_instance FROM events WHERE run_id=? AND lower(feature)=? "
+            f"AND event_type IN {_UNRESOLVED_TYPES_SQL} AND item_key IS NOT NULL AND item_key<>''",
+            (run_id, feature),
+        ).fetchall()
+    except Exception:
+        return True
+    if not rows:
+        return True
+    return any(
+        str(provider or "").strip().upper() == endpoint[0] and normalize_instance_id(instance) == endpoint[1]
+        for provider, instance in rows
+    )
+
+
+def _feature_run_item(group: dict[str, Any], events: list[dict[str, Any]], plans: list[dict[str, Any]], feature: str,
+                      endpoint: tuple[str, str] | None = None) -> dict[str, Any]:
+    item = _feed_item(group, events)
+    routes = _run_routes(plans)
+    summary = str(item["summary"])
+    if summary.startswith("Sync run completed with issues"):
+        conn = get_conn()
+        run_id = _first_text(group, events, "run_id")
+        issues = _run_feature_issues(conn, run_id) if conn is not None else {}
+        if issues and (feature not in issues or endpoint is not None and not _endpoint_has_issues(conn, run_id, feature, endpoint)):
+            item.update(status="completed", severity="success")
+    item.update(feature=feature, summary=f"{item['title']}, {routes} ({feature.title()})" if routes else summary)
+    return item
+
+
+def _plan_touches(event: dict[str, Any], endpoint: tuple[str, str] | None) -> bool:
+    if endpoint is None:
+        return True
+    return any(
+        str(event.get(f"{side}_provider") or "").strip().upper() == endpoint[0]
+        and normalize_instance_id(event.get(f"{side}_instance")) == endpoint[1]
+        for side in ("source", "destination")
+    )
+
+
+def _feature_runs(
+    cfg: dict[str, Any], request: Request, visibility: str, feature: str, limit: int, profile_filter: dict[str, Any] | None,
+    endpoint: tuple[str, str] | None = None,
+) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    runs = _list_groups(visibility=visibility, order="newest", limit=_FEED_FEATURE_RUNS if endpoint is None else _FEED_ENDPOINT_RUNS, offset=0, domain="sync", operation="run")
+    for group in runs.get("items") or []:
+        if not isinstance(group, dict) or not _event_row_allowed(cfg, request, group):
+            continue
+        events = [
+            event for event in (_group_events(group.get("id"), order="asc", limit=250, offset=0).get("items") or [])
+            if isinstance(event, dict)
+        ]
+        plans = [
+            event for event in events
+            if event.get("event_type") == "plan_created" and str(event.get("feature") or "").strip().lower() == feature
+            and _event_row_allowed(cfg, request, event)
+            and (profile_filter is None or _row_matches_profile_filter(event, profile_filter))
+            and _plan_touches(event, endpoint)
+        ]
+        if plans:
+            out.append(_feature_run_item(group, events, plans, feature, endpoint))
+        if len(out) >= limit:
+            break
+    return out
+
+
 @router.get("/feed")
 def events_feed(
     limit: int = Query(8, ge=1, le=50),
     visibility: str = Query("all"),
     user_profile: str = Query(""),
+    feature: str = Query("", max_length=20),
+    provider: str = Query("", max_length=40),
+    instance: str = Query("", max_length=80),
     request: Request = cast(Request, None),
 ) -> JSONResponse:
     cfg = load_config() or {}
@@ -542,9 +619,15 @@ def events_feed(
     if scoped and not profile_filter:
         return _ok({"ok": True, "items": [], "total": 0, "limit": limit, "user_profile": profile})
 
+    wanted = feature.strip().lower() if isinstance(feature, str) else ""
+    if wanted in _FEED_FEATURES and wanted != "scrobble":
+        endpoint = (provider.strip().upper(), normalize_instance_id(instance)) if provider.strip() else None
+        items = _feature_runs(cfg, request, visibility, wanted, limit, profile_filter if scoped else None, endpoint)
+        return _ok({"ok": True, "items": items, "total": len(items), "limit": limit, **({"user_profile": profile} if scoped else {})})
+
     sample_limit = max(50, min(500, int(limit or 8) * 20))
     rows: list[dict[str, Any]] = []
-    for domain in ("sync", "scrobble", "capture", "backup"):
+    for domain in ("scrobble",) if wanted == "scrobble" else ("sync", "scrobble", "capture", "backup"):
         payload = _list_groups(visibility=visibility, order="newest", limit=sample_limit, offset=0, domain=domain)
         for group in payload.get("items") or []:
             if not isinstance(group, dict):

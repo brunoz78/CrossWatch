@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import inspect
+from collections.abc import Callable
 from functools import wraps
 from pathlib import Path
 from typing import Any
@@ -12,6 +13,12 @@ from fastapi import Request
 from fastapi.responses import JSONResponse
 
 from services.view_cache import AIRING_CACHE, CACHE, ViewSuperseded, digest
+
+_STABLE_VIEWS = frozenset({"/api/profile/history", "/api/profile/ratings", "/api/profile/watchlist"})
+_WATCHED_VIEWS = _STABLE_VIEWS | {"/api/profile/collection", "/api/dashboard/widgets", "/api/state/wall", "/api/insights"}
+_STABLE_MAX_AGE = 6 * 60 * 60
+_STABLE_FORMAT = 2
+_OPTIONAL_ARGUMENTS = frozenset({"missing", "sort"})
 
 
 def _stamp(path: Path) -> tuple[int, int]:
@@ -51,6 +58,7 @@ def _context(request: Request, arguments: dict[str, Any]) -> Any:
               profile, instances_for_user_profile(cfg, profile))
     scope: Any = (str(Path(CONFIG).resolve()), ctx[2], digest(access), profile)
     shelf = lambda: _stamp(shelf_store._path(owner))
+    source: Callable[[], Any]
     if path.startswith("/api/tracker/"):
         from api import trackerAPI
 
@@ -70,11 +78,18 @@ def _context(request: Request, arguments: dict[str, Any]) -> Any:
                               profileAPI.history_cache_version(cfg, "synced", profile) if arguments.get("shelf") == "unwatched" else None)
         elif path in {"/api/profile/history", "/api/profile/ratings", "/api/profile/watchlist"}:
             kind = arguments.get("source", "synced") if path.endswith("/history") else path.rsplit("/", 1)[1]
-            source = lambda: profileAPI.history_cache_version(cfg, kind, profile)
+
+            def history_source() -> Any:
+                version = profileAPI.history_cache_version(cfg, kind, profile)
+                return (_STABLE_FORMAT, version) if version else ""
+
+            source = history_source
         else:
             features = {"history", "ratings", "watchlist", "collection", "progress", "playlists"}
             source = lambda: (sqlite_state.fingerprint(CONFIG, features), _statistics_revision(CONFIG) if path == "/api/insights" else None, _dashboard_widgets_version(
                 CONFIG, cfg=cfg, requested=features | {"scrobble"}, state_features=features, profile=profile, limits={}))
+
+    from api.versionAPI import CURRENT_VERSION
 
     config_revision = digest(cfg)
 
@@ -84,9 +99,37 @@ def _context(request: Request, arguments: dict[str, Any]) -> Any:
         value = source()
         if value is None or value == "":
             raise RuntimeError("view_source_unavailable")
-        return config_revision, value
+        return config_revision, value, CURRENT_VERSION
 
     return Path(CONFIG), scope, revision
+
+
+def _identity_moved(request: Request) -> bool:
+    from api.apiTokensAPI import extract_api_token, resolve_api_token
+    from api.appAuthAPI import COOKIE_NAME, current_user
+    from cw_platform.config_base import load_config
+    from cw_platform.provider_instances import normalize_user_profile_id
+
+    snapshot = getattr(request.state, "cw_user", None)
+    if not isinstance(snapshot, dict) or snapshot.get("is_admin"):
+        return False
+    cfg = load_config() or {}
+    raw = extract_api_token(request)
+    fresh = resolve_api_token(cfg, raw) if raw else current_user(cfg, request.cookies.get(COOKIE_NAME))
+    if not isinstance(fresh, dict) or fresh.get("is_admin"):
+        return True
+    return normalize_user_profile_id(fresh.get("profile_id")) != normalize_user_profile_id(snapshot.get("profile_id"))
+
+
+def _watchable(path: str, arguments: dict[str, Any]) -> bool:
+    if path not in _WATCHED_VIEWS or str(arguments.get("search") or "").strip():
+        return False
+    if path in _STABLE_VIEWS and any(arguments.get(name) for name in _OPTIONAL_ARGUMENTS):
+        return False
+    try:
+        return int(arguments.get("page") or 1) <= 1
+    except (TypeError, ValueError):
+        return False
 
 
 def background_view(function):
@@ -102,12 +145,25 @@ def background_view(function):
         if isinstance(context, JSONResponse):
             return context
         base, scope, revision = context
-        query = (request.url.path, {key: value for key, value in arguments.items() if key not in {"request", "known_version"}})
+        optional = _OPTIONAL_ARGUMENTS | {"include_keys"} if request.url.path == "/api/profile/ratings" else _OPTIONAL_ARGUMENTS
+        query = (request.url.path, {
+            key: value for key, value in arguments.items()
+            if key not in {"request", "known_version"} and (value or key not in optional)
+        })
         build_kwargs = dict(kwargs)
         if "known_version" in build_kwargs:
             build_kwargs["known_version"] = ""
-        cache = AIRING_CACHE if request.url.path in {"/api/profile/airing", "/api/tracker/overview/shows"} else CACHE
-        return cache.get(base, scope, query, revision, lambda: function(*args, **build_kwargs), retry=request.query_params.get("retry_view") == "1")
+        path = request.url.path
+        cache = AIRING_CACHE if path in {"/api/profile/airing", "/api/tracker/overview/shows"} else CACHE
+
+        def reload():
+            if _identity_moved(request):
+                return None
+            fresh = _context(request, arguments)
+            return None if isinstance(fresh, JSONResponse) else fresh
+
+        return cache.get(base, scope, query, revision, lambda: function(*args, **build_kwargs), retry=request.query_params.get("retry_view") == "1",
+                         max_age=_STABLE_MAX_AGE if path in _STABLE_VIEWS else None, reload=reload, watch=_watchable(path, arguments))
 
     setattr(wrapped, "__signature__", signature)
     return wrapped

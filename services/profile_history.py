@@ -8,7 +8,8 @@ import time
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone, tzinfo
-from typing import Any, Callable, Mapping
+from collections.abc import Callable, Mapping
+from typing import Any
 
 from cw_platform.history_events import base_key_from_history_event, history_epoch_from_item, history_epoch_from_key, is_history_event_key
 from cw_platform.profile_preferences import display_timezone
@@ -28,6 +29,8 @@ _TYPE_ALIASES = {"tv": "show", "series": "show", "shows": "show"}
 _UNDATED_SOURCES = {"ratings", "watchlist"}
 _COVERAGE_SOURCES = {"synced", "ratings", "watchlist"}
 _SCROBBLE_KINDS = {"scrobble", "history_sync"}
+SORTS = ("recent", "oldest", "title", "rating_high", "rating_low")
+_DATED_SORTS = {"recent", "oldest"}
 _ROW_FIELDS = (
     "id",
     "key",
@@ -246,6 +249,8 @@ def build_history_index(
     ordered = sorted(endpoints)
     counts: dict[str, Any] = {"all": len(rows), **{typ: 0 for typ in _TYPES[wanted]}}
     provider_counts: dict[str, int] = {}
+    endpoint_counts: dict[tuple[str, str], int] = {}
+    endpoint_comparable: dict[tuple[str, str], int] = {}
     rating_counts = {format(value / 2, "g"): 0 for value in range(1, 21)}
     rating_total = 0
     full = 0
@@ -258,6 +263,10 @@ def build_history_index(
         for provider in {endpoint[0] for endpoint in row["_endpoints"]}:
             key = provider.lower()
             provider_counts[key] = provider_counts.get(key, 0) + 1
+        for endpoint in row["_endpoints"]:
+            endpoint_counts[endpoint] = endpoint_counts.get(endpoint, 0) + 1
+            if row["_coverage_comparable"]:
+                endpoint_comparable[endpoint] = endpoint_comparable.get(endpoint, 0) + 1
         if row["_coverage_comparable"] and ordered and len(row["_endpoints"]) >= len(ordered):
             full += 1
         if row["_mismatch"]:
@@ -274,6 +283,8 @@ def build_history_index(
         "endpoints": ordered,
         "counts": counts,
         "provider_counts": provider_counts,
+        "endpoint_counts": endpoint_counts,
+        "endpoint_comparable": endpoint_comparable,
         "full": full,
         "not_comparable": sum(not row["_coverage_comparable"] for row in rows),
         "mismatch": mismatch,
@@ -307,6 +318,31 @@ def cached_history_index(cache_key: tuple[Any, ...] | None, builder: Callable[[]
 
 def _page_size(value: Any) -> int:
     return max(1, min(PAGE_SIZE_MAX, dw._as_int(value) or 48))
+
+
+def normalize_sort(value: Any, source: str) -> str:
+    wanted = str(value or "").strip().lower()
+    if wanted not in SORTS or (wanted.startswith("rating_") and source != "ratings"):
+        return "recent"
+    return wanted
+
+
+def _sorted_rows(rows: list[dict[str, Any]], order: str) -> list[dict[str, Any]]:
+    if order == "oldest":
+        return sorted(rows, key=lambda row: (not row["sort_epoch"], row["sort_epoch"]))
+    if order == "title":
+        return sorted(rows, key=lambda row: (
+            str(row.get("title") or "").casefold(), dw._as_int(row.get("season")) or 0, dw._as_int(row.get("episode")) or 0))
+    if order in {"rating_high", "rating_low"}:
+        sign = -1 if order == "rating_high" else 1
+        scores = {id(row): dw._rating_value(row) for row in rows}
+        return sorted(rows, key=lambda row: (scores[id(row)] is None, sign * (scores[id(row)] or 0)))
+    return rows
+
+
+def _split_endpoint(value: Any) -> tuple[str, str]:
+    provider, _, instance = str(value or "").strip().partition(":")
+    return provider.strip().upper(), instance.strip()
 
 
 def _search_text(row: Mapping[str, Any]) -> str:
@@ -343,12 +379,22 @@ def _public_row(row: Mapping[str, Any], source: str, endpoints: list[tuple[str, 
     return out
 
 
+def _endpoint_summary(index: Mapping[str, Any], endpoint: tuple[str, str], source: str) -> dict[str, Any]:
+    out: dict[str, Any] = {**_ref(endpoint), "count": int((index.get("endpoint_counts") or {}).get(endpoint) or 0)}
+    if source in _COVERAGE_SOURCES:
+        comparable = len(index.get("rows") or []) - int(index.get("not_comparable") or 0)
+        out["missing"] = max(0, comparable - int((index.get("endpoint_comparable") or {}).get(endpoint) or 0))
+    return out
+
+
 def build_history_payload(
     index: Mapping[str, Any],
     *,
     media_type: str = "all",
     provider: str = "",
     coverage: str = "all",
+    missing: str = "",
+    sort: str = "",
     rating: Any = "",
     search: str = "",
     month: str = "",
@@ -367,9 +413,15 @@ def build_history_payload(
     wanted_type = str(media_type or "all").strip().lower()
     if wanted_type in _TYPES[source]:
         rows = [row for row in rows if row["_type"] == wanted_type]
-    wanted_provider = str(provider or "").strip().upper()
+    wanted_provider, wanted_instance = _split_endpoint(provider)
     if wanted_provider:
-        rows = [row for row in rows if any(endpoint[0] == wanted_provider for endpoint in row["_endpoints"])]
+        rows = [
+            row for row in rows
+            if any(endpoint[0] == wanted_provider and wanted_instance in {"", endpoint[1]} for endpoint in row["_endpoints"])
+        ]
+    missing_endpoint = _split_endpoint(missing)
+    if source in _COVERAGE_SOURCES and missing_endpoint in endpoints:
+        rows = [row for row in rows if row.get("_coverage_comparable", True) and missing_endpoint not in row["_endpoints"]]
     wanted_coverage = str(coverage or "all").strip().lower()
     if source in _COVERAGE_SOURCES and endpoint_total and wanted_coverage in {"partial", "full"}:
         want_full = wanted_coverage == "full"
@@ -394,14 +446,19 @@ def build_history_payload(
         if row["_month"]:
             month_counts[row["_month"]] = month_counts.get(row["_month"], 0) + 1
 
+    order = normalize_sort(sort, source)
+    rows = _sorted_rows(rows, order)
+    if order not in _DATED_SORTS:
+        month_counts = {}
+
     size = _page_size(page_size)
     total = len(rows)
     page_count = max(1, -(-total // size))
     current = max(1, dw._as_int(page) or 1)
     wanted_month = str(month or "").strip()
-    if wanted_month:
+    if wanted_month and order in _DATED_SORTS:
         for position, row in enumerate(rows):
-            if row["_month"] and row["_month"] <= wanted_month:
+            if row["_month"] and (row["_month"] >= wanted_month if order == "oldest" else row["_month"] <= wanted_month):
                 current = position // size + 1
                 break
     current = min(current, page_count)
@@ -444,7 +501,8 @@ def build_history_payload(
         "counts": counts,
         "stats": stats,
         "providers": [{"provider": key, "count": value} for key, value in sorted((index.get("provider_counts") or {}).items())],
-        "endpoints": [_ref(endpoint) for endpoint in endpoints],
+        "endpoints": [_endpoint_summary(index, endpoint, source) for endpoint in endpoints],
+        "sort": order,
         "months": [{"month": key, "count": month_counts[key]} for key in sorted(month_counts, reverse=True)],
     }
     if include_keys:
@@ -637,17 +695,24 @@ def title_presence(index: dict[str, Any], media: str, tmdb: Any, imdb: Any = "")
     if newest.get("key"):
         out["entry"] = selection_entry(newest)
     if source == "ratings":
-        latest = max(rows, key=lambda row: int(row.get("sort_epoch") or 0))
-        ratings = latest.get("_ratings") or {}
+        own = [row for row in rows if row.get("_type") not in {"season", "episode"}]
+        latest = max(own, key=lambda row: int(row.get("sort_epoch") or 0)) if own else {}
         latest_endpoints = latest.get("_endpoints") or []
         out["rating"] = latest.get("rating")
         out["agree"] = not latest.get("_mismatch")
         out["rating_adjusted"] = bool(latest.get("_rating_adjusted"))
-        out["present"] = [
-            {**_ref(endpoint), "rating": ratings[endpoint]} if endpoint in ratings else _ref(endpoint)
-            for endpoint in latest_endpoints
-        ]
+        out["present"] = _rated_refs(latest)
         out["missing"] = [_ref(endpoint) for endpoint in endpoints if endpoint not in latest_endpoints]
+        if latest.get("key"):
+            out["entry"] = selection_entry(latest)
+        else:
+            out.pop("entry", None)
+        seasons = _newest_child_rows(rows, "season")
+        if seasons:
+            out["seasons"] = [
+                {"season": season, "rating": row.get("rating"), "epoch": int(row.get("sort_epoch") or 0), "present": _rated_refs(row)}
+                for (season, _), row in sorted(seasons.items())
+            ]
     episodes: dict[tuple[int, int], int] = {}
     episode_endpoints: dict[tuple[int, int], list[tuple[str, str]]] = {}
     for row in rows:
@@ -662,13 +727,36 @@ def title_presence(index: dict[str, Any], media: str, tmdb: Any, imdb: Any = "")
             if endpoint not in refs:
                 refs.append(endpoint)
     if episodes:
+        rated = _newest_child_rows(rows, "episode") if source == "ratings" else {}
         out["episodes"] = [
             {
                 "season": season, "episode": episode, "epoch": epoch,
-                "present": [_ref(endpoint) for endpoint in episode_endpoints[(season, episode)]],
+                "present": _rated_refs(rated[(season, episode)]) if (season, episode) in rated else [_ref(endpoint) for endpoint in episode_endpoints[(season, episode)]],
+                **({"rating": rated[(season, episode)].get("rating")} if (season, episode) in rated else {}),
             }
             for (season, episode), epoch in sorted(episodes.items())
         ]
+    return out
+
+
+def _rated_refs(row: Mapping[str, Any]) -> list[dict[str, Any]]:
+    ratings = row.get("_ratings") or {}
+    return [
+        {**_ref(endpoint), "rating": ratings[endpoint]} if endpoint in ratings else _ref(endpoint)
+        for endpoint in row.get("_endpoints") or []
+    ]
+
+
+def _newest_child_rows(rows: list[dict[str, Any]], kind: str) -> dict[tuple[int, int | None], dict[str, Any]]:
+    out: dict[tuple[int, int | None], dict[str, Any]] = {}
+    for row in rows:
+        season = dw._as_int(row.get("season"))
+        episode = dw._as_int(row.get("episode")) if kind == "episode" else None
+        if row.get("_type") != kind or season is None or kind == "episode" and episode is None:
+            continue
+        key = (season, episode)
+        if key not in out or int(row.get("sort_epoch") or 0) > int(out[key].get("sort_epoch") or 0):
+            out[key] = row
     return out
 
 
@@ -706,7 +794,9 @@ def title_plays(state: Any, tracker_items: Any, user_filter: Mapping[str, Any] |
     return title_play_summary(state, tracker_items, user_filter, tmdb, imdb)["plays"]
 
 
-def _title_watches(state: Any, tracker_items: Any, user_filter: Mapping[str, Any] | None, tmdb: Any, imdb: Any = "") -> list[tuple[int, tuple[str, str], str, dict[str, Any]]]:
+def _title_watches(
+    state: Any, tracker_items: Any, user_filter: Mapping[str, Any] | None, tmdb: Any, imdb: Any = "", episode: tuple[int, int] | None = None,
+) -> list[tuple[int, tuple[str, str], str, dict[str, Any]]]:
     wanted = str(tmdb or "").strip()
     wanted_imdb = _imdb_token(imdb)
     found: dict[tuple[Any, ...], tuple[int, tuple[str, str], str, dict[str, Any]]] = {}
@@ -719,8 +809,13 @@ def _title_watches(state: Any, tracker_items: Any, user_filter: Mapping[str, Any
             return own == wanted
         return bool(wanted_imdb) and _imdb_token(dw._ids(item).get("imdb")) == wanted_imdb
 
+    def wanted_kind(item: dict[str, Any]) -> bool:
+        if episode is None:
+            return dw._media_type(item) == "movie"
+        return dw._media_type(item) == "episode" and (dw._as_int(item.get("season")), dw._as_int(item.get("episode"))) == episode
+
     def add(raw_key: Any, item: dict[str, Any], sources: list[dict[str, str]]) -> None:
-        if dw._media_type(item) != "movie" or not matches(item):
+        if not wanted_kind(item) or not matches(item):
             return
         if str(item.get("_stremio_watched_at_fallback") or "").strip():
             return
@@ -748,8 +843,10 @@ def _title_watches(state: Any, tracker_items: Any, user_filter: Mapping[str, Any
     return list(found.values())
 
 
-def title_play_summary(state: Any, tracker_items: Any, user_filter: Mapping[str, Any] | None, tmdb: Any, imdb: Any = "") -> dict[str, Any]:
-    found = _title_watches(state, tracker_items, user_filter, tmdb, imdb)
+def title_play_summary(
+    state: Any, tracker_items: Any, user_filter: Mapping[str, Any] | None, tmdb: Any, imdb: Any = "", episode: tuple[int, int] | None = None,
+) -> dict[str, Any]:
+    found = _title_watches(state, tracker_items, user_filter, tmdb, imdb, episode)
     holders: dict[tuple[str, str], dict[str, Any]] = {}
     for epoch, endpoint, _raw_key, _item in found:
         holder = holders.setdefault(endpoint, {**_ref(endpoint), "watches": 0, "dated": 0, "undated": 0})
@@ -765,13 +862,16 @@ def title_play_summary(state: Any, tracker_items: Any, user_filter: Mapping[str,
             if len(plays) >= TITLE_PLAYS_MAX:
                 truncated = True
                 break
-            play = {"epoch": epoch, "type": "movie", "title": dw._title(item), "year": dw._year(item), "ids": dw._ids(item), "present": []}
+            if episode is None:
+                play = {"epoch": epoch, "type": "movie", "title": dw._title(item), "year": dw._year(item), "ids": dw._ids(item), "present": []}
+            else:
+                play = {"epoch": epoch, "type": "episode", "season": episode[0], "episode": episode[1], "show_ids": dw._ids(item).get("show_ids") or {}, "present": []}
             plays.append(play)
         if any(ref["provider"] == endpoint[0] and ref["instance"] == endpoint[1] for ref in play["present"]):
             continue
         play["present"].append({**_ref(endpoint), "key": raw_key, "epoch": epoch, "event": is_history_event_key(raw_key)})
     for play in plays:
-        for field in ("title", "year", "ids"):
+        for field in ("title", "year", "ids", "show_ids"):
             if play.get(field) in (None, "", {}):
                 play.pop(field, None)
     return {"plays": plays, "holders": [holders[key] for key in sorted(holders)], "truncated": truncated}

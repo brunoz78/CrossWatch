@@ -11,14 +11,18 @@ from types import SimpleNamespace
 from cw_platform.interactive_reads import use_review_reads
 from cw_platform.provider_instances import build_provider_config_view, normalize_instance_id
 from cw_platform.run_control import raise_if_cancelled
-from cw_platform.status_mapping import Endpoint, ReadState, Status
+from cw_platform.status_mapping import UNTRACKED_STATES, Endpoint, ReadState, Status
 from cw_platform.status_mapping_store import StatusStore, decode_observation, encode_observation
 from providers.sync._status_mapping import NativeStatusAdapter, Record, adapter_class, digest
 
 
+def _skip_code(record):
+    return record.raw.get('_cw_skipped') if isinstance(record.raw, dict) else None
+
+
 def capture_statuses(cfg, provider, instance):
     cls = adapter_class(provider)
-    if cls is None:
+    if cls is None or not any(caps.writable for caps in cls.capabilities.values()):
         return None
     view = build_provider_config_view(cfg, provider, instance)
     view['_cw_provider_instance'] = normalize_instance_id(instance)
@@ -30,9 +34,16 @@ def capture_statuses(cfg, provider, instance):
     with use_review_reads(None):
         records = cls(view).read()
     raise_if_cancelled()
-    incomplete = sum(not record.observation.complete for record in records.values())
+    skipped = [{'title': str(record.item.get('title') or record.native_id), 'year': record.item.get('year'),
+                'reason': str(_skip_code(record))}
+               for record in records.values() if _skip_code(record)]
+    records = {key: record for key, record in records.items()
+               if not (record.observation.state == ReadState.UNKNOWN and record.observation.native_status in UNTRACKED_STATES)
+               and not _skip_code(record)}
+    incomplete = [str(record.item.get('title') or record.native_id) for record in records.values() if not record.observation.complete]
     if incomplete:
-        raise ValueError(f'Cannot capture title statuses: {incomplete} incomplete observations. No title statuses were saved.')
+        more = f' and {len(incomplete) - 5} more' if len(incomplete) > 5 else ''
+        raise ValueError(f'Cannot capture title statuses: {len(incomplete)} incomplete observations ({", ".join(incomplete[:5])}{more}). No title statuses were saved.')
     rows = []
     for record in records.values():
         if record.observation.state == ReadState.ABSENT:
@@ -43,7 +54,10 @@ def capture_statuses(cfg, provider, instance):
             'observation': encode_observation(record.observation),
             'native_ids': deepcopy(record.raw.get('native_ids', record.item.get('ids', {}))),
         })
-    return {'version': 1, 'items': rows}
+    out = {'version': 1, 'items': rows}
+    if skipped:
+        out['skipped'] = sorted(skipped, key=lambda row: (row['title'].lower(), str(row['year'] or '')))
+    return out
 
 
 def status_records(payload):
