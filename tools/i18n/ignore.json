@@ -500,5 +500,6 @@
  "label, div, section",
  "ZIP, JSON, CSV {0} TXT ·",
  "{0}={1}; Path=/; Max-Age=31536000; SameSite=Lax{2}",
- "{0}?profile={1}&view_profile={2}"
+ "{0}?profile={1}&view_profile={2}",
+ "{0}Open"
 ]
