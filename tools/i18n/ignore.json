@@ -501,5 +501,12 @@
  "ZIP, JSON, CSV {0} TXT ·",
  "{0}={1}; Path=/; Max-Age=31536000; SameSite=Lax{2}",
  "{0}?profile={1}&view_profile={2}",
- "{0}Open"
+ "{0}Open",
+ "/#import_export?target={0}&returnTo={1}",
+ "/art/tmdb/{0}/{1}?fallback=2",
+ "cw-btn {0}",
+ "cw-tool-foot-start cw-mw-status {0}",
+ "Explain this CrossWatch Analyzer finding: {0}.{1}{2} Why is this happening and how do I fix it?",
+ "tracker?view=history&instance={0}",
+ "url(\"{0}&kind=backdrop&size=w780\"), url(\"{1}&size=w185{2}\")"
 ]

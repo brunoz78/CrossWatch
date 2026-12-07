@@ -12,7 +12,7 @@
       "copy": "Kopieren",
       "open": "Öffnen",
       "restart": "Neu starten",
-      "close": "Schließen",
+      "close": "Schliessen",
       "stickySave": "Fixierter Speichern-Knopf",
       "back": "Zurück",
       "clear": "Leeren",
@@ -124,12 +124,12 @@
       "clear": "Benachrichtigung entfernen",
       "title": "Benachrichtigungen",
       "settings": "Benachrichtigungs-Einstellungen",
-      "close": "Benachrichtigungen schließen",
+      "close": "Benachrichtigungen schliessen",
       "banner": "Banner für neue Benachrichtigungen",
       "pushDevice": "Push-Benachrichtigungen auf diesem Gerät",
       "sendTest": "Test-Benachrichtigung senden",
       "view": "Benachrichtigungen anzeigen",
-      "dismissBanner": "Benachrichtigungsbanner schließen",
+      "dismissBanner": "Benachrichtigungsbanner schliessen",
       "new": "Neu",
       "caughtUp": "Du bist auf dem neuesten Stand",
       "emptyHint": "Neue Benachrichtigungen erscheinen hier.",
@@ -163,7 +163,7 @@
     },
     "touchHelp": {
       "information": "Information",
-      "close": "Schließen",
+      "close": "Schliessen",
       "openSettings": "Einstellungen öffnen"
     },
     "cardActions": {
