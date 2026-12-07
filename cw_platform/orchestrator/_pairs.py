@@ -21,6 +21,7 @@ from ._pairs_utils import (
     supports_feature,
 )
 from ._pairs_metrics import ApiMetrics, persist_api_totals
+from ._guards import GuardCollector
 from ..provider_instances import (
     _config_key_for,
     build_pair_config_view,
@@ -36,7 +37,8 @@ from ._pairs_playlists import run_playlist_mappings
 from ..run_control import SyncCancelled, cancel_requested
 from ..value_coercion import coerce_bool
 from ..pair_scope import adopt_legacy_scope, pair_feature_scope, scope_move_pending
-from ..log_context import log_pair_id
+from ..log_context import log_pair_id, log_run_id
+from ._reviewed import issue_run_id
 from ..connection_status import identity as connection_identity, record_health
 from ..interactive_reads import read_once, replaying
 
@@ -483,6 +485,14 @@ def _pair_env(pair: Mapping[str, Any], *, i: int, src: str, dst: str, mode: str,
                 os.environ[k] = v
 
 def run_pairs(ctx) -> dict[str, Any]:
+    token = issue_run_id.set("")
+    try:
+        return _run_pairs_body(ctx)
+    finally:
+        issue_run_id.reset(token)
+
+
+def _run_pairs_body(ctx) -> dict[str, Any]:
     review = getattr(ctx, "interactive", None)
     preview = review is not None and review.preview
     for k in ("CW_PAIR_KEY", "CW_PAIR_SCOPE", "CW_SYNC_PAIR", "CW_PAIR"):
@@ -503,12 +513,17 @@ def run_pairs(ctx) -> dict[str, Any]:
         try:
             from ..event_archive import RunRecorder as _RunRecorder
             import time as _t
-            _rid = str(os.environ.get("CW_RUN_ID") or int(_t.time()))
+            _rid = str(log_run_id.get() or os.environ.get("CW_RUN_ID") or int(_t.time()))
+            issue_run_id.set(_rid)
             _event_rec = _RunRecorder(ctx.emit, run_id=_rid)
             ctx.emit = _event_rec.emit
             emit = ctx.emit
         except Exception:
             _event_rec = None
+
+    guards = GuardCollector(ctx.emit)
+    ctx.emit = guards.emit
+    emit = ctx.emit
 
     try:
         ttl_days = int(sync_cfg.get("tombstone_ttl_days", 30))
@@ -762,6 +777,9 @@ def run_pairs(ctx) -> dict[str, Any]:
                             cancelled = True
                             break
 
+                        if errors_total == feature_errors_before and not (isinstance(res, Mapping) and res.get("ok") is False):
+                            emit("feature:completed", pair_id=str(pair.get("id") or ""), src=src, dst=dst, feature=feature)
+
                         if review is not None:
                             if errors_total > feature_errors_before or res.get("ok") is False:
                                 review.failed_features.add(feature)
@@ -802,7 +820,7 @@ def run_pairs(ctx) -> dict[str, Any]:
     if preview:
         ctx.emit = metrics._orig_emit
         return {"ok": not errors_total and not cancelled, "errors": errors_total,
-                "blocked": blocked_total, "cancelled": cancelled, "pairs": len(pairs)}
+                "blocked": blocked_total, "cancelled": cancelled, "pairs": len(pairs), **guards.summary()}
 
     if not cancelled and not replaying():
         _refresh_accounts_after_run(ctx, pairs)
@@ -853,6 +871,7 @@ def run_pairs(ctx) -> dict[str, Any]:
                     "unresolved": unresolved_total,
                     "blocked": blocked_total,
                     "errors": errors_total,
+                    "guarded": len(guards.records),
                 },
             }
         )
@@ -911,6 +930,7 @@ def run_pairs(ctx) -> dict[str, Any]:
         pairs=len(pairs),
         cancelled=cancelled,
         mode="v3",
+        guarded=len(guards.records),
     )
     if cancelled:
         emit("run:cancelled", pairs=len(pairs), added=added_total, removed=removed_total, updated=updated_total)
@@ -930,4 +950,5 @@ def run_pairs(ctx) -> dict[str, Any]:
         "errors": errors_total,
         "pairs": len(pairs),
         "cancelled": cancelled,
+        **guards.summary(),
     }

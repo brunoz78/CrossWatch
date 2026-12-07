@@ -116,18 +116,12 @@
         "ratings": "Latest ratings widget",
         "ratingsHelp": "Latest ratings widget: Shows or hides the Main screen latest ratings poster widget below Watchlist.",
         "ratingsHelpLabel": "Latest ratings widget setting help",
-        "progress": "Recent progress widget",
-        "progressHelp": "Recent Progress widget: Shows or hides the Main screen recent progress sync activity widget.",
-        "progressHelpLabel": "Recent Progress widget setting help",
         "history": "Recent history widget",
         "historyHelp": "Recent history widget: Shows or hides the Main screen media history widget below Watchlist.",
         "historyHelpLabel": "Recent history widget setting help",
         "scrobble": "Recent scrobble widget",
         "scrobbleHelp": "Recent Scrobble widget: Shows or hides the Main screen recent scrobble widget below Watchlist.",
-        "scrobbleHelpLabel": "Recent Scrobble widget setting help",
-        "playlists": "Recent playlists widget",
-        "playlistsHelp": "Recent Playlists widget: Shows or hides the Main screen recent playlist sync activity widget.",
-        "playlistsHelpLabel": "Recent Playlists widget setting help"
+        "scrobbleHelpLabel": "Recent Scrobble widget setting help"
       },
       "visibility": {
         "title": "Visibility",
@@ -163,7 +157,7 @@
         "title": "Appearance and connection",
         "intro": "Choose your appearance, media details and browser connection.",
         "theme": "Theme",
-        "themeHelp": "Theme: Choose Flat dark, Flat light, or Original to use the classic CrossWatch styling.",
+        "themeHelp": "Theme: The default for everyone. Each person can choose their own theme in My account, Display.",
         "themeHelpLabel": "Theme setting help",
         "flatDark": "Flat dark",
         "flatLight": "Flat light",
@@ -1425,8 +1419,8 @@
         "pendingApproval": "{{provider}} pending approval",
         "connectFailedShort": "{{provider}} connect failed",
         "approveIn": "Approve in {{provider}}...",
-        "connectedSpace": "{{provider}} connected ",
-        "verifiedSpace": "{{provider}} verified ",
+        "connectedSpace": "{{provider}} connected",
+        "verifiedSpace": "{{provider}} verified",
         "deviceStartFailed": "Could not start {{provider}} device login.",
         "couldNotDeleteConnection": "Could not delete {{provider}} connection.",
         "requestingLinkCode": "Requesting a {{provider}} link code...",
@@ -1997,8 +1991,7 @@
       "inProgressNoTotal": "In progress; total not yet available",
       "origin": {
         "sync": "Synchronization",
-        "playlists": "Playlists",
-        "tracker": "Tracker"
+        "playlists": "Playlists"
       },
       "op": {
         "add": "Add",
@@ -2218,7 +2211,10 @@
       "readAllFailed": "Could not read all report items. Try downloading again.",
       "setupFirst": "Complete application setup before starting a review.",
       "chooseRun": "Choose Run on a sync pair to start a review.",
-      "providerWord": "Provider"
+      "providerWord": "Provider",
+      "exclude": "Exclude",
+      "excludeHint": "Never add {{title}} to any list",
+      "excludedToast": "{{title}} is now excluded from all list syncs"
     },
     "mapping": {
       "change": {
@@ -2309,7 +2305,6 @@
       "season": "Season",
       "part": "Part",
       "advancedIds": "Advanced · Manual IDs",
-      "kicker": "MAPPING",
       "close": "Close",
       "recoverIntro": "Choose the correct title and review your changes.",
       "fixIntro": "Find the right title, check the result, then save.",
@@ -2422,6 +2417,33 @@
       "provider": "Provider",
       "stay": "Open reviews stay available for one hour of inactivity, until closed, or until CrossWatch restarts.",
       "unavailable": "Reviews unavailable"
+    },
+    "guards": {
+      "title": "Sync protection",
+      "introReview": "A protection setting held back changes while planning. These changes are not in this review.",
+      "introReport": "A protection setting held back changes in this sync. Nothing was changed for these.",
+      "metric": "Guards triggered",
+      "pill_one": "{{count}} guarded",
+      "pill_other": "{{count}} guarded",
+      "pillTip": "Click to open these entries in Events.",
+      "openEvents": "Open in Events",
+      "titlesMore_one": "And {{count}} more title",
+      "titlesMore_other": "And {{count}} more titles",
+      "route": "{{src}} to {{dst}}",
+      "routeTwoWay": "{{src}} and {{dst}}",
+      "setting": {
+        "massDelete": "Setting: Allow mass delete.",
+        "dropGuard": "Setting: Drop guard."
+      },
+      "message": {
+        "massDelete_one": "Mass delete protection blocked {{count}} removal from {{provider}} {{feature}} ({{route}}). The limit is {{limit}} of {{baseline}} items.",
+        "massDelete_other": "Mass delete protection blocked {{count}} removals from {{provider}} {{feature}} ({{route}}). The limit is {{limit}} of {{baseline}} items.",
+        "dropGuard": "Drop guard: the {{provider}} {{feature}} list shrank from {{prev}} to {{cur}} items ({{route}}). The previous list was used, so nothing was removed.",
+        "sourceDown": "{{provider}} was not available, so {{feature}} was skipped ({{route}}).",
+        "targetDown_one": "{{provider}} was not available, so {{count}} {{feature}} change was kept for the next sync ({{route}}).",
+        "targetDown_other": "{{provider}} was not available, so {{count}} {{feature}} changes were kept for the next sync ({{route}}).",
+        "unknown": "A sync protection setting held back changes ({{route}})."
+      }
     }
   },
   "scrobbler": {
@@ -4469,17 +4491,8 @@
     "noSnapshotEither": "no saved snapshot on either side",
     "noSnapshotFor": "no saved snapshot for",
     "checkingItems": "Checking saved items",
-    "checkingSystem": "Checking system health",
     "moreGaps_one": "{{count}} more comparison needs snapshot data.",
     "moreGaps_other": "{{count}} more comparisons need snapshot data.",
-    "resultUnknown": "The result is unknown.",
-    "failuresAttention_one": "{{count}} system failure needs attention",
-    "failuresAttention_other": "{{count}} system failures need attention",
-    "warningsAttention_one": "{{count}} system warning needs attention",
-    "warningsAttention_other": "{{count}} system warnings need attention",
-    "alsoWarnings_one": "{{count}} warning also found.",
-    "alsoWarnings_other": "{{count}} warnings also found.",
-    "reviewDiagnostics": "Review provider and saved-state diagnostics.",
     "analyzedAt": "Analyzed {{time}}",
     "lastSync": "Last sync {{time}}",
     "excludedSummary_one": "{{count}} item excluded by the pair's sync rules",
@@ -4517,8 +4530,7 @@
       "missingHint": "Missing items and unmatched watch times in saved snapshots. Review each finding before deciding whether a sync change is needed.",
       "pending": "Pending retries",
       "pendingHint": "Items a previous sync could not match or write. Review the reason before running the pair again.",
-      "system": "System health",
-      "systemHint": "Provider, orchestrator and saved-state diagnostics across CrossWatch, plus findings for the selected pairs.",
+      "reviewedHidden": "{{count}} reviewed items are not shown.",
       "blocked": "Blocked items",
       "blockedHint": "Items held back by saved blocking rules or automatic protections.",
       "all": "All items",
@@ -4538,7 +4550,7 @@
     "missingDestination": "Missing at destination",
     "retryBlocked": "Automatic retries blocked",
     "pendingRetry": "Pending retry",
-    "blockedHint": "Automatic retries are blocked after repeated failures. Resolve the cause before clearing the retry block. ",
+    "blockedHint": "Automatic retries are blocked after repeated failures. Resolve the cause before clearing the retry block.",
     "nextGroup": "Review the group's watched-part counts and any hold reason. Manage this rule in Editor → Mappings & blocks → Episode groups. Incomplete separate parts must all be watched before the combined episode can be added.",
     "nextTime": "Compare the recorded watch times and playback history. Matching IDs do not establish whether these are the same playback or separate watches. A mapping edit does not correct the watch time.",
     "nextDefault": "Review the provider's reported reason and the pair's sync rules. Correct the mapping only if the item was identified incorrectly.",
@@ -4557,11 +4569,6 @@
     "filtersSorting": "Filters and sorting",
     "feature": "Feature",
     "allFeatures": "All features",
-    "severity": "Severity",
-    "allSeverities": "All severities",
-    "errors": "Errors",
-    "warnings": "Warnings",
-    "information": "Information",
     "sort": "Sort",
     "titleAz": "Title A–Z",
     "titleZa": "Title Z–A",
@@ -4574,10 +4581,9 @@
     "analyzing": "Analyzing…",
     "gapsTitle": "Some pair comparisons are unavailable",
     "gapsHint": "Run the affected pair to read both providers. An unread snapshot is not treated as an empty library.",
+    "animeMappingOff": "Anime ID Mapping is not running",
     "analysisFailed": "Item analysis could not finish",
     "retry": "Retry",
-    "systemFailed": "System health could not be checked",
-    "viewFindings": "View findings",
     "noSyncTime": "No sync time available. Run a sync to update provider data.",
     "loadingResults": "Loading results…",
     "first": "First",
@@ -4598,12 +4604,10 @@
       "missing": "No snapshot differences found",
       "pending": "No pending retries",
       "blocked": "No blocked items",
-      "system": "No system findings",
       "all": "No saved items"
     },
     "resultsAppear": "Results will appear here as the checks finish.",
     "retryFailed": "Retry the failed check using the message above.",
-    "adminOnly": "Global system diagnostics are available to administrators. Pair findings remain visible here.",
     "noneMissing": "No missing items or unmatched watch times were found in the saved snapshots for these pairs.",
     "nothing": "There is nothing to review in this view for the current scope.",
     "incomplete": "Comparison incomplete",
@@ -4652,7 +4656,10 @@
     },
     "mapping": {
       "loadFailed": "Could not load mapping."
-    }
+    },
+    "guardsTitle_one": "A guard held back changes in the last sync",
+    "guardsTitle_other": "{{count}} guards held back changes in the last sync",
+    "guardsHint": "Taken from the latest sync of each pair. They disappear after a sync where no guard is triggered."
   },
   "assistant": {
     "modal": {
@@ -4700,7 +4707,7 @@
         "scrobbler": "Open scrobbler",
         "scheduling": "Open scheduling",
         "backups": "Open Backup & Restore",
-        "tracker": "Open Tracker",
+        "tracker": "Open Hub",
         "playlists": "Open Playlists"
       },
       "st": {
@@ -5123,7 +5130,7 @@
       "cxHsRemove": "History: Remove\nRemoving history is discouraged (destructive and only for very specific needs).",
       "cxHsRewatches": "History: Rewatches\nSync separate play events when both providers support it. SIMKL requires Pro/VIP.",
       "cxTrHsCol": "Trakt: Add to library\nAlso add items to your Trakt library when writing history (if enabled).",
-      "cxHsDropped": "Dropped shows\nSync normally: dropped shows sync like any other show.\nIgnore dropped: shows dropped on either provider are skipped during history sync. Nothing is removed elsewhere.\nSync + tag dropped: plays of dropped shows still sync, and the show is marked dropped on the other provider. One-way copies the source status to the target, two-way works both ways. SIMKL and WeTrakr keep completed shows as completed. Dropping a show on FlickList also clears its resume points. The CrossWatch tracker keeps the status under My titles, where you can also drop shows yourself. Un-dropping is not synced.\nWith Status mapping on, use Sync normally: status mapping handles dropped shows, so tagging is turned off.\nMovie Paradise: its dropped shows can be ignored or tagged on the other provider, but Movie Paradise itself cannot be tagged.",
+      "cxHsDropped": "Dropped shows\nSync normally: dropped shows sync like any other show.\nIgnore dropped: shows dropped on either provider are skipped during history sync. Nothing is removed elsewhere.\nSync + tag dropped: plays of dropped shows still sync, and the show is marked dropped on the other provider. One-way copies the source status to the target, two-way works both ways. SIMKL and WeTrakr keep completed shows as completed. Dropping a show on FlickList also clears its resume points. The CrossWatch tracker keeps the status under My titles, where you can also drop shows yourself. Un-dropping is not synced.\nWith Status mapping on, use Sync normally: status mapping handles dropped shows, so tagging is turned off.",
       "cxPrEnable": "Progress: Enable\nSync resume position (where you left off) between providers.",
       "cxPrAdd": "Progress: Add / Update\nWrite resume position to the target.",
       "cxPrRemove": "Progress: Remove\nClear resume position on the target (rare; Plex may not support).",
@@ -5176,9 +5183,7 @@
       "and": "and",
       "or": "or",
       "noneOn": "No identities on {{names}} yet.",
-      "openConnections1": "Open Connections, choose",
-      "openConnections2": ", and pick the people under",
-      "openConnections3": "Then come back here to link them.",
+      "openConnections": "Open Connections, choose [[b]]{{providers}}[[/b]], and pick the people under [[b]]{{section}}[[/b]]. Then come back here to link them.",
       "loading": "Loading identities…",
       "syncing_one": "{{mapped}} of {{count}} person syncing",
       "syncing_other": "{{mapped}} of {{count}} people syncing",

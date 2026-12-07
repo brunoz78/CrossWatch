@@ -939,7 +939,7 @@ def get_art_file(
     meta_path = base.with_suffix(".json")
 
     cached_info = _read_json(meta_path) if meta_path.exists() else {}
-    if art_kind == "logo" and cached_info.get("missing") and time.time() - cached_info.get("ts", 0) < 86400:
+    if art_kind in {"logo", "backdrop"} and cached_info.get("missing") and time.time() - cached_info.get("ts", 0) < 86400:
         return str(_placeholder_poster()), "image/svg+xml"
     cached_art = None
     if cached_info.get("url") and not _tmdb_url_size_mismatch(cached_info.get("url"), safe_size):
@@ -982,7 +982,7 @@ def get_art_file(
 
     best = _pick_best_image(art, eff_locale, kind=art_kind)
     if not best:
-        if art_kind == "logo" and "logo" in (meta.get("images") or {}):
+        if art_kind in {"logo", "backdrop"} and art_kind in (meta.get("images") or {}):
             _write_json(meta_path, {"missing": True, "ts": int(time.time())})
         return str(_placeholder_poster()), "image/svg+xml"
 
@@ -1201,7 +1201,7 @@ def api_tmdb_art(
     cfg = load_config() or {}
     api_key = str(((cfg.get("tmdb") or {}).get("api_key") or "")).strip()
     if not api_key:
-        return PlainTextResponse("TMDb key missing", status_code=404)
+        return PlainTextResponse("TMDb key missing", status_code=404, headers=_ART_NO_KEY_HEADERS)
 
     try:
         _, base, _ = _env()
@@ -1294,7 +1294,7 @@ def api_tmdb_art(
         if art_kind == "logo" and _is_placeholder_art(safe_path):
             return PlainTextResponse("Logo not available", status_code=404, headers={"Cache-Control": "public, max-age=3600"})
         if art_kind == "backdrop" and _is_placeholder_art(safe_path):
-            return PlainTextResponse("Backdrop not available", status_code=404, headers={"Cache-Control": "no-store"})
+            return PlainTextResponse("Backdrop not available", status_code=404, headers={"Cache-Control": "public, max-age=3600"})
         return _art_conditional(request, FileResponse(
             safe_path,
             media_type=mime,
@@ -1406,7 +1406,7 @@ def api_art_lookup(
         return PlainTextResponse("Invalid size", status_code=400)
     api_key = str(((load_config() or {}).get("tmdb") or {}).get("api_key") or "").strip()
     if not api_key:
-        return PlainTextResponse("TMDb key missing", status_code=404)
+        return PlainTextResponse("TMDb key missing", status_code=404, headers=_ART_NO_KEY_HEADERS)
     for ns, value in (("imdb", imdb), ("tvdb", tvdb)):
         clean = str(value or "").strip().lower()
         if not clean or not _LOOKUP_PATTERNS[ns].match(clean):
@@ -1424,7 +1424,7 @@ def api_tmdb_image(
 ):
     cfg = load_config() or {}
     if not str(((cfg.get("tmdb") or {}).get("api_key") or "")).strip():
-        return PlainTextResponse("TMDb key missing", status_code=404)
+        return PlainTextResponse("TMDb key missing", status_code=404, headers=_ART_NO_KEY_HEADERS)
     try:
         _, base, _ = _env()
         local_path, mime = get_tmdb_image_file(path, size, base)
@@ -1450,6 +1450,7 @@ _FANART_URL_RE = re.compile(r"^https://assets\.fanart\.tv/fanart/[A-Za-z0-9/_.-]
 _FANART_MASKS = {"••••••••", "********", "**********"}
 _FANART_TMDB_KINDS = {"logo": ("logos", "logo", False), "backdrop": ("backgrounds", "background", True)}
 _ART_CACHE_KEEP = "public, max-age=31536000, immutable"
+_ART_NO_KEY_HEADERS = {"Cache-Control": "private, max-age=600"}
 _FANART_ART_MODES = {"fanart", "tmdb_first", "tmdb"}
 _FANART_CACHE_MISSING = f"public, max-age={_FANART_TTL_MISSING}"
 _FANART_CACHE_UNSURE = "public, max-age=3600"
@@ -2218,6 +2219,7 @@ def api_metadata_trending(
             "year": int(date.split("-", 1)[0]) if date[:4].isdigit() else None,
             "overview": _shorten(raw.get("overview") or "", 240),
             "poster_path": raw.get("poster_path"),
+            "vote_average": raw.get("vote_average"),
         })
         if len(out) >= limit:
             break

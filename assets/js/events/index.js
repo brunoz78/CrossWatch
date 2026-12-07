@@ -4,7 +4,7 @@
 
 import {pageBackLink, returnFromEvents} from '../page-return.js';
 import {playbackDetail, playbackTimeline, playbackUpdatedAt} from './playback-timeline.js';
-import {bindCovers, createActivityCard, dayLabel, dayRange, renderRunDetail, renderTitleDetail, runRowsHTML, titleRowsHTML} from './titles.js';
+import {bindCovers, createActivityCard, dayIndexOf, dayLabel, dayRange, renderRunDetail, renderTitleDetail, runRowsHTML, titleRowsHTML, zoneOffset} from './titles.js';
 
 const T = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.t?.(key, vars) ?? key;
 const TH = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.html?.(key, vars) ?? key;
@@ -40,7 +40,9 @@ const Q = (s, r = document) => r.querySelector(s);
 const TS = (v) => {
   const n = Number(v || 0);
   if (!n) return "";
-  return new Date(n * 1000).toLocaleString((window.CW?.I18n || window.__cwI18n)?.locale);
+  const date = new Date(n * 1000);
+  const options = { year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" };
+  return window.CW?.ProfileDateTime?.format?.(date, options) ?? date.toLocaleString((window.CW?.I18n || window.__cwI18n)?.locale, options);
 };
 
 const maybeTS = (v) => {
@@ -183,6 +185,7 @@ const BADGE = {
   tombstone_pruned: T("events.badge.tombstonePruned"),
   cloud_history_read: T("events.badge.cloudHistory"),
   plan_created: T("events.badge.syncPlan"),
+  guard_triggered: T("events.badge.guardTriggered"),
   provider_health: T("events.providerHealth"),
   sync_run_started: T("events.badge.syncStarted"),
   sync_run_finished: T("events.badge.syncFinished"),
@@ -244,6 +247,7 @@ const ICON = {
   tombstone_created: "delete",
   tombstone_pruned: "delete_sweep",
   plan_created: "description",
+  guard_triggered: "gpp_maybe",
   provider_health: "favorite",
   sync_run_started: "play_circle",
   sync_run_finished: "done_all",
@@ -286,7 +290,7 @@ const sevOf = (e) => {
   if (e.event_type === "write_failed") return "error";
   if (e.event_type === "write_succeeded") return isRating(e) ? "rating" : "ok";
   if (["blackbox_promoted", "blackbox_blocked"].includes(e.event_type)) return "error";
-  if (["unresolved_recorded", "api_rate_limit"].includes(e.event_type)) return "warn";
+  if (["unresolved_recorded", "api_rate_limit", "guard_triggered"].includes(e.event_type)) return "warn";
   if (["tombstone_created", "tombstone_pruned"].includes(e.event_type)) return "warn";
   if (["scrobble_completed", "rating_applied"].includes(e.event_type)) return "ok";
   if (["scrobble_failed", "rating_failed"].includes(e.event_type)) return "error";
@@ -310,6 +314,21 @@ const planLine = (e) => {
   return [T("events.planLabel"), route, what].filter(Boolean).join(" · ");
 };
 
+const guardOf = (e) => {
+  const d = detailOf(e);
+  return {...d, guard: e.reason_code || d.guard, src: e.source_provider, dst: e.destination_provider, feature: e.feature || d.feature};
+};
+const guardLine = (e) => window.CW?.SyncGuards?.text(guardOf(e)) || badgeOf(e);
+const guardRows = (e) => {
+  if (e.event_type !== "guard_triggered") return [];
+  const SG = window.CW?.SyncGuards;
+  const g = guardOf(e);
+  const titles = SG?.titles(g) || [];
+  const more = SG?.more(g) || "";
+  const list = titles.length ? `<ul class="ev-guard-titles">${titles.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>${more ? `<div>${esc(more)}</div>` : ""}` : "";
+  return [[T("events.k.guardSetting"), esc(SG?.setting(g) || "")], [T("events.k.guardTitles"), list]];
+};
+
 const titleLine = (e) => {
   switch (e.event_type) {
     case "write_succeeded":
@@ -329,6 +348,7 @@ const titleLine = (e) => {
     case "tombstone_pruned": return T("events.badge.tombstonePruned");
     case "cloud_history_read": return T("events.title.cloudHistory", {count: Number(detailOf(e).cloud_history_entries || 0)});
     case "plan_created": return planLine(e);
+    case "guard_triggered": return guardLine(e);
     case "provider_health": return `${T("events.providerHealth")} · ${(e.source_provider || "").toUpperCase()}`;
     case "sync_run_started": return T("events.title.syncRunStarted");
     case "sync_run_finished": return T("events.title.syncRunFinished");
@@ -356,7 +376,7 @@ const titleLine = (e) => {
 const EVENT_TYPES = [
   "", "write_succeeded", "write_attempted", "write_failed", "unresolved_recorded",
   "cloud_history_read",
-  "blackbox_promoted", "blackbox_blocked", "tombstone_created", "plan_created",
+  "blackbox_promoted", "blackbox_blocked", "tombstone_created", "plan_created", "guard_triggered",
   "provider_health", "sync_run_started", "sync_run_finished",
 ];
 const SCROBBLE_TYPES = ["", "scrobble_playback", "scrobble_started", "scrobble_completed", "scrobble_skipped", "scrobble_failed", "rating_applied", "rating_failed", "rating_skipped"];
@@ -399,7 +419,7 @@ function injectCSS() {
   if (document.getElementById("cw-events-css")) return Promise.resolve();
   const link = document.createElement("link");
   const url = new URL("./styles.css", import.meta.url);
-  const v = new URL(import.meta.url).searchParams.get("v") || window.__CW_VERSION__;
+  const v = globalThis.window?.APP_VERSION || globalThis.window?.__CW_VERSION__ || new URL(import.meta.url).searchParams.get("v");
   if (v) url.searchParams.set("v", v);
   link.id = "cw-events-css";
   link.rel = "stylesheet";
@@ -568,6 +588,7 @@ export default {
     const initialDomain = String(props?.domain || "").trim().toLowerCase();
     const initialVisibility = String(props?.visibility || "").trim().toLowerCase();
     const initialMode = String(props?.mode || "").trim().toLowerCase();
+    const initialType = String(props?.eventType || "").trim().toLowerCase();
     const back = pageBackLink(props?.returnTo, location.href, 'events');
     let runFilter = String(props?.runId || props?.run_id || "").trim();
     let visibility = ["open", "acknowledged", "all"].includes(initialVisibility) ? initialVisibility : ls("cw.events.visibility", "all");
@@ -620,7 +641,7 @@ export default {
               <span class="material-symbols-rounded" aria-hidden="true">search</span>
               <span class="ev-mf-summary" id="ev-mf-summary" hidden></span>
               <input id="ev-q" type="search" aria-label="${TH("events.searchEvents")}" placeholder="${TH("events.searchPlaceholder")}" autocomplete="off">
-              <button class="ev-filter-btn" id="ev-more" type="button" aria-label="${TH("events.filters")}" aria-expanded="false" aria-controls="ev-morefilters" title="${TH("events.filters")}"><span class="material-symbols-rounded" aria-hidden="true">tune</span><span class="ev-more-count" id="ev-more-dot" hidden></span></button>
+              <button class="ev-filter-btn" id="ev-more" type="button" aria-label="${TH("events.filters")}" aria-expanded="false" aria-controls="ev-morefilters" title="${TH("events.filters")}"><span class="material-symbols-rounded" aria-hidden="true">filter_list</span><span class="ev-more-count" id="ev-more-dot" hidden></span></button>
             </div>
             <button class="ev-refresh" id="ev-refresh" type="button" aria-label="${TH("events.refreshEvents")}" title="${TH("events.refresh")}"><span class="material-symbols-rounded" aria-hidden="true">refresh</span></button>
           </div>
@@ -644,7 +665,6 @@ export default {
             <div class="ev-mf-foot">
               <button type="button" class="ev-linkbtn" id="ev-mf-reset">${TH("events.clearAll")}</button>
               <button type="button" class="ev-tbtn ev-mf-done" id="ev-mf-done">${TH("events.done")}</button>
-              <span class="ev-mf-tip" id="ev-mf-tip">${TH("events.tip")}</span>
               ${isAdmin ? `<button class="ev-tbtn" id="ev-clear" type="button" title="${TH("events.clearArchiveHint")}"><span class="material-symbols-rounded" aria-hidden="true">delete_sweep</span><span>${TH("events.clearArchive")}</span></button>` : ``}
             </div>
           </div>
@@ -774,7 +794,7 @@ export default {
       ],
       onChange: (v) => { dateRange = v; lset("cw.events.range", v); syncRangeUI(); load(0); },
     });
-    const ddType = createDropdown({ label: T("events.allTypes"), items: typeItems(domain), onChange: () => load(0) });
+    const ddType = createDropdown({ label: T("events.allTypes"), items: typeItems(domain), value: typeItems(domain).some((i) => i.value === initialType) ? initialType : undefined, onChange: () => load(0) });
     const ddProvider = createDropdown({ label: T("events.anyProvider"), items: [{ value: "", label: T("events.anyProvider") }], onChange: () => load(0) });
     const ddOrigin = createDropdown({ label: T("events.anyOrigin"), items: [{ value: "", label: T("events.anyOrigin") }], onChange: () => load(0) });
     const ddFeature = createDropdown({ label: T("events.anyFeature"), items: [{ value: "", label: T("events.anyFeature") }, ...["history", "ratings", "watchlist", "progress", "collection"].map((f) => ({ value: f, label: FEATURE_LABEL[f] }))], onChange: () => load(0) });
@@ -903,7 +923,6 @@ export default {
       setField("pair", (g || raw) && sync);
       setField("profile", isAdmin && !audit);
       Q("#ev-f-provider-label", root).textContent = t ? T("events.f.from") : T("events.f.provider");
-      Q("#ev-mf-tip", root).hidden = !t;
       Q(".ev-bulk", root).hidden = t || r;
       Q("#ev-sort", root).hidden = r;
       qEl.placeholder = r ? T("events.filterRuns") : t ? T("events.searchPlaceholder") : T("events.searchItems");
@@ -1011,7 +1030,8 @@ export default {
       const el = Q("#ev-statsrange-label", root);
       if (!el || !d || !d.range) return;
       const s = new Date(d.range.since * 1000), u = new Date(d.range.until * 1000);
-      el.textContent = `${s.toLocaleDateString((window.CW?.I18n || window.__cwI18n)?.locale, { month: "short", day: "numeric" })} – ${u.toLocaleDateString((window.CW?.I18n || window.__cwI18n)?.locale, { month: "short", day: "numeric", year: "numeric" })}`;
+      const day = (date, options) => window.CW?.ProfileDateTime?.format?.(date, options) ?? date.toLocaleDateString((window.CW?.I18n || window.__cwI18n)?.locale, options);
+      el.textContent = `${day(s, { month: "short", day: "numeric" })} – ${day(u, { month: "short", day: "numeric", year: "numeric" })}`;
     };
 
     let statsSequence = 0;
@@ -1021,7 +1041,7 @@ export default {
         if (!statsView) {
           statsEl.innerHTML = '<div class="ev-empty" role="status">' + TH("events.loadingStats") + '</div>';
           const url = new URL('./stats.js', import.meta.url);
-          url.searchParams.set('v', new URL(import.meta.url).searchParams.get('v') || window.APP_VERSION || '1');
+          url.searchParams.set('v', globalThis.window?.APP_VERSION || globalThis.window?.__CW_VERSION__ || new URL(import.meta.url).searchParams.get('v') || '1');
           const module = await (statsModule ||= import(url.href).catch(error => { statsModule = null; throw error; }));
           if (!alive || sequence !== statsSequence || view !== "statistics") return;
           statsView = module.default(statsEl, { fetchJson: fjson });
@@ -1071,8 +1091,9 @@ export default {
 
     const dateToEpoch = (v, end = false) => {
       if (!v) return "";
-      const d = new Date(v + (end ? "T23:59:59" : "T00:00:00"));
-      const n = Math.floor(d.getTime() / 1000);
+      const [y, m, day] = String(v).split("-").map(Number);
+      const local = Date.UTC(y, m - 1, day, end ? 23 : 0, end ? 59 : 0, end ? 59 : 0) / 1000;
+      const n = Math.floor(local - zoneOffset(local));
       return Number.isFinite(n) ? String(n) : "";
     };
 
@@ -2162,6 +2183,12 @@ export default {
       Q("#ev-copy-item", detailEl)?.addEventListener("click", (ev) => { const button = ev.currentTarget; window.cwCopyText?.(g.item_key || "").then((ok) => { if (ok) flashCopy(button); }); });
       Q("#ev-copy-run", detailEl)?.addEventListener("click", (ev) => { const button = ev.currentTarget; window.cwCopyText?.(runId).then((ok) => { if (ok) flashCopy(button); }); });
       Q("#ev-open-logs", detailEl)?.addEventListener("click", () => window.openLogs?.({runId, channel:"sync"}));
+      if (runId && g.operation === "run" && !g.acknowledged_at) {
+        fjson(`/api/events/groups/${encodeURIComponent(g.id)}/run-issues`).then((d) => {
+          const ack = Q("#ev-ack-detail", detailEl);
+          if (ack && d?.open) ack.title = T("events.reviewIgnoresHint", {count: d.open});
+        }).catch(() => {});
+      }
       const bindRelRows = (root = detailEl) => {
         root.querySelectorAll(".ev-rel").forEach((a) => a.addEventListener("click", () => a.dataset.gid && select(a.dataset.gid)));
       };
@@ -2344,7 +2371,8 @@ export default {
         [T("events.k.run"), e.run_id ? `<span class="mono">${esc(e.run_id)}</span>` : ""],
         ...(e.event_type === "cloud_history_read" ? [[T("events.k.cloudIncluded"), esc(d.cloud_history_entries ?? 0)], [T("events.k.totalMerged"), esc(d.history_entries ?? 0)]] : []),
         ...(cloudResultsHTML(e) ? [[T("events.cloud.fallback"), cloudResultsHTML(e)]] : []),
-        [T("events.k.reason"), esc(e.reason || e.reason_code || "")],
+        ...guardRows(e),
+        [T("events.k.reason"), e.event_type === "guard_triggered" ? "" : esc(e.reason || e.reason_code || "")],
         [T("events.k.source"), e.source_file ? `<span class="mono">${esc(e.source_file)}</span>` : esc(e.source_kind || "")],
         [T("events.k.runTime"), runTime ? esc(runTime) : ""],
       ].filter(([, v]) => v !== "").map(([k, v]) => `<div class="k">${esc(k)}</div><div class="v">${v}</div>`).join("");
@@ -2541,7 +2569,7 @@ export default {
 
     const showRun = (item) => {
       const at = Number(item?.first_event_at || item?.last_event_at || 0);
-      if (at) selectedDay = Math.floor((at - new Date().getTimezoneOffset() * 60) / 86400);
+      if (at) selectedDay = dayIndexOf(at);
       activity?.setSelected(selectedDay);
       runFilter = String(item?.run_id || "");
       setMode("runs");

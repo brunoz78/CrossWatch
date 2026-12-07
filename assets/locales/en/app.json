@@ -23,6 +23,11 @@
       "app": "UI and Security",
       "maintenance": "Maintenance"
     },
+    "toolsMenu": {
+      "activity": "Activity",
+      "data": "Data",
+      "backup": "Backup"
+    },
     "pages": {
       "analyzer": "Analyzer",
       "events": "Events",
@@ -45,14 +50,16 @@
     "account": {
       "profileFallback": "Profile",
       "myProfile": "My profile",
+      "myHistory": "My history",
       "helpAbout": "Help & About",
       "aboutCrossWatch": "About CrossWatch",
       "openMenu": "Open profile menu"
     },
     "mobile": {
       "shortcutsTitle": "Navigation shortcuts",
-      "shortcutsHint": "{{fixed}}, More and Profile stay fixed. Choose two shortcuts for this browser.",
+      "shortcutsHint": "{{fixed}}, More and Profile stay fixed. Add up to two shortcuts for this browser.",
       "shortcutLabel": "Shortcut {{n}}",
+      "noShortcut": "None",
       "menu": "Menu",
       "label": "Mobile navigation",
       "home": "Home",
@@ -233,11 +240,6 @@
       "latestRatings": "Latest Ratings",
       "refreshLatestRatings": "Refresh latest ratings",
       "refreshRecentScrobble": "Refresh recent scrobble",
-      "recentProgress": "Recent Progress",
-      "refreshRecentProgress": "Refresh recent progress",
-      "recentPlaylists": "Recent Playlists",
-      "refreshRecentPlaylists": "Refresh recent playlists",
-      "syncType": "Sync",
       "switchCompact": "Switch {{name}} to compact mode",
       "switchHorizontal": "Switch {{name}} to horizontal mode",
       "switchPoster": "Switch {{name}} to poster view",
@@ -248,8 +250,6 @@
       "sinks": "Sinks: {{list}}",
       "noScrobbleRoute": "No scrobble route",
       "noScrobbleSinks": "No scrobble sinks",
-      "percentProgress": "{{percent}} progress",
-      "progressSync": "Progress sync",
       "rated": "Rated {{value}}",
       "mobileHint": "Choose what appears on this device's mobile dashboard. Desktop settings stay separate.",
       "mainHint": "Media widgets are available in My Media Hub. Main focuses on sync activity.",
@@ -260,10 +260,6 @@
         "ratingsCopy": "Your ratings and scores will appear here.",
         "scrobbleTitle": "No scrobbles yet",
         "scrobbleCopy": "Recent scrobbles from your providers will appear here.",
-        "progressTitle": "No progress syncs yet",
-        "progressCopy": "Resume position sync activity will appear here.",
-        "playlistsTitle": "No playlist syncs yet",
-        "playlistsCopy": "Recent playlist sync activity will appear here.",
         "watchlistTitle": "No watchlist items yet",
         "watchlistCopy": "Synced watchlist titles will appear here.",
         "errorTitle": "Could not load this widget",
@@ -297,21 +293,15 @@
         "watcher": "Watcher",
         "generic": "Activity"
       },
-      "playlistActivity": "Playlist activity",
-      "playlistSync": "Playlist sync",
       "links": {
         "history": "Open synced history",
         "scrobbles": "Open all scrobbles",
-        "ratings": "Open all ratings",
-        "progress": "View all progress",
-        "playlists": "View all playlists"
+        "ratings": "Open all ratings"
       },
       "loadError": {
         "history": "Recent history could not be loaded.",
         "ratings": "Latest ratings could not be loaded.",
-        "scrobble": "Recent scrobble could not be loaded.",
-        "progress": "Recent progress could not be loaded.",
-        "playlists": "Recent playlists could not be loaded."
+        "scrobble": "Recent scrobble could not be loaded."
       },
       "loadMoreFailed": "Could not load more items.",
       "shrink": "Shrink {{name}}",
@@ -322,14 +312,13 @@
     },
     "pages": {
       "playlistsFailed": "Playlists failed to load. Refresh the page and try again.",
-      "trackerFailed": "The tracker failed to load. Refresh the page and try again.",
       "backupsFailed": "Backup & Restore failed to load. Refresh the page and try again.",
       "maintenanceLoading": "Loading maintenance tools...",
       "maintenanceFailed": "Maintenance tools failed to load. Refresh the page and try again.",
       "importExportFailed": "Import / Export failed to load. Refresh the page and try again.",
       "logsFailed": "Logs failed to load. Refresh the page and try again.",
       "compareLoading": "Loading Capture Compare...",
-      "compareFailed": "Capture Compare failed to load. ",
+      "compareFailed": "Capture Compare failed to load.",
       "backToCaptures": "Back to Captures",
       "eventsLoading": "Loading events…",
       "eventsFailed": "Events failed to load. Refresh the page and try again.",
@@ -398,7 +387,7 @@
       "features": "Insights features",
       "snap": {
         "kicker": "Snapshot selector",
-        "titleFor": "Select snapshot for ",
+        "titleFor": "Select snapshot for",
         "close": "Close snapshot selector",
         "setFailed": "Failed to set snapshot. Check server logs.",
         "instance": "Instance",
@@ -414,7 +403,6 @@
       "media": "media",
       "failedScrobble": "Failed to scrobble",
       "allLoaded": "All loaded",
-      "playbackProgress": "Playback progress",
       "loading": "Loading scrobble...",
       "loadFailed": "Recent scrobble could not be loaded.",
       "dialog": "Activity Log",
@@ -462,7 +450,11 @@
       "ready": "Ready to sync",
       "upToDate": "All up to date",
       "nextStartsHere": "Your next sync starts here.",
-      "preparing": "Preparing your connected services."
+      "preparing": "Preparing your connected services.",
+      "unresolved_one": "{{count}} unresolved",
+      "unresolved_other": "{{count}} unresolved",
+      "unresolvedTip_one": "{{count}} item could not be written to the destination. See the sync log for details.",
+      "unresolvedTip_other": "{{count}} items could not be written to the destination. See the sync log for details."
     },
     "banner": {
       "scheduler": "Scheduler",
@@ -576,6 +568,19 @@
       "showingRange": "Showing {{start}}–{{end}} of {{total}}",
       "filterOn": "Filter on {{label}}"
     },
+    "rows": {
+      "watched": "Watched",
+      "scrobbled": "Scrobbled",
+      "rated": "Rated",
+      "rating": "Rating",
+      "on": "On",
+      "progress": "Progress",
+      "timeLeft": "Time left",
+      "showProgress_one": "{{count}} episode watched · last {{episode}}",
+      "showProgress_other": "{{count}} episodes watched · last {{episode}}",
+      "episodesWatched_one": "{{count}} episode watched",
+      "episodesWatched_other": "{{count}} episodes watched"
+    },
     "history": {
       "title": "History",
       "search": "Search synced history...",
@@ -680,7 +685,9 @@
         "quickAdd": "Quick add button",
         "quickAddHint": "Show a shortcut to add something you watched by hand.",
         "intro": "Choose how media is displayed.",
-        "mediaDetailsHint": "Choose the full or compact card on Main and Hub."
+        "mediaDetailsHint": "Choose the full or compact card on Main and Hub.",
+        "themeHint": "Saved to your account, so it follows you to every device.",
+        "themeDefault": "Default"
       },
       "timezone": "Timezone",
       "timezoneHint": "Used for dates and day/month grouping.",
@@ -730,10 +737,24 @@
       "nextDays": "Next days",
       "upcoming30": "Upcoming episodes over the next 30 days",
       "recentWatchlist": "Recently added to watchlist",
+      "featureTitle": "Feature {{title}}",
       "recentActivity": "Recent activity",
       "noProgress": "No recent progress yet.",
       "watchlistTitles": "Watchlist titles",
-      "noWatchlist": "No watchlist items yet."
+      "noWatchlist": "No watchlist items yet.",
+      "airedLeft_one": "{{count}} aired left",
+      "airedLeft_other": "{{count}} aired left",
+      "upNext": "Up next",
+      "watchedAgo": "Watched {{time}}",
+      "trendingTitle": "Trending this week",
+      "trendingNote": "No watchlist items yet · Trending on TMDB",
+      "trendingMovies": "Movies",
+      "trendingShows": "Shows",
+      "trendingType": "Trending type",
+      "showTrending": "Show trending titles",
+      "showActivity": "Show recent activity",
+      "addTitleWatchlist": "Add {{title}} to watchlist",
+      "trendingUnavailable": "Trending titles are not available right now."
     },
     "collection": {
       "title": "Collections",
@@ -868,6 +889,7 @@
     "refresh": {
       "savedData": "Couldn’t refresh · showing saved data",
       "lastChecked": "Last checked {{age}}",
+      "savedUpdating": "Showing data saved {{age}} · updating",
       "checking": "Checking for updates",
       "providersChecked": "Providers last checked: {{time}}",
       "savedChecked": "Saved data last checked: {{time}}",
@@ -1050,7 +1072,6 @@
       "allResponding": "All responding"
     },
     "filters": {
-      "title": "Filters and display",
       "close": "Close filters",
       "removeNamed": "Remove {{name}} filter",
       "providersLoading": "Providers loading",
@@ -1457,7 +1478,6 @@
       "addHint": "Accounts, pairs and an optional login.",
       "unnamed": "Unnamed",
       "newProfile": "New profile",
-      "loginOn": "Login",
       "sections": "Profile sections",
       "steps": "Steps",
       "profileName": "Profile name",
@@ -1546,7 +1566,6 @@
         "linked": "Linked",
         "linkedTo": "Linked to {{name}}",
         "viewAs": "View as {{name}}",
-        "profiles": "Profiles",
         "deleteWithLogin": "Delete profile and login",
         "confirmDelete": "Confirm delete"
       }
@@ -1585,6 +1604,8 @@
       "removingFrom_other": "Removing from {{n}} provider profiles...",
       "watchedTimes_one": "Watched {{count}} time",
       "watchedTimes_other": "Watched {{count}} times",
+      "rewatchThisPlay": "this play",
+      "rewatchEarlier": "+{{count}} earlier",
       "completed": "Completed",
       "failed": "Failed"
     },
@@ -1595,7 +1616,6 @@
       "pick": "Select a title to see where it is saved",
       "accounts": "Accounts",
       "attention": "Needs attention",
-      "missingCount": "{{count}} missing",
       "missingOn": "Missing on {{name}}",
       "namesMore": "{{names}} and {{count}} more",
       "differences": "Differences",
@@ -1626,7 +1646,58 @@
       "sortOldest": "Oldest first",
       "sortLowestRated": "Lowest rated",
       "add": "Add",
-      "complete": "Nothing missing"
+      "whereSaved": "Where it's saved"
+    },
+    "fixMatch": {
+      "saved_one": "Fixed the match on {{count}} record",
+      "saved_other": "Fixed the match on {{count}} records",
+      "notFound": "This account has no record of this title."
+    },
+    "accounts": {
+      "button": "Choose accounts",
+      "title": "Accounts shown",
+      "intro": "Choose which accounts {{tab}} includes. Sync and the Editor are not affected.",
+      "none": "No account has data here yet.",
+      "saved": "Saved. {{tab}} now shows the chosen accounts."
+    },
+    "journal": {
+      "summary": "History summary",
+      "plays": "plays",
+      "titles": "titles",
+      "activeDays": "days watched",
+      "currentStreak": "Current streak",
+      "longestStreak": "Longest streak",
+      "bestDay": "Best day",
+      "movies": "Movies",
+      "episodes": "Episodes",
+      "days_one": "{{count}} day",
+      "days_other": "{{count}} days",
+      "unavailable": "Summary unavailable",
+      "intro": "Every play and rewatch, newest first.",
+      "search": "Search your history",
+      "backToNewest": "Back to newest",
+      "backToTop": "Back to top",
+      "updating": "Updating…",
+      "bingeCount_one": "{{count}} episode",
+      "bingeCount_other": "{{count}} episodes",
+      "showEpisodes": "Show episodes",
+      "hideEpisodes": "Hide episodes",
+      "milestoneFirst": "First play",
+      "milestonePlays": "Play #{{count}}",
+      "milestoneStreak": "New longest streak · {{days}}",
+      "milestoneFirstAnime": "First anime",
+      "period": "Period",
+      "periodWeek": "Week",
+      "periodMonth": "Month",
+      "periodYear": "Year",
+      "periodLastWeek": "Last 7 days",
+      "periodEarlier": "Earlier",
+      "periodLater": "Later",
+      "periodSummary": "Plays from {{start}} to {{end}}",
+      "periodCompare": "Previous period: {{plays}}",
+      "periodMore": "+{{count}} more",
+      "periodEmpty": "Nothing watched in this period",
+      "periodOpenMonth": "open {{month}}"
     }
   },
   "auth": {

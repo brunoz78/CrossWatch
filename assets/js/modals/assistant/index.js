@@ -95,7 +95,7 @@ export const ACTIONS = {
   open_scrobbler: { label: T("assistant.modal.act.scrobbler"), icon: "sensors", run: () => goSettings("scrobbler") },
   open_scheduling: { label: T("assistant.modal.act.scheduling"), icon: "schedule", run: () => goSettings("scheduling") },
   open_backups: { label: T("assistant.modal.act.backups"), icon: "backup", run: () => window.showTab?.("backups") },
-  open_tracker: { label: T("assistant.modal.act.tracker"), icon: "fact_check", run: () => window.showTab?.("tracker") },
+  open_tracker: { label: T("assistant.modal.act.tracker"), icon: "fact_check", run: () => window.location.assign("/hub#overview") },
   open_playlists: { label: T("assistant.modal.act.playlists"), icon: "playlist_play", run: () => window.showTab?.("playlists") },
 };
 
@@ -381,7 +381,7 @@ function when(at) {
   const age = Math.max(0, Date.now() - Number(at || 0)) / 1000;
   if (age < 60) return T("assistant.modal.justNow");
   if (age < 3600) return T("playlists.ago.minutes", {count: Math.floor(age / 60)});
-  return new Date(Number(at)).toLocaleTimeString((globalThis.window?.CW?.I18n || globalThis.window?.__cwI18n)?.locale, { hour: "2-digit", minute: "2-digit" });
+  return (globalThis.window?.CW?.I18n || globalThis.window?.__cwI18n)?.date?.(new Date(Number(at)), { timeStyle: "short" }) || new Date(Number(at)).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 }
 
 function failure(status) {
@@ -440,7 +440,7 @@ function injectCss() {
   if (document.getElementById("cw-assistant-css")) return Promise.resolve();
   const link = document.createElement("link");
   const cssUrl = new URL("./styles.css", import.meta.url);
-  const version = new URL(import.meta.url).searchParams.get("v") || window.__CW_VERSION__;
+  const version = globalThis.window?.APP_VERSION || globalThis.window?.__CW_VERSION__ || new URL(import.meta.url).searchParams.get("v");
   if (version) cssUrl.searchParams.set("v", version);
   link.id = "cw-assistant-css";
   link.rel = "stylesheet";
@@ -554,18 +554,18 @@ export default {
   async mount(root, props = {}) {
     view.context = props.context && typeof props.context === "object" ? {...props.context} : {};
     await injectCss();
-    root.closest(".cx-modal-shell")?.classList.add("cw-assistant-shell");
+    root.closest(".cx-modal-shell")?.classList.add("cw-assistant-shell", "cw-page-dialog");
     root.innerHTML = `
       <div class="cw-assistant">
-        <div class="cx-head as-head">
-          <span class="as-mark material-symbols-rounded" aria-hidden="true">auto_awesome</span>
-          <div class="as-titles">
+        <header class="cw-tool-head as-head">
+          <span class="cw-tool-icon" aria-hidden="true"><span class="material-symbols-rounded">auto_awesome</span></span>
+          <div class="cw-tool-titles">
             <h2>${TH("assistant.modal.title")}</h2>
             <p id="as-sub">${TH("assistant.modal.subtitle")}</p>
           </div>
-          <button class="as-icon" type="button" id="as-new" title="${TH("assistant.modal.newChat")}" aria-label="${TH("assistant.modal.newChat")}" hidden><span class="material-symbols-rounded" aria-hidden="true">edit_square</span></button>
-          <button class="as-icon" type="button" id="as-close" title="${TH("assistant.modal.close")}" aria-label="${TH("assistant.modal.close")}"><span class="material-symbols-rounded" aria-hidden="true">close</span></button>
-        </div>
+          <button class="cw-tool-close" type="button" id="as-new" title="${TH("assistant.modal.newChat")}" aria-label="${TH("assistant.modal.newChat")}" hidden><span class="material-symbols-rounded" aria-hidden="true">edit_square</span></button>
+          <button class="cw-tool-close" type="button" id="as-close" title="${TH("assistant.modal.close")}" aria-label="${TH("assistant.modal.close")}"><span class="material-symbols-rounded" aria-hidden="true">close</span></button>
+        </header>
         <div class="as-scroll" id="as-scroll">
           <div class="as-notice" id="as-notice" hidden>
             <span class="material-symbols-rounded" aria-hidden="true">info</span>
@@ -578,7 +578,7 @@ export default {
               <div class="as-bar">
                 <label class="as-scope"><select id="as-scope" aria-label="${TH("assistant.modal.scopeLabel")}">${SCOPES.map(([value, label]) => `<option value="${value}"${value === view.scope ? " selected" : ""}>${label}</option>`).join("")}</select></label>
                 <span class="as-count" id="as-count">0/${MAX_QUESTION}</span>
-                <button class="as-send" type="submit" id="as-send" disabled><span class="material-symbols-rounded" aria-hidden="true">send</span><span>${TH("assistant.modal.send")}</span></button>
+                <button class="as-send" type="submit" id="as-send" title="${TH("assistant.modal.send")}" aria-label="${TH("assistant.modal.send")}" disabled><span class="material-symbols-rounded" aria-hidden="true">arrow_upward</span></button>
               </div>
             </form>
             <small class="as-looked" id="as-context" hidden></small>

@@ -21,6 +21,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from services.analyzer_mapping import MappingRequest, handle_mapping
 from services.analyzer_release import ReleaseRequest, block_ref, handle_release
+from services.analyzer_guards import last_run_guards
 
 from cw_platform.access_policy import filter_pairs_for_user, pair_ids_for_user, request_user
 from cw_platform.app_version import user_agent as http_user_agent
@@ -3800,6 +3801,25 @@ def _retry_episode_group(ctx, rec):
     return ctx.groups().match(*routes[0], item)
 
 
+def _without_reviewed(records: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int]:
+    from cw_platform.orchestrator._reviewed import review_aliases, reviewed_keys
+
+    def scope(rec: Mapping[str, Any]) -> tuple[str, str, str]:
+        return str(rec.get("feature") or ""), _provider_base(rec.get("provider")), str(rec.get("instance") or "default")
+
+    def aliases(rec: Mapping[str, Any]) -> set[str]:
+        keys = {str(k) for k in (rec.get("key"), rec.get("event_key"), *(rec.get("alias_keys") or [])) if k}
+        return keys | review_aliases(rec.get("feature"), rec.get("item"), rec.get("event_key") or rec.get("key"))
+
+    rows = [(rec, scope(rec), aliases(rec)) for rec in records]
+    scopes: dict[tuple[str, str, str], set[str]] = {}
+    for _, where, keys in rows:
+        scopes.setdefault(where, set()).update(keys)
+    known = {where: reviewed_keys(*where, keys) for where, keys in scopes.items()}
+    kept = [rec for rec, where, keys in rows if not known.get(where, set()) & keys]
+    return kept, len(records) - len(kept)
+
+
 def _attention_from_analysis(
     problems: Iterable[Mapping[str, Any]],
     allowed_scopes: set[str] | None,
@@ -3841,7 +3861,10 @@ def _attention_from_analysis(
             continue
         kept.append(rec)
 
+    kept, reviewed = _without_reviewed(kept)
     out = _attention_model(mismatch_rows, kept)
+    if reviewed:
+        out["counts"]["reviewed"] = reviewed
     if anime_resolved:
         out["counts"]["anime_resolved"] = anime_resolved
     if history_resolved:
@@ -4795,9 +4818,15 @@ def _with_saved_mappings(rows: list[dict[str, Any]], pairs: str | None) -> list[
 def _analysis_with_saved_mappings(pairs: str | None, **kwargs: Any) -> dict[str, Any]:
     result = _cached_analysis(pairs, **kwargs)
     attention = result.get("attention") or {}
+    try:
+        guards = last_run_guards(_config_for_pairs(_cfg(), pairs).get("pairs") or [])
+    except Exception:
+        guards = []
     return {**result, "problems": _with_saved_mappings(result.get("problems") or [], pairs),
             "snapshot_gaps": _with_saved_mappings(result.get("snapshot_gaps") or [], pairs),
-            "attention": {**attention, "rows": _with_saved_mappings(attention.get("rows") or [], pairs)}}
+            "guards": guards,
+            "attention": {**attention, "rows": _with_saved_mappings(attention.get("rows") or [], pairs),
+                          "counts": {**(attention.get("counts") or {}), "guarded": len(guards)}}}
 
 
 def _build_state_page(

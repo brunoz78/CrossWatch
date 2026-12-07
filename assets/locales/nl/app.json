@@ -23,6 +23,11 @@
       "app": "Interface en beveiliging",
       "maintenance": "Onderhoud"
     },
+    "toolsMenu": {
+      "activity": "Activiteit",
+      "data": "Gegevens",
+      "backup": "Back-up"
+    },
     "pages": {
       "analyzer": "Analyse",
       "events": "Gebeurtenissen",
@@ -45,14 +50,16 @@
     "account": {
       "profileFallback": "Profiel",
       "myProfile": "Mijn profiel",
+      "myHistory": "Mijn geschiedenis",
       "helpAbout": "Help en info",
       "aboutCrossWatch": "Over CrossWatch",
       "openMenu": "Profielmenu openen"
     },
     "mobile": {
       "shortcutsTitle": "Navigatiesnelkoppelingen",
-      "shortcutsHint": "{{fixed}}, Meer en Profiel blijven vast. Kies twee snelkoppelingen voor deze browser.",
+      "shortcutsHint": "{{fixed}}, Meer en Profiel blijven vast. Voeg maximaal twee snelkoppelingen toe voor deze browser.",
       "shortcutLabel": "Snelkoppeling {{n}}",
+      "noShortcut": "Geen",
       "menu": "Menu",
       "label": "Mobiele navigatie",
       "home": "Start",
@@ -233,11 +240,6 @@
       "latestRatings": "Laatste beoordelingen",
       "refreshLatestRatings": "Laatste beoordelingen vernieuwen",
       "refreshRecentScrobble": "Recente scrobbles vernieuwen",
-      "recentProgress": "Recente voortgang",
-      "refreshRecentProgress": "Recente voortgang vernieuwen",
-      "recentPlaylists": "Recente afspeellijsten",
-      "refreshRecentPlaylists": "Recente afspeellijsten vernieuwen",
-      "syncType": "Sync",
       "switchCompact": "{{name}} omzetten naar compacte modus",
       "switchHorizontal": "{{name}} omzetten naar horizontale modus",
       "switchPoster": "{{name}} omzetten naar posterweergave",
@@ -248,8 +250,6 @@
       "sinks": "Bestemmingen: {{list}}",
       "noScrobbleRoute": "Geen scrobbleroute",
       "noScrobbleSinks": "Geen scrobblebestemmingen",
-      "percentProgress": "{{percent}} voortgang",
-      "progressSync": "Voortgangssync",
       "rated": "Beoordeeld {{value}}",
       "mobileHint": "Kies wat er op het mobiele dashboard van dit apparaat verschijnt. Instellingen voor desktop blijven apart.",
       "mainHint": "Mediawidgets zijn beschikbaar in Mijn mediahub. Start richt zich op syncactiviteit.",
@@ -260,10 +260,6 @@
         "ratingsCopy": "Je beoordelingen en scores verschijnen hier.",
         "scrobbleTitle": "Nog geen scrobbles",
         "scrobbleCopy": "Recente scrobbles van je diensten verschijnen hier.",
-        "progressTitle": "Nog geen voortgangssyncs",
-        "progressCopy": "Activiteit van hervatposities verschijnt hier.",
-        "playlistsTitle": "Nog geen afspeellijstsyncs",
-        "playlistsCopy": "Recente afspeellijstsyncs verschijnen hier.",
         "watchlistTitle": "Nog geen items op de watchlist",
         "watchlistCopy": "Gesynchroniseerde titels van de watchlist verschijnen hier.",
         "errorTitle": "Deze widget kon niet worden geladen",
@@ -297,21 +293,15 @@
         "watcher": "Watcher",
         "generic": "Activiteit"
       },
-      "playlistActivity": "Afspeellijstactiviteit",
-      "playlistSync": "Afspeellijstsync",
       "links": {
         "history": "Gesynchroniseerde geschiedenis openen",
         "scrobbles": "Alle scrobbles openen",
-        "ratings": "Alle beoordelingen openen",
-        "progress": "Alle voortgang bekijken",
-        "playlists": "Alle afspeellijsten bekijken"
+        "ratings": "Alle beoordelingen openen"
       },
       "loadError": {
         "history": "Recente geschiedenis kon niet worden geladen.",
         "ratings": "Laatste beoordelingen konden niet worden geladen.",
-        "scrobble": "Recente scrobbles konden niet worden geladen.",
-        "progress": "Recente voortgang kon niet worden geladen.",
-        "playlists": "Recente afspeellijsten konden niet worden geladen."
+        "scrobble": "Recente scrobbles konden niet worden geladen."
       },
       "loadMoreFailed": "Meer items laden mislukt.",
       "shrink": "{{name}} verkleinen",
@@ -322,7 +312,6 @@
     },
     "pages": {
       "playlistsFailed": "Afspeellijsten konden niet worden geladen. Vernieuw de pagina en probeer het opnieuw.",
-      "trackerFailed": "De tracker kon niet worden geladen. Vernieuw de pagina en probeer het opnieuw.",
       "backupsFailed": "Back-up en herstel kon niet worden geladen. Vernieuw de pagina en probeer het opnieuw.",
       "maintenanceLoading": "Onderhoudshulpmiddelen laden...",
       "maintenanceFailed": "Onderhoudshulpmiddelen konden niet worden geladen. Vernieuw de pagina en probeer het opnieuw.",
@@ -414,7 +403,6 @@
       "media": "media",
       "failedScrobble": "Scrobbelen mislukt",
       "allLoaded": "Alles geladen",
-      "playbackProgress": "Afspeelvoortgang",
       "loading": "Scrobbles laden...",
       "loadFailed": "Recente scrobbles konden niet worden geladen.",
       "dialog": "Activiteitenlogboek",
@@ -462,7 +450,11 @@
       "ready": "Klaar om te synchroniseren",
       "upToDate": "Alles is bijgewerkt",
       "nextStartsHere": "Je volgende synchronisatie begint hier.",
-      "preparing": "Je gekoppelde diensten worden voorbereid."
+      "preparing": "Je gekoppelde diensten worden voorbereid.",
+      "unresolved_one": "{{count}} onopgelost",
+      "unresolved_other": "{{count}} onopgelost",
+      "unresolvedTip_one": "{{count}} item kon niet naar de bestemming worden geschreven. Zie het synchronisatielog voor details.",
+      "unresolvedTip_other": "{{count}} items konden niet naar de bestemming worden geschreven. Zie het synchronisatielog voor details."
     },
     "banner": {
       "scheduler": "Planner",
@@ -576,6 +568,19 @@
       "showingRange": "{{start}}–{{end}} van {{total}}",
       "filterOn": "Filteren op {{label}}"
     },
+    "rows": {
+      "watched": "Bekeken",
+      "scrobbled": "Gescrobbeld",
+      "rated": "Beoordeeld",
+      "rating": "Beoordeling",
+      "on": "Op",
+      "progress": "Voortgang",
+      "timeLeft": "Resterend",
+      "showProgress_one": "{{count}} aflevering bekeken · laatst {{episode}}",
+      "showProgress_other": "{{count}} afleveringen bekeken · laatst {{episode}}",
+      "episodesWatched_one": "{{count}} aflevering bekeken",
+      "episodesWatched_other": "{{count}} afleveringen bekeken"
+    },
     "history": {
       "title": "Geschiedenis",
       "search": "Gesynchroniseerde geschiedenis doorzoeken...",
@@ -680,7 +685,9 @@
         "quickAdd": "Knop Snel toevoegen",
         "quickAddHint": "Toon een snelkoppeling om iets wat je hebt gekeken handmatig toe te voegen.",
         "intro": "Kies hoe media wordt weergegeven.",
-        "mediaDetailsHint": "Kies de volledige of compacte kaart op Start en Hub."
+        "mediaDetailsHint": "Kies de volledige of compacte kaart op Start en Hub.",
+        "themeHint": "Opgeslagen in je account, dus het volgt je op elk apparaat.",
+        "themeDefault": "Standaard"
       },
       "timezone": "Tijdzone",
       "timezoneHint": "Gebruikt voor datums en groeperen per dag/maand.",
@@ -730,10 +737,24 @@
       "nextDays": "Volgende dagen",
       "upcoming30": "Nieuwe afleveringen in de komende 30 dagen",
       "recentWatchlist": "Recent toegevoegd aan watchlist",
+      "featureTitle": "{{title}} uitlichten",
       "recentActivity": "Recente activiteit",
       "noProgress": "Nog geen recente voortgang.",
       "watchlistTitles": "Titels op watchlist",
-      "noWatchlist": "Nog geen items op de watchlist."
+      "noWatchlist": "Nog geen items op de watchlist.",
+      "airedLeft_one": "nog {{count}} uitgezonden",
+      "airedLeft_other": "nog {{count}} uitgezonden",
+      "upNext": "Volgende",
+      "watchedAgo": "Gekeken {{time}}",
+      "trendingTitle": "Populair deze week",
+      "trendingNote": "Nog geen items op je watchlist · Populair op TMDB",
+      "trendingMovies": "Films",
+      "trendingShows": "Series",
+      "trendingType": "Soort populaire titels",
+      "showTrending": "Populaire titels tonen",
+      "showActivity": "Recente activiteit tonen",
+      "addTitleWatchlist": "{{title}} aan watchlist toevoegen",
+      "trendingUnavailable": "Populaire titels zijn nu niet beschikbaar."
     },
     "collection": {
       "title": "Collecties",
@@ -868,6 +889,7 @@
     "refresh": {
       "savedData": "Vernieuwen mislukt · opgeslagen gegevens worden getoond",
       "lastChecked": "Laatst gecontroleerd {{age}}",
+      "savedUpdating": "Opgeslagen gegevens van {{age}} · wordt vernieuwd",
       "checking": "Controleren op updates",
       "providersChecked": "Diensten laatst gecontroleerd: {{time}}",
       "savedChecked": "Opgeslagen gegevens laatst gecontroleerd: {{time}}",
@@ -1050,7 +1072,6 @@
       "allResponding": "Alle reageren"
     },
     "filters": {
-      "title": "Filters en weergave",
       "close": "Filters sluiten",
       "removeNamed": "Filter {{name}} verwijderen",
       "providersLoading": "Diensten laden",
@@ -1377,7 +1398,7 @@
       "whichAccounts": "Welke accounts horen bij {{name}}?",
       "belongsTo": "Hoort bij {{name}}",
       "neededBy": "Nodig voor {{names}}",
-      "adds": "Voegt toe:",
+      "adds": "Voegt toe",
       "whatRuns": "Wat draait er voor {{name}}?",
       "keepEmpty": "Leeg laten om te behouden",
       "atLeast": "Minstens {{count}} tekens",
@@ -1457,7 +1478,6 @@
       "addHint": "Accounts, paren en een optionele login.",
       "unnamed": "Zonder naam",
       "newProfile": "Nieuw profiel",
-      "loginOn": "Login",
       "sections": "Profielonderdelen",
       "steps": "Stappen",
       "profileName": "Profielnaam",
@@ -1546,7 +1566,6 @@
         "linked": "Gekoppeld",
         "linkedTo": "Gekoppeld aan {{name}}",
         "viewAs": "Bekijken als {{name}}",
-        "profiles": "Profielen",
         "deleteWithLogin": "Profiel en login verwijderen",
         "confirmDelete": "Verwijderen bevestigen"
       }
@@ -1585,6 +1604,8 @@
       "removingFrom_other": "Verwijderen uit {{n}} providerprofielen...",
       "watchedTimes_one": "{{count}} keer bekeken",
       "watchedTimes_other": "{{count}} keer bekeken",
+      "rewatchThisPlay": "deze keer",
+      "rewatchEarlier": "+{{count}} eerder",
       "completed": "Voltooid",
       "failed": "Mislukt"
     },
@@ -1595,7 +1616,6 @@
       "pick": "Selecteer een titel om te zien waar die is opgeslagen",
       "accounts": "Accounts",
       "attention": "Aandacht nodig",
-      "missingCount": "{{count}} ontbreken",
       "missingOn": "Ontbreekt op {{name}}",
       "namesMore": "{{names}} en nog {{count}}",
       "differences": "Verschillen",
@@ -1626,7 +1646,58 @@
       "sortOldest": "Oudste eerst",
       "sortLowestRated": "Laagst beoordeeld",
       "add": "Toevoegen",
-      "complete": "Niets ontbreekt"
+      "whereSaved": "Waar het staat"
+    },
+    "fixMatch": {
+      "saved_one": "Match gecorrigeerd op {{count}} record",
+      "saved_other": "Match gecorrigeerd op {{count}} records",
+      "notFound": "Dit account heeft geen record van deze titel."
+    },
+    "accounts": {
+      "button": "Accounts kiezen",
+      "title": "Getoonde accounts",
+      "intro": "Kies welke accounts {{tab}} meeneemt. Sync en de Editor veranderen niet.",
+      "none": "Nog geen account heeft hier gegevens.",
+      "saved": "Opgeslagen. {{tab}} toont nu de gekozen accounts."
+    },
+    "journal": {
+      "summary": "Samenvatting geschiedenis",
+      "plays": "weergaven",
+      "titles": "titels",
+      "activeDays": "kijkdagen",
+      "currentStreak": "Huidige reeks",
+      "longestStreak": "Langste reeks",
+      "bestDay": "Beste dag",
+      "movies": "Films",
+      "episodes": "Afleveringen",
+      "days_one": "{{count}} dag",
+      "days_other": "{{count}} dagen",
+      "unavailable": "Samenvatting niet beschikbaar",
+      "intro": "Elke kijkbeurt en herhaling, nieuwste eerst.",
+      "search": "Zoek in je geschiedenis",
+      "backToNewest": "Terug naar nieuwste",
+      "backToTop": "Naar boven",
+      "updating": "Bijwerken…",
+      "bingeCount_one": "{{count}} aflevering",
+      "bingeCount_other": "{{count}} afleveringen",
+      "showEpisodes": "Afleveringen tonen",
+      "hideEpisodes": "Afleveringen verbergen",
+      "milestoneFirst": "Eerste weergave",
+      "milestonePlays": "Weergave #{{count}}",
+      "milestoneStreak": "Nieuwe langste reeks · {{days}}",
+      "milestoneFirstAnime": "Eerste anime",
+      "period": "Periode",
+      "periodWeek": "Week",
+      "periodMonth": "Maand",
+      "periodYear": "Jaar",
+      "periodLastWeek": "Afgelopen 7 dagen",
+      "periodEarlier": "Eerder",
+      "periodLater": "Later",
+      "periodSummary": "Weergaven van {{start}} tot {{end}}",
+      "periodCompare": "Vorige periode: {{plays}}",
+      "periodMore": "+{{count}} meer",
+      "periodEmpty": "Niets bekeken in deze periode",
+      "periodOpenMonth": "{{month}} openen"
     }
   },
   "auth": {

@@ -16,7 +16,7 @@ import os
 import re
 import datetime as _dt
 
-from ._progress_completion import fcfg_for_progress_target
+from ._progress_completion import fcfg_for_progress_target, resume_moved_keys, single_resume_per_show
 from ..run_control import cancel_requested
 from ..interactive_reads import read_once
 from ..matching_details import match_details
@@ -38,7 +38,10 @@ def load_feature_state(state_store: Any, feature: str) -> dict[str, Any]:
 def _emit_item_failures(emit, provider, feature, pair, keys, key2item, bb_res, instance: str | None = None, failure_details: Mapping[str, Any] | None = None) -> None:
     try:
         prom = set((bb_res or {}).get("promoted_keys") or [])
-        all_keys = [k for k in (keys or [])]
+        hidden = _reviewed_keys(feature, provider, instance, keys or [])
+        all_keys = [k for k in (keys or []) if k not in hidden]
+        if not all_keys:
+            return
         total = len(all_keys)
         unresolved_reasons = failure_details if failure_details is not None else load_unresolved_map(provider, feature, cross_features=False, instance=instance)
 
@@ -247,7 +250,7 @@ def select_baseline_keys(success_keys, result) -> list:
 from ..provider_instances import normalize_instance_id
 
 from ..collection_media import media_update as _collection_media_update
-from ..id_map import migrate_media_index, minimal as _minimal, canonical_key as _ck, merge_ids as _merge_ids, _norm_type, part_fragment as _part_fragment
+from ..id_map import migrate_media_index, minimal as _minimal, canonical_key as _ck, merge_ids as _merge_ids, episode_own_ids as _episode_own_ids, _norm_type, part_fragment as _part_fragment
 from ..history_events import has_history_watch, history_sync_key, minimal_history_item
 from ..anime_mapping.service import (
     anime_mapping_pair_feature_options as _anime_pair_feature_options,
@@ -285,6 +288,7 @@ from ._chunking import effective_chunk_size
 from ._unresolved import load_unresolved_keys, load_unresolved_map, load_unresolved_pending, record_unresolved, clear_unresolved, clear_matched_history_retries, clear_library_skipped, is_remove_retry_reason
 from ._planner import diff, diff_ratings, diff_progress, _pick_rating, _pick_rated_at, _ts_epoch
 from ._phantoms import PhantomGuard
+from ._reviewed import account as _account_reviewed, reviewed_keys as _reviewed_keys
 from ._tombstones import clear_items_for_feature, media_tombstone_tokens
 
 
@@ -535,16 +539,19 @@ def _enrich_index_payload(cur: dict[str, Any], prev: dict[str, Any], feature: st
 
         merged: dict[str, Any] = dict(pv)
 
+        sids_prev = pv.get("show_ids") if isinstance(pv.get("show_ids"), Mapping) else None
+        sids_cur = cv.get("show_ids") if isinstance(cv.get("show_ids"), Mapping) else None
+        sids = _merge_ids(sids_prev, sids_cur)
+
         # Merge IDs
         ids_prev = pv.get("ids") if isinstance(pv.get("ids"), Mapping) else None
         ids_cur = cv.get("ids") if isinstance(cv.get("ids"), Mapping) else None
+        if ids_prev and _norm_type(cv.get("type") or pv.get("type")) == "episode":
+            ids_prev = _episode_own_ids(ids_prev, sids)
         ids = _merge_ids(ids_prev, ids_cur)
         if ids:
             merged["ids"] = ids
 
-        sids_prev = pv.get("show_ids") if isinstance(pv.get("show_ids"), Mapping) else None
-        sids_cur = cv.get("show_ids") if isinstance(cv.get("show_ids"), Mapping) else None
-        sids = _merge_ids(sids_prev, sids_cur)
         if sids:
             merged["show_ids"] = sids
 
@@ -843,7 +850,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
         return {"ok": True, "added": 0, "removed": 0, "unresolved": 0}
 
     if src_down:
-        emit("writes:skipped", src=src, dst=dst, feature=feature, reason="source_down")
+        emit("writes:skipped", src=src, dst=dst, feature=feature, reason="source_down", instance=src_inst)
         emit("feature:done", src=src, dst=dst, feature=feature)
         return {"ok": True, "added": 0, "removed": 0, "unresolved": 0}
 
@@ -1237,7 +1244,6 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
     drop_guard = bool(sync_cfg.get("drop_guard", True))
     suspect_min_prev = int((cfg.get("runtime") or {}).get("suspect_min_prev", 20))
     suspect_ratio = float((cfg.get("runtime") or {}).get("suspect_shrink_ratio", 0.10))
-    suspect_debug = bool((cfg.get("runtime") or {}).get("suspect_debug", True))
 
     if drop_guard:
         prev_cp_src = prev_checkpoint(prev_state, src, feature, src_inst)
@@ -1247,8 +1253,8 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
             provider=src, ops=src_ops,
             prev_idx=prev_src, cur_idx=src_cur, feature=feature,
             suspect_min_prev=suspect_min_prev, suspect_shrink_ratio=suspect_ratio,
-            suspect_debug=suspect_debug, emit=emit, emit_info=ctx.emit_info,
-            prev_cp=prev_cp_src, now_cp=now_cp_src,
+            emit=emit, emit_info=ctx.emit_info,
+            prev_cp=prev_cp_src, now_cp=now_cp_src, instance=src_inst,
         )
         if src_suspect:
             dbg("snapshot.guard", provider=src, feature=feature, reason=src_reason)
@@ -1260,8 +1266,8 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
             provider=dst, ops=dst_ops,
             prev_idx=prev_dst, cur_idx=dst_cur, feature=feature,
             suspect_min_prev=suspect_min_prev, suspect_shrink_ratio=suspect_ratio,
-            suspect_debug=suspect_debug, emit=emit, emit_info=ctx.emit_info,
-            prev_cp=prev_cp_dst, now_cp=now_cp_dst,
+            emit=emit, emit_info=ctx.emit_info,
+            prev_cp=prev_cp_dst, now_cp=now_cp_dst, instance=dst_inst,
         )
         if dst_suspect:
             dbg("snapshot.guard", provider=dst, feature=feature, reason=dst_reason)
@@ -1484,7 +1490,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
             dst_for_src = dict(dst_full or {})
 
         dst_progress_fcfg = fcfg_for_progress_target(fcfg, dst_ops)
-        adds, mirror_removes = diff_progress(src_idx, dst_for_src, fcfg=dst_progress_fcfg)
+        adds, mirror_removes = diff_progress(src_idx, dst_for_src, fcfg=dst_progress_fcfg, target_idx=dst_full)
         
         # Mirror-mode clears for progress:
         if (
@@ -1701,6 +1707,10 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
             elif not _present(src_obs, src_obs_alias, it):
                 observed.append(it)
 
+        if observed and feature == "progress" and single_resume_per_show(src_ops):
+            moved = resume_moved_keys({str(i): it for i, it in enumerate(observed)}, [str(i) for i in range(len(observed))], src_obs)
+            observed = [it for i, it in enumerate(observed) if str(i) not in moved]
+
         if not observed:
             return observed_removes
 
@@ -1809,13 +1819,23 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
         removes, baseline_size=len(dst_full),
         allow_mass_delete=bool(sync_cfg.get("allow_mass_delete", False)),
         suspect_ratio=suspect_ratio,
-        emit=emit, dbg=dbg, dst_name=dst, feature=feature,
+        emit=emit, dbg=dbg, dst_name=dst, feature=feature, dst_instance=dst_inst,
     )
 
     blocked_total = 0
+    review_blocked: dict[str, Any] = {}
+
+    def _note_blocked(before: list[Any], after: list[Any]) -> dict[str, Any]:
+        kept = {id(it) for it in after}
+        noted = {_sync_key(it): it for it in before if id(it) not in kept and isinstance(it, Mapping)}
+        for key, it in noted.items():
+            review_blocked.setdefault(key, it)
+        return noted
+
     pair_key = str(getattr(ctx.state_store, "pair_scope", None) or "-".join(sorted([src, dst]))).upper()
     if feature != "watchlist":
         before_blocklist = len(adds)
+        blocklist_input = list(adds)
         adds = apply_blocklist(
             ctx.state_store,
             adds,
@@ -1830,25 +1850,29 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
             emit=emit,
         )
         blocked_total += max(0, before_blocklist - len(adds))
+        _note_blocked(blocklist_input, adds)
 
     manual_blocked = 0
     if manual_blocks:
         b_adds, b_upd, b_rem = len(adds), len(updates), len(removes)
+        manual_input = list(adds) + list(updates) + list(removes)
         adds = groups.unblocked(adds, manual_blocks)
         updates = _filter_manual_block(updates, manual_blocks)
         removes = _filter_manual_block(removes, manual_blocks)
         manual_blocked = (b_adds - len(adds)) + (b_upd - len(updates)) + (b_rem - len(removes))
+        manual_noted = _note_blocked(manual_input, list(adds) + list(updates) + list(removes))
+        manual_reported = max(0, manual_blocked - len(_reviewed_keys(feature, dst, dst_inst, manual_noted))) if manual_blocked else 0
 
-        if manual_blocked:
+        if manual_reported:
             ctx.emit(
                 "debug",
                 msg="blocked.manual",
                 feature=feature,
                 pair=f"{src}-{dst}",
-                blocked_items=int(manual_blocked),
+                blocked_items=int(manual_reported),
                 blocked_keys=int(len(manual_blocks)),
             )
-            ctx.stats_manual_blocked = int(getattr(ctx, "stats_manual_blocked", 0) or 0) + int(manual_blocked)
+            ctx.stats_manual_blocked = int(getattr(ctx, "stats_manual_blocked", 0) or 0) + int(manual_reported)
         blocked_total += int(manual_blocked)
 
     if unresolved_known:
@@ -1892,10 +1916,12 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
     use_phantoms = bool(bb.get("enabled") and bb.get("block_adds", True))
     ttl_days = int(bb.get("cooldown_days") or 0) or None
 
-    guard = PhantomGuard(src, dst, feature, ttl_days=ttl_days, enabled=use_phantoms)
+    guard = PhantomGuard(src, dst, feature, ttl_days=ttl_days, enabled=use_phantoms, instance=dst_inst)
     if use_phantoms and adds:
+        phantom_input = list(adds)
         adds, _blocked = guard.filter_adds(adds, _sync_key, _sync_minimal, emit, ctx.state_store, pair_key)
         blocked_total += int(_blocked or 0)
+        _note_blocked(phantom_input, adds)
 
     review = getattr(ctx, "interactive", None)
     if review is not None:
@@ -1987,6 +2013,8 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
         "errors": 0,
     }
     unresolved_new_total = 0
+    review_unresolved: dict[str, Any] = {}
+    repeat_unresolved: set[str] = set()
     dry_run_flag = bool(ctx.dry_run or sync_cfg.get("dry_run", False))
     verify_after_write = bool(sync_cfg.get("verify_after_write", False))
     post_apply_add_res: dict[str, Any] | None = None
@@ -2010,7 +2038,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
     if updates and not cancelled:
         if dst_down:
             record_unresolved(dst, feature, updates, hint="provider_down:update", instance=dst_cfg.get("_cw_provider_instance"))
-            emit("writes:skipped", dst=dst, feature=feature, reason="provider_down", op="update", count=len(updates))
+            emit("writes:skipped", dst=dst, feature=feature, reason="provider_down", op="update", count=len(updates), instance=dst_inst)
             unresolved_new_total += len(updates)
         else:
             unresolved_before = set(load_unresolved_keys(dst, feature, cross_features=_cross_feature_unresolved(feature), instance=dst_cfg.get("_cw_provider_instance")) or [])
@@ -2045,6 +2073,10 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
             prov_unresolved_set: set[str] = set(prov_unresolved_keys)
             new_unresolved = (unresolved_after - unresolved_before) | (prov_unresolved_set - unresolved_before)
             unresolved_new_total += len(new_unresolved)
+            update_items = {_sync_key(it): it for it in updates if isinstance(it, Mapping)}
+            reported_updates = (unresolved_after | prov_unresolved_set) & set(update_items)
+            review_unresolved.update({k: update_items.get(k) for k in new_unresolved | reported_updates})
+            repeat_unresolved.update(reported_updates - new_unresolved)
             updated_effective = int((upd_res or {}).get("confirmed", (upd_res or {}).get("count", 0)) or 0)
             if updated_effective and not dry_run_flag:
                 upd_map = {(_ck(_minimal(it)) or ""): _minimal(it) for it in updates}
@@ -2065,7 +2097,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
     if adds and not cancelled:
         if dst_down:
             record_unresolved(dst, feature, adds, hint="provider_down:add", instance=dst_cfg.get("_cw_provider_instance"))
-            emit("writes:skipped", dst=dst, feature=feature, reason="provider_down", op="add", count=len(adds))
+            emit("writes:skipped", dst=dst, feature=feature, reason="provider_down", op="add", count=len(adds), instance=dst_inst)
             unresolved_new_total += len(adds)
         else:
             unresolved_before = set(load_unresolved_keys(dst, feature, cross_features=_cross_feature_unresolved(feature), instance=dst_cfg.get("_cw_provider_instance")) or [])
@@ -2152,6 +2184,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
                     pass
 
             unresolved_new_total += len(still_unresolved)
+            review_unresolved.update({k: key2item.get(k) for k in still_unresolved})
 
             _decision = compute_effective_add(
                 attempted_keys=attempted_keys,
@@ -2205,6 +2238,8 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
                     record_success(dst, feature, success_keys, pair=pair_key, cfg=cfg, instance=dst_cfg.get("_cw_provider_instance"))
                     clear_unresolved(dst, feature, success_keys, instance=dst_cfg.get("_cw_provider_instance"))
                     unresolved_new_total = max(0, unresolved_new_total - len(set(success_keys) & set(still_unresolved)))
+                    for k in success_keys:
+                        review_unresolved.pop(k, None)
                     resolved_keys = [k for k in success_keys if k in unresolved_before]
                     if resolved_keys:
                         _emit_item_resolutions(emit, dst, feature, pair_key, resolved_keys, key2item, instance=dst_cfg.get("_cw_provider_instance"))
@@ -2253,7 +2288,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
                 "unresolved": len(rem_keys_attempted),
                 "errors": 0,
             }
-            emit("writes:skipped", dst=dst, feature=feature, reason="provider_down", op="remove", count=len(removes))
+            emit("writes:skipped", dst=dst, feature=feature, reason="provider_down", op="remove", count=len(removes), instance=dst_inst)
         else:
             rem_res = apply_remove(
                 dst_ops=dst_ops,
@@ -2284,6 +2319,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
                 "unresolved": max(int((rem_res or {}).get("unresolved", 0)), len(rem_failed_keys)),
                 "errors": int((rem_res or {}).get("errors", 0)),
             }
+            review_unresolved.update({k: rem_key2item.get(k) for k in rem_failed_keys})
             if _rem_decision["ambiguous"]:
                 emit("debug", msg="remove.ambiguous_partial", feature=feature, dst=dst,
                      attempted=len(rem_keys_attempted),
@@ -2540,10 +2576,12 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
 
     emit("feature:done", src=src, dst=dst, feature=feature)
 
-    unresolved_total = (
+    unresolved_total = max(0, (
         int(unresolved_new_total)
         + int((res_remove or {}).get("unresolved", 0))
-    )
+    ) - _account_reviewed(feature, dst, dst_inst, review_unresolved, "unresolved",
+                                         uncounted=repeat_unresolved, dry_run=dry_run_flag))
+    blocked_total = max(0, int(blocked_total) - _account_reviewed(feature, dst, dst_inst, review_blocked, "blocked", dry_run=dry_run_flag))
 
     return {
         "ok": True,

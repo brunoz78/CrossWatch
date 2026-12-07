@@ -16,7 +16,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from starlette.staticfiles import StaticFiles
 from api.versionAPI import CURRENT_VERSION
-from cw_platform.access_policy import clean_managed_permissions, managed_profile_instances, managed_settings_access, provider_display_key, reconnect_connection_keys
+from cw_platform.access_policy import clean_managed_permissions, managed_settings_access, reconnect_connection_keys
 from cw_platform import i18n
 
 __all__ = ["register_assets_and_favicons", "register_ui_root", "get_index_html"]
@@ -127,6 +127,7 @@ def register_ui_root(app: FastAPI) -> None:
         return HTMLResponse(get_index_html(include_admin=include_admin, user=user, language=i18n.request_language(request, user)), headers={"Cache-Control": "no-store"})
 
     @app.get("/hub", include_in_schema=False, tags=["ui"])
+    @app.get("/history", include_in_schema=False, tags=["ui"])
     @app.get("/profile", include_in_schema=False, tags=["ui"])
     def ui_profile(request: Request) -> Response:
         user = getattr(getattr(request, "state", None), "cw_user", None)
@@ -142,12 +143,13 @@ def register_ui_root(app: FastAPI) -> None:
         if not isinstance(user, dict):
             return RedirectResponse(url="/login", status_code=302)
         language = i18n.request_language(request, user)
-        return HTMLResponse(get_hub_html(user=user, language=language) if request.url.path == "/hub" else get_profile_html(user=user, language=language), headers={"Cache-Control": "no-store"})
+        pages = {"/hub": get_hub_html, "/history": get_history_html}
+        return HTMLResponse(pages.get(request.url.path, get_profile_html)(user=user, language=language), headers={"Cache-Control": "no-store"})
 
 
 _HELPER_SCRIPTS = (
-    "mobile-experience.js", "selection-bar.js", "card-actions.js", "airing-card.js", "help-links.js", "touch-help.js", "provider-meta.js", "feature-meta.js", "icon-select.js", "profile-select.js", "page-loader.js", "dom.js", "events.js", "auth-state.js", "pwa-install.js", "account-menu.js", "mobile-settings.js", "notifications.js", "api.js", "view-cache.js", "core.js", "details-log.js",
-    "media-meta.js", "trailer.js", "playing-card.js", "watchlist-preview.js", "profile-datetime.js", "month-bar.js", "providers-ui.js", "settings-ui.js", "settings-save.js", "maintenance.js", "backups.js",
+    "mobile-experience.js", "selection-bar.js", "card-actions.js", "airing-card.js", "help-links.js", "touch-help.js", "provider-meta.js", "sync-guards.js", "feature-meta.js", "icon-select.js", "profile-select.js", "page-loader.js", "dom.js", "events.js", "auth-state.js", "pwa-install.js", "account-menu.js", "mobile-settings.js", "notifications.js", "api.js", "view-cache.js", "core.js", "details-log.js",
+    "media-meta.js", "trailer.js", "playing-card.js", "watchlist-preview.js", "profile-datetime.js", "providers-ui.js", "settings-ui.js", "settings-save.js", "maintenance.js", "backups.js",
     "restart_apply.js",
 )
 _APP_SCRIPTS = (
@@ -156,7 +158,7 @@ _APP_SCRIPTS = (
     "scrobbler.js", "user-profiles.js", "app-users.js", "mcp-access.js", "assistant-settings.js",
 )
 _USER_HELPER_SCRIPTS = (
-    "mobile-experience.js", "selection-bar.js", "card-actions.js", "airing-card.js", "help-links.js", "touch-help.js", "provider-meta.js", "icon-select.js", "profile-select.js", "page-loader.js", "dom.js", "events.js", "auth-state.js", "pwa-install.js", "account-menu.js", "mobile-settings.js", "notifications.js", "api.js", "view-cache.js", "core.js",
+    "mobile-experience.js", "selection-bar.js", "card-actions.js", "airing-card.js", "help-links.js", "touch-help.js", "provider-meta.js", "sync-guards.js", "icon-select.js", "profile-select.js", "page-loader.js", "dom.js", "events.js", "auth-state.js", "pwa-install.js", "account-menu.js", "mobile-settings.js", "notifications.js", "api.js", "view-cache.js", "core.js",
     "media-meta.js", "trailer.js", "playing-card.js", "watchlist-preview.js", "profile-datetime.js",
 )
 _USER_APP_SCRIPTS = (
@@ -224,8 +226,6 @@ _ADMIN_ONLY_MARKERS: tuple[tuple[str, str], ...] = (
     ('id="app_user_manager"', "user manager"),
     ("app_auth_oidc_client_secret", "OIDC credentials form"),
     ("cwAboutMenuSelect('assistant')", "assistant menu item"),
-    ('id="page-tracker"', "tracker page"),
-    ('id="tab-tracker"', "tracker tab"),
 )
 _ASSISTANT_MENU_ITEM = (
     '        <button class="cw-menu-item" type="button" role="menuitem" onclick="window.cwAboutMenuSelect(\'assistant\')">'
@@ -246,17 +246,6 @@ _SETTINGS_LEFT_END = "      </div>\n    </div>\n  </section>\n\n\n</main>"
 _MANAGED_SETTINGS_PANES = (("connections", "providers"), ("pairs", "sync"), ("schedule", "scheduling"), ("scrobbler", "scrobbler"))
 _SETTINGS_PANE_CLASSES = frozenset({"cw-settings-pane", "cw-settings-nav-btn"})
 _SETTINGS_NAV_BUTTON = re.compile(r'          <button type="button" class="cw-settings-nav-btn(?: active)?" data-pane="(?P<pane>[a-z]+)"[^\n]*\n.*?          </button>\n', re.S)
-
-
-def _managed_tracker_allowed(user: dict | None) -> bool:
-    if not _managed_user_permissions(user).get("write"):
-        return False
-    try:
-        from cw_platform.config_base import load_config
-
-        return bool(managed_profile_instances(load_config() or {}, user).get(provider_display_key("CROSSWATCH")))
-    except Exception:
-        return False
 
 
 def _managed_settings_panes(user: dict | None) -> set[str]:
@@ -293,10 +282,9 @@ def _remaining_settings_panes(html: str) -> set[str]:
     return scanner.panes
 
 
-def _assert_admin_shell_stripped(html: str, *, settings_panes: set[str] | None = None, tracker: bool = False) -> None:
+def _assert_admin_shell_stripped(html: str, *, settings_panes: set[str] | None = None) -> None:
     allowed = settings_panes or set()
-    kept = {'id="page-tracker"', 'id="tab-tracker"'} if tracker else set()
-    leaked = [label for marker, label in _ADMIN_ONLY_MARKERS if marker in html and marker not in kept and not (allowed and marker == 'id="page-settings"')]
+    leaked = [label for marker, label in _ADMIN_ONLY_MARKERS if marker in html and not (allowed and marker == 'id="page-settings"')]
     if allowed:
         leaked += [f"settings pane {pane or '?'}" for pane in sorted(_remaining_settings_panes(html) - allowed)]
     if not leaked:
@@ -308,7 +296,7 @@ def _assert_admin_shell_stripped(html: str, *, settings_panes: set[str] | None =
     raise RuntimeError("managed_user_shell_strip_failed:" + ",".join(sorted(leaked)))
 
 
-_NAV_TAB_LABELS = {"main": "navigation.tabs.main", "profile": "navigation.tabs.hub", "snapshots": "navigation.tabs.captures", "playlists": "navigation.tabs.playlists", "tracker": "navigation.tabs.tracker"}
+_NAV_TAB_LABELS = {"main": "navigation.tabs.main", "profile": "navigation.tabs.hub", "snapshots": "navigation.tabs.captures", "playlists": "navigation.tabs.playlists"}
 
 
 def _profile_nav_tab(route: str, href: str, active: bool = False) -> str:
@@ -325,6 +313,11 @@ _TOOLS_MENU_ITEMS: tuple[tuple[str, str, str, int], ...] = (
     ("import_export", "import_export", "navigation.pages.importExport", 1),
     ("backups", "backup", "navigation.pages.backups", 2),
 )
+_TOOLS_MENU_GROUPS: tuple[tuple[str, str], ...] = (
+    ("activity", "navigation.toolsMenu.activity"),
+    ("data", "navigation.toolsMenu.data"),
+    ("backup", "navigation.toolsMenu.backup"),
+)
 
 
 def _tools_menu(*, maintenance: bool = True, href_prefix: str = "") -> str:
@@ -333,8 +326,9 @@ def _tools_menu(*, maintenance: bool = True, href_prefix: str = "") -> str:
     for route, icon, label, item_group in _TOOLS_MENU_ITEMS:
         if route == "backups" and not maintenance:
             continue
-        if group is not None and item_group != group:
-            items.append('<div class="cw-menu-sep" role="separator" aria-hidden="true"></div>')
+        if item_group != group:
+            name, group_label = _TOOLS_MENU_GROUPS[item_group]
+            items.append(f'<div class="cw-menu-label" role="presentation" data-menu-group="{name}">[[t:{group_label}]]</div>')
         group = item_group
         items.append(
             f'<button id="tab-{route}" class="cw-menu-item" type="button" role="menuitem" onclick="window.cwToolsMenuSelect(\'{route}\')">'
@@ -345,7 +339,7 @@ def _tools_menu(*, maintenance: bool = True, href_prefix: str = "") -> str:
         '<div class="cw-tabmenu" id="tab-tools-menu">'
         '<button id="tab-tools" class="tab" type="button" aria-haspopup="menu" aria-expanded="false" onclick="window.cwToggleToolsMenu(event)">'
         '<span>[[t:navigation.tabs.tools]]</span><span class="tab-caret" aria-hidden="true"></span></button>'
-        f'<div class="cw-menu hidden" id="cw-tools-menu" role="menu" aria-labelledby="tab-tools"{prefix}>'
+        f'<div class="cw-menu cw-page-menu hidden" id="cw-tools-menu" role="menu" aria-labelledby="tab-tools"{prefix}>'
         + "".join(items)
         + "</div></div>"
     )
@@ -359,6 +353,7 @@ def _profile_bulk_bar(bar_id: str, scope: str) -> str:
         f'      <button class="cw-selection-button" type="button" data-{scope}-select="all"><span class="material-symbols-rounded" aria-hidden="true">checklist</span>[[t:common.selection.allResults]]</button>\n'
         f'      <button class="cw-selection-button" type="button" data-{scope}-select="none"><span class="material-symbols-rounded" aria-hidden="true">close</span>[[t:common.actions.clear]]</button>\n'
         '      <span class="cw-selection-actions">\n'
+        '        <button class="cw-selection-button" type="button" data-hub-bulk-status hidden aria-haspopup="menu"><span class="material-symbols-rounded" aria-hidden="true">flag</span>[[t:tracker.selection.setStatus]]</button>\n'
         f'        <button class="cw-selection-button is-danger" type="button" data-{scope}-remove><span class="material-symbols-rounded" aria-hidden="true">delete</span>[[t:common.actions.remove]]</button>\n'
         '      </span>\n'
         '    </div>\n'
@@ -366,17 +361,47 @@ def _profile_bulk_bar(bar_id: str, scope: str) -> str:
 
 
 def _profile_origin_dialog() -> str:
-    return """  <dialog id="profile-origin-dialog" class="cw-tl-dialog cw-tl-dialog--wide" aria-labelledby="profile-origin-title">
-    <form method="dialog" class="cw-tl-dialog-body">
-      <div class="cw-tl-remove-head">
-        <span class="cw-tl-remove-icon" aria-hidden="true"><span class="material-symbols-rounded">alt_route</span></span>
-        <div class="cw-tl-remove-heading"><strong id="profile-origin-title">[[t:editor.table.origin]]</strong><small id="profile-origin-sub"></small></div>
-        <button class="cw-tl-remove-x" value="cancel" aria-label="[[t:common.actions.close]]" title="[[t:common.actions.close]]"><span class="material-symbols-rounded" aria-hidden="true">close</span></button>
+    return """  <dialog id="profile-origin-dialog" class="cw-hub-tool-dialog" aria-labelledby="profile-origin-title">
+    <form method="dialog" class="cw-tool">
+      <header class="cw-tool-head">
+        <span class="cw-tool-icon"><span class="material-symbols-rounded" aria-hidden="true">alt_route</span></span>
+        <span class="cw-tool-titles"><h2 id="profile-origin-title" tabindex="-1">[[t:editor.table.origin]]</h2><p id="profile-origin-sub"></p></span>
+        <button class="cw-tool-close" value="cancel" aria-label="[[t:common.actions.close]]" title="[[t:common.actions.close]]"><span class="material-symbols-rounded" aria-hidden="true">close</span></button>
+      </header>
+      <div class="cw-tool-body"><div id="profile-origin-body" class="cw-origin-body" aria-live="polite"></div></div>
+    </form>
+  </dialog>
+  <dialog id="profile-accounts-dialog" class="cw-hub-tool-dialog cw-page-playback-settings" aria-labelledby="profile-accounts-title">
+    <form method="dialog" class="cw-page-preferences">
+      <header class="cw-tool-head"><span class="cw-tool-icon"><span class="material-symbols-rounded" aria-hidden="true">manage_accounts</span></span><span class="cw-tool-titles"><h2 id="profile-accounts-title" tabindex="-1">[[t:profile.accounts.title]]</h2><p id="profile-accounts-intro">[[t:profile.accounts.intro]]</p></span><button class="cw-tool-close" type="button" data-accounts-cancel aria-label="[[t:common.actions.close]]" title="[[t:common.actions.close]]"><span class="material-symbols-rounded" aria-hidden="true">close</span></button></header>
+      <div class="pf-body"><section class="pf-section"><h3>[[t:profile.playback.settings.included]]</h3><div id="profile-accounts-list" class="pf-provider-list"></div></section></div>
+      <footer class="pf-footer"><div id="profile-accounts-error" class="pf-error" role="alert"></div><button class="cw-btn pf-reset" type="button" data-accounts-reset>[[t:common.actions.resetDefaults]]</button><div class="pf-actions"><button class="cw-btn" type="button" data-accounts-cancel>[[t:common.actions.cancel]]</button><button class="cw-btn primary" type="submit">[[t:common.actions.apply]]</button></div></footer>
+    </form>
+  </dialog>
+  <dialog id="profile-note-dialog" class="cw-hub-tool-dialog" aria-labelledby="profile-note-title">
+    <form method="dialog" class="cw-tool">
+      <header class="cw-tool-head">
+        <span class="cw-tool-icon"><img class="cw-cw-mark cw-cw-mark--head" src="/assets/img/CROSSWATCH.svg" alt="" aria-hidden="true"></span>
+        <span class="cw-tool-titles"><h2 id="profile-note-title" tabindex="-1">[[t:tracker.actions.myNotes]]</h2><p id="profile-note-sub">[[t:tracker.notes.subtitle]]</p></span>
+        <button class="cw-tool-close" type="button" data-note-cancel aria-label="[[t:common.actions.close]]" title="[[t:common.actions.close]]"><span class="material-symbols-rounded" aria-hidden="true">close</span></button>
+      </header>
+      <div class="cw-tool-body">
+        <div id="profile-note-body" class="cw-note-form" aria-live="polite"></div>
+        <div id="profile-note-error" class="cw-tl-dialog-error" role="alert"></div>
       </div>
-      <div id="profile-origin-body" class="cw-origin-body" aria-live="polite"></div>
+      <footer class="cw-tool-foot">
+        <div class="cw-tool-foot-start"><button class="cw-btn is-danger" type="button" data-note-delete hidden><span class="material-symbols-rounded" aria-hidden="true">delete</span><span>[[t:common.actions.delete]]</span></button></div>
+        <div class="cw-tool-foot-end">
+          <button class="cw-btn" type="button" data-note-cancel>[[t:common.actions.cancel]]</button>
+          <button class="cw-btn primary" type="submit" data-note-save>[[t:common.actions.save]]</button>
+        </div>
+      </footer>
     </form>
   </dialog>
 """
+
+
+_SOURCE_ICONS = {"synced": "sync", "scrobble": "sensors"}
 
 
 def _profile_timeline_panel(
@@ -397,8 +422,8 @@ def _profile_timeline_panel(
     source_block = ""
     if len(sources) > 1:
         buttons = "\n".join(
-            f'      <button class="{"active" if index == 0 else ""}" type="button" role="tab" aria-selected="{"true" if index == 0 else "false"}" data-timeline-source="{value}">\n'
-            f'        <span>[[t:{label}]]</span>\n'
+            f'      <button class="{"active" if index == 0 else ""}" type="button" role="tab" aria-selected="{"true" if index == 0 else "false"}" data-timeline-source="{value}" title="[[t:{label}]]" aria-label="[[t:{label}]]">\n'
+            f'        <span class="material-symbols-rounded" aria-hidden="true">{_SOURCE_ICONS.get(value, "list")}</span>\n'
             "      </button>"
             for index, (value, label) in enumerate(sources)
         )
@@ -438,9 +463,10 @@ def _profile_timeline_panel(
         <label class="cw-hub-field"><span>[[t:common.labels.sort]]</span><select id="profile-{key}-sort" aria-label="[[t:common.labels.sort]]">{sort_options}</select></label>
         {filter_button}
         <div class="cw-hub-records-views" role="group" aria-label="[[t:profile.records.viewMode]]">
-{scores_button}{timeline_button}          <button class="active" type="button" data-timeline-view="grid" title="[[t:profile.records.gridView]]" aria-label="[[t:profile.records.gridView]]" aria-pressed="true"><span class="material-symbols-rounded" aria-hidden="true">grid_view</span></button>
-          <button type="button" data-timeline-view="list" title="[[t:profile.records.listView]]" aria-label="[[t:profile.records.listView]]" aria-pressed="false"><span class="material-symbols-rounded" aria-hidden="true">view_list</span></button>
+{scores_button}{timeline_button}          <button type="button" data-timeline-view="list" title="[[t:profile.records.listView]]" aria-label="[[t:profile.records.listView]]" aria-pressed="false"><span class="material-symbols-rounded" aria-hidden="true">view_list</span></button>
+          <button class="active" type="button" data-timeline-view="grid" title="[[t:profile.records.gridView]]" aria-label="[[t:profile.records.gridView]]" aria-pressed="true"><span class="material-symbols-rounded" aria-hidden="true">grid_view</span></button>
         </div>
+        <button class="cw-hub-filter-toggle cw-play-toolbtn" type="button" data-hub-accounts="{key}" title="[[t:profile.accounts.button]]" aria-label="[[t:profile.accounts.button]]"><span class="material-symbols-rounded" aria-hidden="true">tune</span></button>
         <button id="profile-{key}-refresh" class="cw-tl-ghost cw-collection-refresh" type="button" data-timeline-refresh title="[[t:profile.records.refresh|title@{title}]]" aria-label="[[t:profile.records.refresh|title@{title}]]"><span class="material-symbols-rounded" aria-hidden="true">refresh</span></button>
       </div>
       <div class="cw-hub-records-end">
@@ -529,8 +555,8 @@ def _profile_playback_panel() -> str:
         </div>
         <div class="cw-hub-records-views" role="group" aria-label="[[t:profile.records.viewMode]]">
           <button class="cw-view-timeline" type="button" data-playback-timeline title="[[t:profile.records.showTimeline]]" aria-label="[[t:profile.records.showTimeline]]" aria-pressed="false"><span class="material-symbols-rounded" aria-hidden="true">timeline</span></button>
-          <button class="active" type="button" data-playback-view="grid" title="[[t:profile.records.gridView]]" aria-label="[[t:profile.records.gridView]]" aria-pressed="true"><span class="material-symbols-rounded" aria-hidden="true">grid_view</span></button>
           <button type="button" data-playback-view="list" title="[[t:profile.records.listView]]" aria-label="[[t:profile.records.listView]]" aria-pressed="false"><span class="material-symbols-rounded" aria-hidden="true">view_list</span></button>
+          <button class="active" type="button" data-playback-view="grid" title="[[t:profile.records.gridView]]" aria-label="[[t:profile.records.gridView]]" aria-pressed="true"><span class="material-symbols-rounded" aria-hidden="true">grid_view</span></button>
         </div>
         <button id="profile-playback-settings" class="cw-hub-filter-toggle cw-play-toolbtn" type="button" data-playback-open-settings hidden title="[[t:profile.playback.chooseProviders]]" aria-label="[[t:profile.playback.chooseProviders]]"><span class="material-symbols-rounded" aria-hidden="true">tune</span></button>
         <button id="profile-playback-refresh" class="cw-hub-filter-toggle cw-play-toolbtn" type="button" data-playback-retry title="[[t:profile.playback.refresh]]" aria-label="[[t:profile.playback.refresh]]"><span class="material-symbols-rounded" aria-hidden="true">refresh</span></button>
@@ -560,37 +586,43 @@ def _profile_playback_panel() -> str:
       <button class="cw-selection-button" type="button" data-playback-bulk-select="all"><span class="material-symbols-rounded" aria-hidden="true">checklist</span>[[t:common.selection.allResults]]</button>
       <button class="cw-selection-button" type="button" data-playback-bulk-select="none"><span class="material-symbols-rounded" aria-hidden="true">close</span>[[t:common.actions.clear]]</button>
       <span class="cw-selection-actions">
+        <button class="cw-selection-button" type="button" data-hub-bulk-status hidden aria-haspopup="menu"><span class="material-symbols-rounded" aria-hidden="true">flag</span>[[t:tracker.selection.setStatus]]</button>
         <button class="cw-selection-button" type="button" data-playback-bulk="update_progress" title="[[t:profile.playback.edit]]"><span class="material-symbols-rounded" aria-hidden="true">edit</span>[[t:profile.playback.edit]]</button>
         <button class="cw-selection-button is-good" type="button" data-playback-bulk="mark_watched" title="[[t:profile.playback.markWatchedTitle]]"><span class="material-symbols-rounded" aria-hidden="true">check_circle</span>[[t:profile.playback.markWatched]]</button>
         <button class="cw-selection-button is-danger" type="button" data-playback-bulk="remove_progress" title="[[t:profile.playback.removeTitle]]"><span class="material-symbols-rounded" aria-hidden="true">delete</span>[[t:common.actions.remove]]</button>
       </span>
     </div>
-    <dialog id="profile-playback-edit" class="cw-tl-dialog" aria-labelledby="profile-playback-edit-title">
-      <form method="dialog" class="cw-tl-dialog-body">
-        <div class="cw-tl-dialog-head">
-          <span class="material-symbols-rounded" aria-hidden="true">edit</span>
-          <span><strong id="profile-playback-edit-title">[[t:profile.playback.edit]]</strong><small id="profile-playback-edit-sub"></small></span>
+    <dialog id="profile-playback-edit" class="cw-hub-tool-dialog cw-play-edit-dialog" aria-labelledby="profile-playback-edit-title">
+      <form method="dialog" class="cw-tool">
+        <header class="cw-tool-head">
+          <span class="cw-tool-icon"><span class="material-symbols-rounded" aria-hidden="true">edit</span></span>
+          <span class="cw-tool-titles"><h2 id="profile-playback-edit-title" tabindex="-1">[[t:profile.playback.edit]]</h2><p id="profile-playback-edit-sub"></p></span>
+          <button class="cw-tool-close" type="button" data-playback-dialog-cancel aria-label="[[t:common.actions.close]]" title="[[t:common.actions.close]]"><span class="material-symbols-rounded" aria-hidden="true">close</span></button>
+        </header>
+        <div class="cw-tool-body">
+          <div class="cw-play-edit">
+            <input id="profile-playback-edit-range" type="range" min="2" max="99" step="1" aria-label="[[t:profile.playback.title]]">
+            <span class="cw-play-edit-value"><input id="profile-playback-edit-value" type="number" min="2" max="99" step="0.01" aria-label="[[t:profile.playback.percent]]"><span>%</span></span>
+          </div>
+          <div id="profile-playback-edit-error" class="cw-tl-dialog-error" role="alert"></div>
         </div>
-        <div class="cw-play-edit">
-          <input id="profile-playback-edit-range" type="range" min="2" max="99" step="1" aria-label="[[t:profile.playback.title]]">
-          <span class="cw-play-edit-value"><input id="profile-playback-edit-value" type="number" min="2" max="99" step="0.01" aria-label="[[t:profile.playback.percent]]"><span>%</span></span>
-        </div>
-        <div id="profile-playback-edit-error" class="cw-tl-dialog-error" role="alert"></div>
-        <div class="cw-tl-dialog-actions">
-          <button class="cw-tl-ghost" type="button" data-playback-dialog-cancel>[[t:common.actions.cancel]]</button>
-          <button class="cw-tl-primary" type="submit">[[t:common.actions.apply]]</button>
-        </div>
+        <footer class="cw-tool-foot">
+          <div class="cw-tool-foot-end">
+            <button class="cw-btn" type="button" data-playback-dialog-cancel>[[t:common.actions.cancel]]</button>
+            <button class="cw-btn primary" type="submit">[[t:common.actions.apply]]</button>
+          </div>
+        </footer>
       </form>
     </dialog>
-    <dialog id="profile-playback-providers" class="cw-page-playback-settings" aria-labelledby="profile-playback-providers-title">
+    <dialog id="profile-playback-providers" class="cw-hub-tool-dialog cw-page-playback-settings" aria-labelledby="profile-playback-providers-title">
       <form method="dialog" class="cw-page-preferences">
-        <header class="pf-head"><div><h2 id="profile-playback-providers-title">[[t:profile.playback.settings.title]]</h2><p>[[t:profile.playback.settings.intro]]</p></div><button class="pf-button" type="button" data-playback-dialog-cancel>[[t:common.actions.close]]</button></header>
+        <header class="cw-tool-head"><span class="cw-tool-icon"><span class="material-symbols-rounded" aria-hidden="true">tune</span></span><span class="cw-tool-titles"><h2 id="profile-playback-providers-title" tabindex="-1">[[t:profile.playback.settings.title]]</h2><p>[[t:profile.playback.settings.intro]]</p></span><button class="cw-tool-close" type="button" data-playback-dialog-cancel aria-label="[[t:common.actions.close]]" title="[[t:common.actions.close]]"><span class="material-symbols-rounded" aria-hidden="true">close</span></button></header>
         <div class="pf-body">
           <label class="pf-grouping"><span><strong>[[t:profile.playback.settings.group]]</strong><small id="profile-playback-grouping-help">[[t:profile.playback.settings.groupHelp]]</small></span><select id="profile-playback-grouping" class="cw-page-input" aria-describedby="profile-playback-grouping-help"><option value="automatic">[[t:profile.playback.settings.automatic]]</option><option value="separate">[[t:profile.playback.settings.separate]]</option></select></label>
           <section class="pf-section"><h3>[[t:profile.playback.settings.included]]</h3><div id="profile-playback-provider-list" class="pf-provider-list"></div></section>
           <details class="pf-advanced"><summary>[[t:common.labels.advanced]]</summary><label class="pf-timeout"><span><strong>[[t:profile.playback.settings.timeout]]</strong><small>[[t:profile.playback.settings.timeoutHelp]]</small></span><span class="pf-timeout-value"><input id="profile-playback-timeout" class="cw-page-input" type="number" min="3" max="60" step="1" aria-label="[[t:profile.playback.settings.timeoutSeconds]]"><span>[[t:common.units.secShort]]</span></span></label></details>
         </div>
-        <footer class="pf-footer"><div id="profile-playback-providers-error" class="pf-error" role="alert"></div><button class="pf-button pf-reset" type="button" data-playback-settings-reset>[[t:common.actions.resetDefaults]]</button><div class="pf-actions"><button class="pf-button" type="button" data-playback-dialog-cancel>[[t:common.actions.cancel]]</button><button class="pf-button primary" type="submit">[[t:common.actions.apply]]</button></div></footer>
+        <footer class="pf-footer"><div id="profile-playback-providers-error" class="pf-error" role="alert"></div><button class="cw-btn pf-reset" type="button" data-playback-settings-reset>[[t:common.actions.resetDefaults]]</button><div class="pf-actions"><button class="cw-btn" type="button" data-playback-dialog-cancel>[[t:common.actions.cancel]]</button><button class="cw-btn primary" type="submit">[[t:common.actions.apply]]</button></div></footer>
       </form>
     </dialog>
   </section>"""
@@ -633,9 +665,10 @@ def _profile_menu_items(user: dict | None = None) -> str:
     user = user or {}
     name = html_lib.escape(str(user.get("display_name") or user.get("label") or user.get("username") or "")) or "[[t:navigation.account.profileFallback]]"
     username = html_lib.escape(str(user.get("username") or ""))
-    return f"""<div class="cw-account-identity"><strong>{name}</strong><span>@{username}</span></div>
+    return f"""<div class="cw-account-identity"><span id="cw-menu-profile-avatar" class="cw-account-avatar" aria-hidden="true">{_profile_avatar_inner(user)}</span><span class="cw-account-name"><strong>{name}</strong><span>@{username}</span></span></div>
         <div data-cw-account-panel="main">
           <button class="cw-menu-item" type="button" role="menuitem" data-cw-profile-menu-action="account"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">person</span><span>[[t:navigation.account.myProfile]]</span></button>
+          <button class="cw-menu-item" type="button" role="menuitem" data-cw-profile-menu-action="history"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">history</span><span>[[t:navigation.account.myHistory]]</span></button>
           <button class="cw-menu-item" type="button" role="menuitem" data-cw-account-view="help"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">help</span><span>[[t:navigation.account.helpAbout]]</span></button>
           <div class="cw-menu-sep" role="separator"></div>
           <button class="cw-menu-item danger" type="button" role="menuitem" data-cw-profile-menu-action="logout"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">logout</span><span>[[t:common.actions.logOut]]</span></button>
@@ -653,7 +686,7 @@ def _nav_profile_link(user: dict | None = None) -> str:
         __CW_NAV_PROFILE_AVATAR__
         <span class="tab-caret" aria-hidden="true"></span>
       </button>
-      <div class="cw-menu cw-profile-menu cw-page-account-menu hidden" id="cw-profile-menu" role="menu" aria-labelledby="cw-nav-profile-link">
+      <div class="cw-menu cw-page-menu cw-profile-menu cw-page-account-menu hidden" id="cw-profile-menu" role="menu" aria-labelledby="cw-nav-profile-link">
 __CW_NAV_PROFILE_ITEMS__
       </div>
     </div>""".replace("__CW_NAV_PROFILE_AVATAR__", _nav_profile_avatar(user)).replace("__CW_NAV_PROFILE_ITEMS__", _profile_menu_items(user))
@@ -662,10 +695,6 @@ __CW_NAV_PROFILE_ITEMS__
 def _managed_user_shell(html: str, user: dict | None = None) -> str:
     html = html.replace('  <section id="page-maintenance" class="card hidden tab-page"></section>\n\n', "")
     html = html.replace('  <section id="page-backups" class="hidden tab-page cw-page-backups" aria-labelledby="br-title"></section>\n\n', "")
-    tracker = _managed_tracker_allowed(user)
-    if not tracker:
-        html = html.replace('  <section id="page-tracker" class="card hidden tab-page cw-themed-page"></section>\n\n', "")
-    html = html.replace('    <button id="tab-tracker" class="tab" type="button" onclick="showTab(\'tracker\')">[[t:navigation.tabs.tracker]]</button>\n', "")
     perms = _managed_user_permissions(user)
     write_allowed = bool(perms.get("write"))
     dashboard_allowed = bool(perms.get("dashboard")) and write_allowed
@@ -673,7 +702,6 @@ def _managed_user_shell(html: str, user: dict | None = None) -> str:
     if write_allowed:
         tabs = [
             '    <button id="tab-main" class="tab active" type="button" onclick="showTab(\'main\')">[[t:navigation.tabs.main]]</button>',
-            *(['    <button id="tab-tracker" class="tab" type="button" onclick="showTab(\'tracker\')">[[t:navigation.tabs.tracker]]</button>'] if tracker else []),
             _profile_nav_tab("profile", "/hub"),
             '    <button id="tab-snapshots" class="tab" type="button" onclick="showTab(\'snapshots\')">[[t:navigation.tabs.captures]]</button>',
             '    <button id="tab-playlists" class="tab" type="button" onclick="showTab(\'playlists\')">[[t:navigation.tabs.playlists]]</button>',
@@ -730,7 +758,7 @@ def _managed_user_shell(html: str, user: dict | None = None) -> str:
             "\n\n</main>",
         )
     html = _remove_line(html, _ASSISTANT_MENU_ITEM)
-    _assert_admin_shell_stripped(html, settings_panes=settings_panes, tracker=tracker)
+    _assert_admin_shell_stripped(html, settings_panes=settings_panes)
     return html
 
 
@@ -755,8 +783,6 @@ def _asset_block(include_admin: bool = True, user: dict | None = None) -> str:
             *(("scrobbler.js",) if "scrobbler" in panes else ()),
             *(("scheduler-profiles.js",) if "scheduling" in panes else ()),
         )
-    if full_user and _managed_tracker_allowed(user):
-        helper_scripts = (*helper_scripts, "month-bar.js")
     helper_tags = "\n".join(f'<script src="/assets/helpers/{name}?v=__CW_VERSION__" defer></script>' for name in helper_scripts)
     app_tags = "\n".join(f'<script src="/assets/js/{name}?v=__CW_VERSION__" defer></script>' for name in app_scripts)
     admin_only_tags = (
@@ -882,7 +908,6 @@ __CW_I18N_HEAD__
     snapshots: "navigation.tabs.captures",
     capture_compare: "navigation.pages.captureCompare",
     playlists: "navigation.tabs.playlists",
-    tracker: "navigation.tabs.tracker",
     editor: "navigation.pages.editor",
     analyzer: "navigation.pages.analyzer",
     events: "navigation.pages.events",
@@ -930,7 +955,9 @@ __CW_I18N_HEAD__
 <script>
 (() => {
   try {
-    const raw = localStorage.getItem("cw.ui.theme") || "flat-dark";
+    const userTheme = document.documentElement.dataset.cwUserTheme || "";
+    if (userTheme) localStorage.setItem("cw.ui.theme", userTheme);
+    const raw = userTheme || localStorage.getItem("cw.ui.theme") || "flat-dark";
     const theme = raw === "flat-light" ? "flat-light" : raw === "original" ? "original" : "flat-dark";
     if (theme === "original") {
       delete document.documentElement.dataset.cwTheme;
@@ -1019,7 +1046,6 @@ html[data-cw-initial-tab]:not([data-cw-initial-tab="main"]) #log-panel{display:n
 html[data-cw-initial-tab="snapshots"] #page-snapshots,
 html[data-cw-initial-tab="capture_compare"] #page-capture_compare,
 html[data-cw-initial-tab="playlists"] #page-playlists,
-html[data-cw-initial-tab="tracker"] #page-tracker,
 html[data-cw-initial-tab="editor"] #page-editor,
 html[data-cw-initial-tab="analyzer"] #page-analyzer,
 html[data-cw-initial-tab="maintenance"] #page-maintenance,
@@ -1075,7 +1101,6 @@ html[data-cw-initial-tab="settings"] #page-settings{display:block!important}
 
   <nav class="tabs" aria-label="[[t:navigation.primary]]">
     <button id="tab-main" class="tab active" type="button" onclick="showTab('main')">[[t:navigation.tabs.main]]</button>
-    <button id="tab-tracker" class="tab" type="button" onclick="showTab('tracker')">[[t:navigation.tabs.tracker]]</button>
     <button id="tab-profile" class="tab" type="button" onclick="location.href='/hub'">[[t:navigation.tabs.hub]]</button>
     <button id="tab-snapshots" class="tab" type="button" onclick="showTab('snapshots')">[[t:navigation.tabs.captures]]</button>
     <button id="tab-playlists" class="tab" type="button" onclick="showTab('playlists')">[[t:navigation.tabs.playlists]]</button>
@@ -1087,7 +1112,7 @@ html[data-cw-initial-tab="settings"] #page-settings{display:block!important}
         <span>[[t:navigation.tabs.settings]]</span>
         <span class="tab-caret" aria-hidden="true"></span>
       </button>
-      <div class="cw-menu hidden" id="cw-settings-menu" role="menu" aria-labelledby="tab-settings">
+      <div class="cw-menu cw-page-menu hidden" id="cw-settings-menu" role="menu" aria-labelledby="tab-settings">
         <button class="cw-menu-item active" data-settings-pane="overview" type="button" role="menuitem" aria-current="page" onclick="window.cwSettingsMenuSelect('overview')"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">grid_view</span><span>[[t:navigation.settingsMenu.overview]]</span></button>
         <div class="cw-menu-sep" role="separator" aria-hidden="true"></div>
         <button class="cw-menu-item" data-settings-pane="providers" type="button" role="menuitem" onclick="window.cwSettingsMenuSelect('providers')"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">device_hub</span><span>[[t:navigation.settingsMenu.connections]]</span></button>
@@ -1307,34 +1332,6 @@ __CW_NAV_PROFILE_MENU__
       </div>
       <div id="recent-scrobble-list" class="cw-history-widget-list cw-widget-scrollbar" aria-live="polite"></div>
     </article>
-
-    <article id="recent-progress-widget" class="cw-dash-widget cw-dash-widget--progress">
-      <div class="cw-dash-widget-head">
-        <div class="cw-dash-title-row">
-          <span class="material-symbols-rounded" aria-hidden="true">timelapse</span>
-          <h3>[[t:dashboard.widgets.recentProgress]]</h3>
-        </div>
-        <div class="cw-dash-head-actions">
-          <span id="recent-progress-count-chip" class="cw-widget-count-chip hidden" aria-live="polite"></span>
-          <button id="recent-progress-refresh" class="cw-dash-ghost" type="button" title="[[t:dashboard.widgets.refreshRecentProgress]]" aria-label="[[t:dashboard.widgets.refreshRecentProgress]]"><span class="material-symbols-rounded" aria-hidden="true">refresh</span></button>
-        </div>
-      </div>
-      <div id="recent-progress-list" class="cw-history-widget-list cw-widget-scrollbar" aria-live="polite"></div>
-    </article>
-
-    <article id="recent-playlists-widget" class="cw-dash-widget cw-dash-widget--playlists">
-      <div class="cw-dash-widget-head">
-        <div class="cw-dash-title-row">
-          <span class="material-symbols-rounded" aria-hidden="true">queue_music</span>
-          <h3>[[t:dashboard.widgets.recentPlaylists]]</h3>
-        </div>
-        <div class="cw-dash-head-actions">
-          <span id="recent-playlists-count-chip" class="cw-widget-count-chip hidden" aria-live="polite"></span>
-          <button id="recent-playlists-refresh" class="cw-dash-ghost" type="button" title="[[t:dashboard.widgets.refreshRecentPlaylists]]" aria-label="[[t:dashboard.widgets.refreshRecentPlaylists]]"><span class="material-symbols-rounded" aria-hidden="true">refresh</span></button>
-        </div>
-      </div>
-      <div id="recent-playlists-list" class="cw-history-widget-list cw-widget-scrollbar" aria-live="polite"></div>
-    </article>
   </section>
 
   <section id="page-snapshots" class="card hidden tab-page cw-themed-page"></section>
@@ -1342,8 +1339,6 @@ __CW_NAV_PROFILE_MENU__
   <section id="page-capture_compare" class="card hidden tab-page"></section>
 
   <section id="page-playlists" class="card hidden tab-page cw-themed-page"></section>
-
-  <section id="page-tracker" class="card hidden tab-page cw-themed-page"></section>
 
   <section id="page-editor" class="card hidden tab-page cw-themed-page"></section>
 
@@ -1682,13 +1677,6 @@ __CW_NAV_PROFILE_MENU__
                             </div>
                             <span class="cw-page-settings-switch"><input id="ui_show_latest_ratings_widget" name="ui_show_latest_ratings_widget" type="checkbox" role="switch" checked><span aria-hidden="true"></span></span>
                           </div>
-                          <div class="cw-page-settings-row">
-                            <div class="cw-field-label-row">
-                              <label class="cw-page-settings-label" for="ui_show_recent_progress_widget">[[t:settings.ui.widgets.progress]]</label>
-                              <button type="button" class="cw-field-help material-symbols-rounded" title="[[t:settings.ui.widgets.progressHelp]]" aria-label="[[t:settings.ui.widgets.progressHelpLabel]]">help</button>
-                            </div>
-                            <span class="cw-page-settings-switch"><input id="ui_show_recent_progress_widget" name="ui_show_recent_progress_widget" type="checkbox" role="switch"><span aria-hidden="true"></span></span>
-                          </div>
                         </div>
                         <div class="cw-page-settings-column">
                           <div class="cw-page-settings-row">
@@ -1704,13 +1692,6 @@ __CW_NAV_PROFILE_MENU__
                               <button type="button" class="cw-field-help material-symbols-rounded" title="[[t:settings.ui.widgets.scrobbleHelp]]" aria-label="[[t:settings.ui.widgets.scrobbleHelpLabel]]">help</button>
                             </div>
                             <span class="cw-page-settings-switch"><input id="ui_show_recent_scrobble_widget" name="ui_show_recent_scrobble_widget" type="checkbox" role="switch" checked><span aria-hidden="true"></span></span>
-                          </div>
-                          <div class="cw-page-settings-row">
-                            <div class="cw-field-label-row">
-                              <label class="cw-page-settings-label" for="ui_show_recent_playlists_widget">[[t:settings.ui.widgets.playlists]]</label>
-                              <button type="button" class="cw-field-help material-symbols-rounded" title="[[t:settings.ui.widgets.playlistsHelp]]" aria-label="[[t:settings.ui.widgets.playlistsHelpLabel]]">help</button>
-                            </div>
-                            <span class="cw-page-settings-switch"><input id="ui_show_recent_playlists_widget" name="ui_show_recent_playlists_widget" type="checkbox" role="switch"><span aria-hidden="true"></span></span>
                           </div>
                         </div>
                       </div>
@@ -2611,6 +2592,8 @@ def _seed_media_card_style(html: str, user: dict | None = None) -> str:
 
         prefs = clean_user_preferences(user.get("preferences"))
         clock = f' data-cw-timezone="{html_lib.escape(prefs["timezone"], quote=True)}" data-cw-time-format="{prefs["time_format"]}"'
+        if prefs.get("theme"):
+            clock += f' data-cw-user-theme="{prefs["theme"]}"'
     return html.replace('<html lang="en"', f'<html lang="en" data-cw-media-card="{style}" data-cw-art="{art_version(cfg)}" data-cw-art-ov="{html_lib.escape(chosen, quote=True)}"{clock}', 1)
 
 
@@ -2639,7 +2622,6 @@ def get_index_html(include_admin: bool = True, user: dict | None = None, languag
             f'data-cw-perm-watchlist="{"on" if perms.get("watchlist") else "off"}" '
             f'data-cw-perm-playback="{"on" if perms.get("playback") else "off"}" '
             f'data-cw-perm-write="{"on" if perms.get("write") else "off"}" '
-            f'data-cw-perm-tracker="{"on" if _managed_tracker_allowed(user) else "off"}" '
             f'data-cw-profile-id="{profile_id}"'
         )
         html = html.replace('<html lang="en"', attrs, 1)
@@ -2662,7 +2644,54 @@ def get_hub_html(user: dict | None = None, language: str | None = None) -> str:
     return _get_user_page_html(user, hub=True, language=language)
 
 
-def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = None) -> str:
+def get_history_html(user: dict | None = None, language: str | None = None) -> str:
+    return _get_user_page_html(user, hub=True, language=language, history=True)
+
+
+def _history_page_content(view_as_banner: str) -> str:
+    types = "".join(
+        f'<button class="{"active" if value == "all" else ""}" type="button" data-my-history-type="{value}" aria-pressed="{"true" if value == "all" else "false"}"><span>[[t:{label}]]</span><strong data-my-history-count></strong></button>'
+        for value, label in (
+            ("all", "profile.types.all"),
+            ("movie", "common.media.movies"),
+            ("show", "common.media.shows"),
+            ("episode", "common.media.episodes"),
+            ("anime", "common.media.anime"),
+        )
+    )
+    return f"""{view_as_banner}
+  <section id="my-history" class="cw-my-history cw-hub-records cw-timeline-panel" data-source="synced" aria-labelledby="my-history-title">
+    <div class="cw-my-history-head">
+      <div class="cw-my-history-titles">
+        <div class="cw-my-history-title-row">
+          <h1 id="my-history-title">[[t:navigation.account.myHistory]]</h1>
+          <span id="my-history-updating" class="cw-my-history-updating" role="status" hidden><span class="cw-my-history-spinner" aria-hidden="true"></span><span>[[t:profile.journal.updating]]</span></span>
+        </div>
+        <p>[[t:profile.journal.intro]]</p>
+      </div>
+    </div>
+    <div class="cw-my-history-tools">
+      <div class="cw-my-history-types" role="group" aria-label="[[t:tracker.filters.type]]">{types}</div>
+      <label class="cw-hub-records-search cw-my-history-search">
+        <span class="material-symbols-rounded" aria-hidden="true">search</span>
+        <input id="my-history-search" type="search" placeholder="[[t:profile.journal.search]]" aria-label="[[t:profile.journal.search]]">
+      </label>
+    </div>
+    <div class="cw-my-history-body">
+      <div class="cw-journal">
+        <div class="cw-journal-feed">
+          <div id="my-history-feed" class="cw-journal-list" data-view="list" aria-live="polite"></div>
+          <div id="my-history-more" class="cw-my-history-more" aria-hidden="true"></div>
+        </div>
+        <aside id="my-history-rail" class="cw-journal-rail" aria-label="[[t:profile.journal.summary]]"></aside>
+      </div>
+    </div>
+    <button id="my-history-newest" class="cw-my-history-newest" type="button" hidden><span class="material-symbols-rounded" aria-hidden="true">arrow_upward</span><span data-my-history-top-label>[[t:profile.journal.backToTop]]</span></button>
+  </section>
+"""
+
+
+def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = None, history: bool = False) -> str:
     is_admin = bool(isinstance(user, dict) and user.get("is_admin"))
     shared_header_scripts = ""
     if is_admin:
@@ -2691,6 +2720,10 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
     settings_interface = f"""        <section id="settings-interface" class="cw-set-card" data-settings-section="interface" data-cw-autosave hidden>
           <div class="cw-set-head"><div><h2>[[t:profile.settings.display.title]]</h2><p>[[t:profile.settings.display.intro]]</p></div></div>
 {settings_interface_controls}          <div class="cw-set-row">
+            <label class="cw-set-copy" for="profile-pref-theme"><strong>[[t:settings.ui.appearance.theme]]</strong><small>[[t:profile.settings.display.themeHint]]</small></label>
+            <span class="cw-set-inline"><select id="profile-pref-theme" class="cw-set-input"><option value="">[[t:profile.settings.display.themeDefault]]</option><option value="flat-dark">[[t:settings.ui.appearance.flatDark]]</option><option value="flat-light">[[t:settings.ui.appearance.flatLight]]</option><option value="original">[[t:settings.ui.appearance.original]]</option></select></span>
+          </div>
+          <div class="cw-set-row">
             <label class="cw-set-copy" for="profile-media-card"><strong>[[t:settings.ui.appearance.mediaDetails]]</strong><small>[[t:profile.settings.display.mediaDetailsHint]]</small></label>
             <span class="cw-set-inline"><select id="profile-media-card" class="cw-set-input" data-cw-media-card><option value="full">[[t:settings.ui.appearance.mediaCardFull]]</option><option value="compact">[[t:settings.ui.appearance.mediaCardCompact]]</option></select></span>
           </div>
@@ -2706,7 +2739,7 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
     settings_nav = (
         '<div class="cw-tabmenu" id="tab-settings-menu">'
         '<button id="tab-settings" class="tab" type="button" aria-haspopup="menu" aria-expanded="false" onclick="window.cwToggleSettingsMenu(event)"><span>[[t:navigation.tabs.settings]]</span><span class="tab-caret" aria-hidden="true"></span></button>'
-        '<div class="cw-menu hidden" id="cw-settings-menu" role="menu" aria-labelledby="tab-settings">'
+        '<div class="cw-menu cw-page-menu hidden" id="cw-settings-menu" role="menu" aria-labelledby="tab-settings">'
         '<button class="cw-menu-item active" data-settings-pane="overview" type="button" role="menuitem" aria-current="page" onclick="window.cwSettingsMenuSelect(\'overview\')"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">grid_view</span><span>[[t:navigation.settingsMenu.overview]]</span></button>'
         '<div class="cw-menu-sep" role="separator" aria-hidden="true"></div>'
         '<button class="cw-menu-item" data-settings-pane="providers" type="button" role="menuitem" onclick="window.cwSettingsMenuSelect(\'providers\')"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">device_hub</span><span>[[t:navigation.settingsMenu.connections]]</span></button>'
@@ -2721,8 +2754,7 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
     if is_admin:
         nav_items.extend([
             _profile_nav_tab("main", "/"),
-            _profile_nav_tab("tracker", "/#tracker"),
-            _profile_nav_tab("profile", "/hub", active=hub),
+            _profile_nav_tab("profile", "/hub", active=hub and not history),
             _profile_nav_tab("snapshots", "/#snapshots"),
             _profile_nav_tab("playlists", "/#playlists"),
             _tools_menu(href_prefix="/"),
@@ -2731,14 +2763,13 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
     elif write_nav:
         nav_items.extend([
             _profile_nav_tab("main", "/?main=1#main"),
-            *([_profile_nav_tab("tracker", "/?main=1#tracker")] if _managed_tracker_allowed(user) else []),
-            _profile_nav_tab("profile", "/hub", active=hub),
+            _profile_nav_tab("profile", "/hub", active=hub and not history),
             _profile_nav_tab("snapshots", "/?main=1#snapshots"),
             _profile_nav_tab("playlists", "/?main=1#playlists"),
             _tools_menu(maintenance=False, href_prefix="/?main=1"),
         ])
     else:
-        nav_items.append(_profile_nav_tab("profile", "/hub", active=hub))
+        nav_items.append(_profile_nav_tab("profile", "/hub", active=hub and not history))
     nav_items.append(_nav_profile_link(user).strip())
     profile_nav = "\n    ".join(nav_items)
     history_panel = _profile_timeline_panel(
@@ -2839,6 +2870,7 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
     </div>
   </section>
 {view_as_banner}
+  <div class="cw-hub-tabbar">
   <div class="cw-profile-tabs" role="tablist" aria-label="[[t:profile.tabs.label]]">
     <button id="profile-tab-overview" class="active" type="button" data-profile-tab="overview"><span class="material-symbols-rounded" aria-hidden="true">space_dashboard</span><span data-tab-label>[[t:profile.tabs.overview]]</span></button>
 {watchlist_tab}
@@ -2847,9 +2879,12 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
 {playback_tab}
     <button id="profile-tab-collection" type="button" data-profile-tab="collection"><span class="material-symbols-rounded" aria-hidden="true">video_library</span><span data-tab-label>[[t:profile.tabs.collection]]</span></button>
   </div>
+  <div class="cw-hub-tabbar-end" data-hub-tabbar-end></div>
+  </div>
   <div class="cw-hub-layout">
   <div class="cw-hub-main">
   <section id="profile-panel-overview" class="cw-profile-panel active">
+    <div id="profile-review" class="cw-hub-review" hidden></div>
     <article class="cw-hub-section cw-hub-continue">
       <div class="cw-hub-section-head"><h2>[[t:profile.overview.continueWatching]]</h2><a href="{playback_href}">[[t:common.actions.viewAll]]</a></div>
       <div id="profile-progress"></div>
@@ -2864,13 +2899,21 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
       <p id="profile-airing-notice" role="status" hidden></p>
     </article>
     <div class="cw-hub-secondary">
-      <article class="cw-hub-section">
-        <div class="cw-hub-section-head"><h2>[[t:profile.overview.recentWatchlist]]</h2><a href="{watchlist_href}">[[t:common.actions.viewAll]]</a></div>
+      <article class="cw-hub-section cw-hub-panel">
+        <div class="cw-hub-section-head"><h2><span class="material-symbols-rounded cw-hub-section-icon" aria-hidden="true">bookmark</span><span class="cw-hub-title-full">[[t:profile.overview.recentWatchlist]]</span><span class="cw-hub-title-short">[[t:common.media.watchlist]]</span></h2><a href="{watchlist_href}">[[t:common.actions.viewAll]]<span class="material-symbols-rounded" aria-hidden="true">arrow_forward</span></a></div>
         <div id="profile-watchlist"></div>
       </article>
-      <article class="cw-hub-section">
-        <div class="cw-hub-section-head"><h2><span class="material-symbols-rounded cw-profile-activity-icon" aria-hidden="true">layers</span>[[t:profile.overview.recentActivity]]</h2><button id="profile-activity-view-all" type="button">[[t:common.actions.viewAll]]</button></div>
-        <div id="profile-activity" class="cw-profile-activity-list"></div>
+      <article id="profile-side-flip" class="cw-hub-section cw-hub-flip" data-face="activity">
+        <div class="cw-hub-flip-turn">
+          <section class="cw-hub-panel cw-hub-flip-face cw-hub-flip-front" aria-label="[[t:profile.overview.recentActivity]]">
+            <div class="cw-hub-section-head"><h2><span class="material-symbols-rounded cw-hub-section-icon" aria-hidden="true">layers</span>[[t:profile.overview.recentActivity]]</h2><span class="cw-hub-section-actions"><button id="profile-activity-view-all" type="button">[[t:common.actions.viewAll]]<span class="material-symbols-rounded" aria-hidden="true">arrow_forward</span></button><button class="cw-hub-flip-toggle" type="button" data-hub-flip="trending" aria-label="[[t:profile.overview.showTrending]]" title="[[t:profile.overview.showTrending]]" hidden><span class="material-symbols-rounded" aria-hidden="true">flip</span></button></span></div>
+            <div id="profile-activity" class="cw-profile-activity-list"></div>
+          </section>
+          <section class="cw-hub-panel cw-hub-flip-face cw-hub-flip-back" aria-label="[[t:profile.overview.trendingTitle]]" aria-hidden="true" inert>
+            <div class="cw-hub-section-head"><h2><span class="material-symbols-rounded cw-hub-section-icon" aria-hidden="true">trending_up</span>[[t:profile.overview.trendingTitle]]</h2><span class="cw-hub-section-actions"><span class="cw-hub-trend-types" role="group" aria-label="[[t:profile.overview.trendingType]]"><button type="button" data-trend-type="movie" aria-pressed="true">[[t:profile.overview.trendingMovies]]</button><button type="button" data-trend-type="show" aria-pressed="false">[[t:profile.overview.trendingShows]]</button></span><button class="cw-hub-flip-toggle" type="button" data-hub-flip="activity" aria-label="[[t:profile.overview.showActivity]]" title="[[t:profile.overview.showActivity]]"><span class="material-symbols-rounded" aria-hidden="true">flip</span></button></span></div>
+            <div id="profile-trending" class="cw-hub-trending" aria-live="polite"></div>
+          </section>
+        </div>
       </article>
     </div>
   <section id="dashboard-widgets-card" class="cw-dashboard-widgets hidden" aria-label="[[t:dashboard.widgets.label]]">
@@ -2915,34 +2958,6 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
       </div>
       <div id="recent-scrobble-list" class="cw-history-widget-list cw-widget-scrollbar" aria-live="polite"></div>
     </article>
-
-    <article id="recent-progress-widget" class="cw-dash-widget cw-dash-widget--progress">
-      <div class="cw-dash-widget-head">
-        <div class="cw-dash-title-row">
-          <span class="material-symbols-rounded" aria-hidden="true">timelapse</span>
-          <h3>[[t:dashboard.widgets.recentProgress]]</h3>
-        </div>
-        <div class="cw-dash-head-actions">
-          <span id="recent-progress-count-chip" class="cw-widget-count-chip hidden" aria-live="polite"></span>
-          <button id="recent-progress-refresh" class="cw-dash-ghost" type="button" title="[[t:dashboard.widgets.refreshRecentProgress]]" aria-label="[[t:dashboard.widgets.refreshRecentProgress]]"><span class="material-symbols-rounded" aria-hidden="true">refresh</span></button>
-        </div>
-      </div>
-      <div id="recent-progress-list" class="cw-history-widget-list cw-widget-scrollbar" aria-live="polite"></div>
-    </article>
-
-    <article id="recent-playlists-widget" class="cw-dash-widget cw-dash-widget--playlists">
-      <div class="cw-dash-widget-head">
-        <div class="cw-dash-title-row">
-          <span class="material-symbols-rounded" aria-hidden="true">queue_music</span>
-          <h3>[[t:dashboard.widgets.recentPlaylists]]</h3>
-        </div>
-        <div class="cw-dash-head-actions">
-          <span id="recent-playlists-count-chip" class="cw-widget-count-chip hidden" aria-live="polite"></span>
-          <button id="recent-playlists-refresh" class="cw-dash-ghost" type="button" title="[[t:dashboard.widgets.refreshRecentPlaylists]]" aria-label="[[t:dashboard.widgets.refreshRecentPlaylists]]"><span class="material-symbols-rounded" aria-hidden="true">refresh</span></button>
-        </div>
-      </div>
-      <div id="recent-playlists-list" class="cw-history-widget-list cw-widget-scrollbar" aria-live="polite"></div>
-    </article>
   </section>
   </section>
   <section id="profile-panel-collection" class="cw-profile-panel cw-hub-records cw-page-panel">
@@ -2983,9 +2998,10 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
         <div class="cw-hub-records-views" role="group" aria-label="[[t:profile.records.viewMode]]">
           <button class="cw-view-shelf" type="button" data-collection-display="shelf" title="[[t:profile.collection.showShelf]]" aria-label="[[t:profile.collection.showShelf]]" aria-pressed="false"><span class="material-symbols-rounded" aria-hidden="true">shelves</span></button>
           <button class="cw-view-timeline" type="button" data-collection-timeline title="[[t:profile.records.showTimeline]]" aria-label="[[t:profile.records.showTimeline]]" aria-pressed="false"><span class="material-symbols-rounded" aria-hidden="true">timeline</span></button>
-          <button class="active" type="button" data-collection-view="grid" title="[[t:profile.records.gridView]]" aria-label="[[t:profile.records.gridView]]" aria-pressed="true"><span class="material-symbols-rounded" aria-hidden="true">grid_view</span></button>
           <button type="button" data-collection-view="list" title="[[t:profile.records.listView]]" aria-label="[[t:profile.records.listView]]" aria-pressed="false"><span class="material-symbols-rounded" aria-hidden="true">view_list</span></button>
+          <button class="active" type="button" data-collection-view="grid" title="[[t:profile.records.gridView]]" aria-label="[[t:profile.records.gridView]]" aria-pressed="true"><span class="material-symbols-rounded" aria-hidden="true">grid_view</span></button>
         </div>
+        <button class="cw-hub-filter-toggle cw-play-toolbtn" type="button" data-hub-accounts="collection" title="[[t:profile.accounts.button]]" aria-label="[[t:profile.accounts.button]]"><span class="material-symbols-rounded" aria-hidden="true">tune</span></button>
         <button id="profile-collection-refresh" class="cw-tl-ghost cw-collection-refresh" type="button" data-collection-refresh title="[[t:profile.collection.refresh]]" aria-label="[[t:profile.collection.refresh]]"><span class="material-symbols-rounded" aria-hidden="true">refresh</span></button>
       </div>
       <div class="cw-hub-records-end">
@@ -3077,7 +3093,7 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
             <label class="cw-set-copy" for="profile-pref-timezone"><strong>[[t:profile.settings.timezone]]</strong><small>[[t:profile.settings.timezoneHint]]</small></label>
             <div class="cw-set-inline cw-set-field">
               <input id="profile-timezone-search" class="cw-set-input" type="search" placeholder="[[t:profile.settings.searchTimezones]]" aria-label="[[t:profile.settings.searchTimezones]]" aria-controls="profile-pref-timezone" autocomplete="off">
-              <select id="profile-pref-timezone" class="cw-set-input" data-cw-native-select="true"><option value="auto">[[t:profile.settings.autoBrowser]]</option><option value="UTC">UTC</option></select>
+              <span class="cw-set-select"><select id="profile-pref-timezone" class="cw-set-input" data-cw-native-select="true"><option value="auto">[[t:profile.settings.autoBrowser]]</option><option value="UTC">UTC</option></select></span>
               <small id="profile-timezone-results" role="status" hidden></small>
             </div>
           </div>
@@ -3146,8 +3162,10 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
     </div>
   </section>
 """
-    page_name = "hub" if hub else "profile"
-    page_title = "[[t:navigation.tabs.hub]]" if hub else "[[t:navigation.account.profileFallback]]"
+    if history:
+        page_content = _history_page_content(view_as_banner) + remove_dialog
+    page_name = "history" if history else "hub" if hub else "profile"
+    page_title = "[[t:navigation.account.myHistory]]" if history else "[[t:navigation.tabs.hub]]" if hub else "[[t:navigation.account.profileFallback]]"
     media_scripts = """<script src="/assets/helpers/selection-bar.js?v=__CW_VERSION__" defer></script>
 <script src="/assets/helpers/card-actions.js?v=__CW_VERSION__" defer></script>
 <script src="/assets/helpers/airing-card.js?v=__CW_VERSION__" defer></script>
@@ -3164,6 +3182,8 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
 <script src="/assets/js/profile-media-modal.js?v=__CW_VERSION__" defer></script>
 <script src="/assets/js/hub-side.js?v=__CW_VERSION__" defer></script>
 <script src="/assets/helpers/month-bar.js?v=__CW_VERSION__" defer></script>""" if hub else ""
+    if history:
+        media_scripts = media_scripts.replace('<script src="/assets/js/hub-side.js?v=__CW_VERSION__" defer></script>\n', "")
     html = f"""<!DOCTYPE html>
 <html lang="en" data-cw-role="{role}" data-cw-page="{page_name}" data-cw-perm-dashboard="{dashboard}" data-cw-perm-watchlist="{watchlist}" data-cw-perm-playback="{playback}" data-cw-perm-write="{write}" data-cw-profile-id="{profile_id}">
 <head>
@@ -3183,7 +3203,9 @@ __CW_I18N_HEAD__
 <script>
 (() => {{
   try {{
-    const raw = localStorage.getItem("cw.ui.theme") || "flat-dark";
+    const userTheme = document.documentElement.dataset.cwUserTheme || "";
+    if (userTheme) localStorage.setItem("cw.ui.theme", userTheme);
+    const raw = userTheme || localStorage.getItem("cw.ui.theme") || "flat-dark";
     const theme = raw === "flat-light" ? "flat-light" : raw === "original" ? "original" : "flat-dark";
     if (theme === "original") delete document.documentElement.dataset.cwTheme;
     else document.documentElement.dataset.cwTheme = theme;
@@ -3223,7 +3245,7 @@ __CW_I18N_HEAD__
 }})();
 </script>
 </head>
-<body class="cw-profile-page{' cw-account-page' if not hub else ''}">
+<body class="cw-profile-page{' cw-account-page' if not hub else ''}{' cw-history-page' if history else ''}">
 <header>
   <div class="brand" role="button" tabindex="0" title="[[t:navigation.brand.goHub]]" onclick="location.href='/hub'" onkeypress="if(event.key==='Enter'||event.key===' ')location.href='/hub'">
     <img class="logo" src="/assets/img/CROSSWATCH.svg?v=__CW_VERSION__" alt="CrossWatch">

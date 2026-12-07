@@ -116,18 +116,12 @@
         "ratings": "Widget laatste beoordelingen",
         "ratingsHelp": "Widget laatste beoordelingen: toont of verbergt de posterwidget met laatste beoordelingen onder de watchlist op het startscherm.",
         "ratingsHelpLabel": "Hulp bij instelling widget laatste beoordelingen",
-        "progress": "Widget recente voortgang",
-        "progressHelp": "Widget recente voortgang: toont of verbergt de widget met recente voortgangssyncs op het startscherm.",
-        "progressHelpLabel": "Hulp bij instelling widget recente voortgang",
         "history": "Widget recente geschiedenis",
         "historyHelp": "Widget recente geschiedenis: toont of verbergt de mediageschiedeniswidget onder de watchlist op het startscherm.",
         "historyHelpLabel": "Hulp bij instelling widget recente geschiedenis",
         "scrobble": "Widget recente scrobbles",
         "scrobbleHelp": "Widget recente scrobbles: toont of verbergt de widget met recente scrobbles onder de watchlist op het startscherm.",
-        "scrobbleHelpLabel": "Hulp bij instelling widget recente scrobbles",
-        "playlists": "Widget recente afspeellijsten",
-        "playlistsHelp": "Widget recente afspeellijsten: toont of verbergt de widget met recente afspeellijstsyncs op het startscherm.",
-        "playlistsHelpLabel": "Hulp bij instelling widget recente afspeellijsten"
+        "scrobbleHelpLabel": "Hulp bij instelling widget recente scrobbles"
       },
       "visibility": {
         "title": "Zichtbaarheid",
@@ -163,7 +157,7 @@
         "title": "Uiterlijk en verbinding",
         "intro": "Kies je uiterlijk, mediadetails en browserverbinding.",
         "theme": "Thema",
-        "themeHelp": "Thema: kies Plat donker, Plat licht, of Origineel voor de klassieke CrossWatch-stijl.",
+        "themeHelp": "Thema: De standaard voor iedereen. Iedereen kan een eigen thema kiezen in Mijn account, Weergave.",
         "themeHelpLabel": "Hulp bij instelling thema",
         "flatDark": "Plat donker",
         "flatLight": "Plat licht",
@@ -935,7 +929,7 @@
         "bingebaseAuthentication": "Aanmelden bij BingeBase",
         "connectBingebaseWithADeviceCode": "Koppel BingeBase met een apparaatcode en optionele gegevens voor de realtime webhook.",
         "connectToBingebase": "Koppelen met BingeBase",
-        "clickConnectBingebaseAndApproveThe": "Klik op BingeBase koppelen en keur de code goed op bingebase.com/activate.\\nBingeBase biedt alleen scrobbelen.",
+        "clickConnectBingebaseAndApproveThe": "Klik op BingeBase koppelen en keur de code goed op bingebase.com/activate.\nBingeBase biedt alleen scrobbelen.",
         "enterTheCodeAtBingebaseCom": "Voer de code in op bingebase.com/activate",
         "realtime": "Realtime",
         "useTheAutoFilledKodiWebhook": "Gebruik de automatisch ingevulde Kodi-webhook of plak een vervanging"
@@ -1425,8 +1419,8 @@
         "pendingApproval": "{{provider}} wacht op goedkeuring",
         "connectFailedShort": "{{provider}} verbinden mislukt",
         "approveIn": "Keur goed in {{provider}}...",
-        "connectedSpace": "{{provider}} verbonden ",
-        "verifiedSpace": "{{provider}} geverifieerd ",
+        "connectedSpace": "{{provider}} verbonden",
+        "verifiedSpace": "{{provider}} geverifieerd",
         "deviceStartFailed": "Apparaataanmelding bij {{provider}} kon niet starten.",
         "couldNotDeleteConnection": "De {{provider}}-verbinding kon niet worden verwijderd.",
         "requestingLinkCode": "Een {{provider}}-koppelcode aanvragen...",
@@ -1997,8 +1991,7 @@
       "inProgressNoTotal": "Bezig; totaal nog niet bekend",
       "origin": {
         "sync": "Synchronisatie",
-        "playlists": "Afspeellijsten",
-        "tracker": "Tracker"
+        "playlists": "Afspeellijsten"
       },
       "op": {
         "add": "Toevoegen",
@@ -2218,7 +2211,10 @@
       "readAllFailed": "Niet alle rapportitems konden worden gelezen. Probeer opnieuw te downloaden.",
       "setupFirst": "Rond de installatie af voordat je een controle start.",
       "chooseRun": "Kies Uitvoeren bij een syncpaar om een controle te starten.",
-      "providerWord": "Provider"
+      "providerWord": "Provider",
+      "exclude": "Uitsluiten",
+      "excludeHint": "{{title}} nooit aan een lijst toevoegen",
+      "excludedToast": "{{title}} is nu uitgesloten van alle lijstsynchronisaties"
     },
     "mapping": {
       "change": {
@@ -2309,7 +2305,6 @@
       "season": "Seizoen",
       "part": "Deel",
       "advancedIds": "Geavanceerd · Handmatige ID's",
-      "kicker": "KOPPELING",
       "close": "Sluiten",
       "recoverIntro": "Kies de juiste titel en bekijk je wijzigingen.",
       "fixIntro": "Zoek de juiste titel, controleer het resultaat en sla op.",
@@ -2422,6 +2417,33 @@
       "provider": "Provider",
       "stay": "Open controles blijven beschikbaar tot een uur zonder activiteit, tot ze worden gesloten of tot CrossWatch herstart.",
       "unavailable": "Controles niet beschikbaar"
+    },
+    "guards": {
+      "title": "Synchronisatiebeveiliging",
+      "introReview": "Een beveiligingsinstelling hield wijzigingen tegen tijdens het plannen. Deze wijzigingen staan niet in dit overzicht.",
+      "introReport": "Een beveiligingsinstelling hield wijzigingen tegen in deze synchronisatie. Hiervoor is niets gewijzigd.",
+      "metric": "Beveiligingen geactiveerd",
+      "pill_one": "{{count}} beveiligd",
+      "pill_other": "{{count}} beveiligd",
+      "pillTip": "Klik om deze meldingen in Events te openen.",
+      "openEvents": "Openen in Events",
+      "titlesMore_one": "En nog {{count}} titel",
+      "titlesMore_other": "En nog {{count}} titels",
+      "route": "{{src}} naar {{dst}}",
+      "routeTwoWay": "{{src}} en {{dst}}",
+      "setting": {
+        "massDelete": "Instelling: Massaal verwijderen toestaan.",
+        "dropGuard": "Instelling: Drop guard."
+      },
+      "message": {
+        "massDelete_one": "Bescherming tegen massaal verwijderen blokkeerde {{count}} verwijdering uit {{provider}} {{feature}} ({{route}}). De limiet is {{limit}} van {{baseline}} items.",
+        "massDelete_other": "Bescherming tegen massaal verwijderen blokkeerde {{count}} verwijderingen uit {{provider}} {{feature}} ({{route}}). De limiet is {{limit}} van {{baseline}} items.",
+        "dropGuard": "Drop guard: de lijst {{provider}} {{feature}} kromp van {{prev}} naar {{cur}} items ({{route}}). De vorige lijst is gebruikt, dus er is niets verwijderd.",
+        "sourceDown": "{{provider}} was niet beschikbaar, dus {{feature}} is overgeslagen ({{route}}).",
+        "targetDown_one": "{{provider}} was niet beschikbaar, dus {{count}} wijziging voor {{feature}} is bewaard voor de volgende synchronisatie ({{route}}).",
+        "targetDown_other": "{{provider}} was niet beschikbaar, dus {{count}} wijzigingen voor {{feature}} zijn bewaard voor de volgende synchronisatie ({{route}}).",
+        "unknown": "Een beveiligingsinstelling hield wijzigingen tegen ({{route}})."
+      }
     }
   },
   "scrobbler": {
@@ -4469,17 +4491,8 @@
     "noSnapshotEither": "aan geen van beide kanten een opgeslagen capture",
     "noSnapshotFor": "geen opgeslagen capture voor",
     "checkingItems": "Opgeslagen items controleren",
-    "checkingSystem": "Systeemstatus controleren",
     "moreGaps_one": "Nog {{count}} vergelijking heeft capturegegevens nodig.",
     "moreGaps_other": "Nog {{count}} vergelijkingen hebben capturegegevens nodig.",
-    "resultUnknown": "Het resultaat is onbekend.",
-    "failuresAttention_one": "{{count}} systeemfout vraagt aandacht",
-    "failuresAttention_other": "{{count}} systeemfouten vragen aandacht",
-    "warningsAttention_one": "{{count}} systeemwaarschuwing vraagt aandacht",
-    "warningsAttention_other": "{{count}} systeemwaarschuwingen vragen aandacht",
-    "alsoWarnings_one": "Ook {{count}} waarschuwing gevonden.",
-    "alsoWarnings_other": "Ook {{count}} waarschuwingen gevonden.",
-    "reviewDiagnostics": "Bekijk de diagnose van providers en opgeslagen status.",
     "analyzedAt": "Geanalyseerd om {{time}}",
     "lastSync": "Laatste synchronisatie {{time}}",
     "excludedSummary_one": "{{count}} item uitgesloten door de synchronisatieregels van het paar",
@@ -4517,8 +4530,7 @@
       "missingHint": "Ontbrekende items en niet-passende kijktijden in opgeslagen captures. Bekijk elke bevinding voordat je besluit of een synchronisatiewijziging nodig is.",
       "pending": "Wachtende nieuwe pogingen",
       "pendingHint": "Items die een eerdere synchronisatie niet kon matchen of schrijven. Bekijk de reden voordat je het paar opnieuw uitvoert.",
-      "system": "Systeemstatus",
-      "systemHint": "Diagnose van providers, orchestrator en opgeslagen status in alle onderdelen van CrossWatch, plus bevindingen voor de gekozen paren.",
+      "reviewedHidden": "{{count}} bekeken items worden niet getoond.",
       "blocked": "Geblokkeerde items",
       "blockedHint": "Items die worden tegengehouden door opgeslagen blokkeerregels of automatische beveiligingen.",
       "all": "Alle items",
@@ -4557,11 +4569,6 @@
     "filtersSorting": "Filters en sorteren",
     "feature": "Functie",
     "allFeatures": "Alle functies",
-    "severity": "Ernst",
-    "allSeverities": "Alle niveaus",
-    "errors": "Fouten",
-    "warnings": "Waarschuwingen",
-    "information": "Informatie",
     "sort": "Sorteren",
     "titleAz": "Titel A–Z",
     "titleZa": "Titel Z–A",
@@ -4574,10 +4581,9 @@
     "analyzing": "Analyseren…",
     "gapsTitle": "Sommige vergelijkingen van paren zijn niet beschikbaar",
     "gapsHint": "Voer het betreffende paar uit om beide providers te lezen. Een niet-gelezen capture telt niet als een lege bibliotheek.",
+    "animeMappingOff": "Anime-ID-koppeling draait niet",
     "analysisFailed": "De itemanalyse kon niet worden voltooid",
     "retry": "Opnieuw proberen",
-    "systemFailed": "De systeemstatus kon niet worden gecontroleerd",
-    "viewFindings": "Bevindingen bekijken",
     "noSyncTime": "Geen synchronisatietijd beschikbaar. Voer een synchronisatie uit om providergegevens bij te werken.",
     "loadingResults": "Resultaten laden…",
     "first": "Eerste",
@@ -4598,12 +4604,10 @@
       "missing": "Geen verschillen in captures gevonden",
       "pending": "Geen wachtende nieuwe pogingen",
       "blocked": "Geen geblokkeerde items",
-      "system": "Geen systeembevindingen",
       "all": "Geen opgeslagen items"
     },
     "resultsAppear": "Resultaten verschijnen hier zodra de controles klaar zijn.",
     "retryFailed": "Probeer de mislukte controle opnieuw met de melding hierboven.",
-    "adminOnly": "Globale systeemdiagnose is beschikbaar voor beheerders. Bevindingen per paar blijven hier zichtbaar.",
     "noneMissing": "Er zijn geen ontbrekende items of niet-passende kijktijden gevonden in de opgeslagen captures van deze paren.",
     "nothing": "In deze weergave valt voor het huidige bereik niets te bekijken.",
     "incomplete": "Vergelijking onvolledig",
@@ -4652,7 +4656,10 @@
     },
     "mapping": {
       "loadFailed": "Koppeling kon niet worden geladen."
-    }
+    },
+    "guardsTitle_one": "Een beveiliging hield wijzigingen tegen in de laatste synchronisatie",
+    "guardsTitle_other": "{{count}} beveiligingen hielden wijzigingen tegen in de laatste synchronisatie",
+    "guardsHint": "Uit de laatste synchronisatie van elk paar. Ze verdwijnen na een synchronisatie waarin geen beveiliging is geactiveerd."
   },
   "assistant": {
     "modal": {
@@ -4700,7 +4707,7 @@
         "scrobbler": "Scrobbler openen",
         "scheduling": "Planning openen",
         "backups": "Back-up en herstel openen",
-        "tracker": "Tracker openen",
+        "tracker": "Hub openen",
         "playlists": "Afspeellijsten openen"
       },
       "st": {
@@ -5123,7 +5130,7 @@
       "cxHsRemove": "Geschiedenis: verwijderen\nGeschiedenis verwijderen wordt afgeraden (destructief en alleen voor heel specifieke gevallen).",
       "cxHsRewatches": "Geschiedenis: herbekijkingen\nSynchroniseer afzonderlijke weergaven als beide providers dat ondersteunen. SIMKL vereist Pro/VIP.",
       "cxTrHsCol": "Trakt: aan bibliotheek toevoegen\nVoeg items ook toe aan je Trakt-bibliotheek bij het schrijven van geschiedenis (indien ingeschakeld).",
-      "cxHsDropped": "Gestopte series\nNormaal synchroniseren: gestopte series worden net als andere series gesynchroniseerd.\nGestopte negeren: series die bij een van beide providers zijn gestopt, worden bij de geschiedenissync overgeslagen. Elders wordt niets verwijderd.\nSynchroniseren + gestopt markeren: weergaven van gestopte series worden nog steeds gesynchroniseerd en de serie wordt bij de andere provider als gestopt gemarkeerd. Eenzijdig kopieert de bronstatus naar het doel, tweezijdig werkt beide kanten op. SIMKL en WeTrakr houden voltooide series als voltooid. Een serie stoppen op FlickList wist ook de hervatpunten. De CrossWatch-tracker bewaart de status onder Mijn titels, waar je series ook zelf kunt stoppen. Het opheffen van gestopt wordt niet gesynchroniseerd.\nGebruik met Statuskoppeling aan Normaal synchroniseren: statuskoppeling regelt gestopte series, dus markeren staat uit.\nMovie Paradise: gestopte series kun je negeren of op de andere provider markeren, maar Movie Paradise zelf kan niet gemarkeerd worden.",
+      "cxHsDropped": "Gestopte series\nNormaal synchroniseren: gestopte series worden net als andere series gesynchroniseerd.\nGestopte negeren: series die bij een van beide providers zijn gestopt, worden bij de geschiedenissync overgeslagen. Elders wordt niets verwijderd.\nSynchroniseren + gestopt markeren: weergaven van gestopte series worden nog steeds gesynchroniseerd en de serie wordt bij de andere provider als gestopt gemarkeerd. Eenzijdig kopieert de bronstatus naar het doel, tweezijdig werkt beide kanten op. SIMKL en WeTrakr houden voltooide series als voltooid. Een serie stoppen op FlickList wist ook de hervatpunten. De CrossWatch-tracker bewaart de status onder Mijn titels, waar je series ook zelf kunt stoppen. Het opheffen van gestopt wordt niet gesynchroniseerd.\nGebruik met Statuskoppeling aan Normaal synchroniseren: statuskoppeling regelt gestopte series, dus markeren staat uit.",
       "cxPrEnable": "Voortgang: inschakelen\nSynchroniseer de hervatpositie (waar je gebleven was) tussen providers.",
       "cxPrAdd": "Voortgang: toevoegen / bijwerken\nSchrijf de hervatpositie naar het doel.",
       "cxPrRemove": "Voortgang: verwijderen\nWis de hervatpositie op het doel (zelden nodig; Plex ondersteunt dit mogelijk niet).",
@@ -5176,9 +5183,7 @@
       "and": "en",
       "or": "of",
       "noneOn": "Nog geen identiteiten op {{names}}.",
-      "openConnections1": "Open Verbindingen, kies",
-      "openConnections2": " en kies de personen onder",
-      "openConnections3": "Kom daarna hier terug om ze te koppelen.",
+      "openConnections": "Open Verbindingen, kies [[b]]{{providers}}[[/b]] en kies de personen onder [[b]]{{section}}[[/b]]. Kom daarna hier terug om ze te koppelen.",
       "loading": "Identiteiten laden…",
       "syncing_one": "{{mapped}} van {{count}} persoon synchroniseert",
       "syncing_other": "{{mapped}} van {{count}} personen synchroniseren",

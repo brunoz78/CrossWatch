@@ -111,7 +111,7 @@ const toast = (msg, ok = true) => {
     const m = String(stamp || "").match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/);
     if (!m) return "";
     const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]));
-    return d.toLocaleString(LOCALE());
+    return (window.CW?.I18n || window.__cwI18n)?.date?.(d);
   }
 
   function _findSnapByPath(path) {
@@ -287,8 +287,8 @@ function bundleKey(s) {
   function snapCreatedText(snap) {
     if (!snap) return "-";
     if (snap.stamp) return fmtTsFromStamp(snap.stamp) || "-";
-    if (snap.created_at) return new Date(String(snap.created_at)).toLocaleString(LOCALE());
-    if (snap.mtime) return new Date(Number(snap.mtime || 0) * 1000).toLocaleString(LOCALE());
+    if (snap.created_at) return (window.CW?.I18n || window.__cwI18n)?.date?.(new Date(String(snap.created_at)));
+    if (snap.mtime) return (window.CW?.I18n || window.__cwI18n)?.date?.(new Date(Number(snap.mtime || 0) * 1000));
     return "-";
   }
 
@@ -303,7 +303,7 @@ function bundleKey(s) {
       d = new Date(Number(snap.mtime || 0) * 1000);
     }
     if (!d || Number.isNaN(d.getTime())) return snapCreatedText(snap);
-    return d.toLocaleString(LOCALE(), {
+    return (window.CW?.I18n || window.__cwI18n)?.date?.(d, {
       ...(d.getFullYear() === new Date().getFullYear() ? {} : {year: "numeric"}),
       month: "short",
       day: "numeric",
@@ -399,9 +399,11 @@ function bundleKey(s) {
           <div class="ss-title cw-page-hero-title">${TH("snapshots.title")}</div>
           <div class="ss-sub cw-page-hero-sub">${TH("snapshots.subtitle")}</div>
         </div>
-        <div class="ss-actions cw-page-hero-actions ss-hero-summary" id="ss-hero-summary" aria-label="${TH("snapshots.summaryLabel")}">
-          <div class="ss-hero-seg ss-hero-sync"><span>${TH("snapshots.synced")}</span><strong id="ss-sync-time">not yet</strong></div>
-          <button id="ss-refresh" class="ss-hero-refresh" title="${TH("snapshots.refresh")}" aria-label="${TH("snapshots.refresh")}"><span id="ss-refresh-icon" class="material-symbol ss-refresh-icon">refresh</span></button>
+        <div class="cw-hub-summary cw-page-hero-actions" id="ss-hero-summary" aria-label="${TH("snapshots.summaryLabel")}">
+          <div class="cw-hub-summary-tools">
+            <span role="status">${TH("snapshots.synced")}: <span id="ss-sync-time">${TH("snapshots.notYet")}</span></span>
+            <button id="ss-refresh" class="cw-btn" type="button" title="${TH("snapshots.refresh")}" aria-label="${TH("snapshots.refresh")}"><span id="ss-refresh-icon" class="material-symbols-rounded ss-refresh-icon" aria-hidden="true">refresh</span><span>${TH("common.actions.refresh")}</span></button>
+          </div>
         </div>
       </div>
       <div class="ss-topstats">
@@ -652,6 +654,14 @@ function bundleKey(s) {
     wireDiffControls();
     renderScheduleQueue();
     updateCreateReview();
+  }
+
+  function providerCell(provider) {
+    const key = String(provider || "").toUpperCase();
+    const meta = window.CW?.ProviderMeta;
+    const logo = key ? meta?.logoPath?.(key) || "" : "";
+    const name = key ? meta?.label?.(key) || key : "-";
+    return `<span class="ss-provider" data-provider="${escapeHtml(key.toLowerCase())}">${logo ? `<img src="${escapeHtml(logo)}" alt="" width="18" height="18" loading="lazy">` : ""}<span>${escapeHtml(name)}</span></span>`;
   }
 
   function summaryCard(icon, label, value, sub, stat) {
@@ -1596,7 +1606,7 @@ repopDiffSelects();
       item.dataset.path = path;
       item.innerHTML = `
         <td class="ss-col-check"><label class="ss-pickcell">${abTag ? `<span class="ss-ab ${abTag === "A" ? "a" : "b"}" data-act="diffremove" title="${TH("snapshots.unselect")}">${abTag}</span>` : ""}<input class="ss-chk" type="checkbox" name="ss-diffpick" title="${TH("snapshots.select")}" aria-label="${TH("snapshots.select")}" data-act="diffpick" ${checked ? "checked" : ""} /></label></td>
-        <td data-label="${TH("snapshots.col.provider")}" class="ss-col-provider"><span class="ss-badge ok" data-provider="${escapeHtml(String(s.provider || "").toLowerCase())}">${escapeHtml((s.provider || "-").toUpperCase())}</span></td>
+        <td data-label="${TH("snapshots.col.provider")}" class="ss-col-provider">${providerCell(s.provider)}</td>
         <td data-label="${TH("snapshots.col.feature")}" class="ss-col-feature" title="${escapeHtml(featureLabel)}"><span class="ss-feature-cell"><span class="ss-feature-label">${escapeHtml(featureLabel)}</span>${extra}</span></td>
         <td data-label="${TH("snapshots.col.type")}" class="ss-col-type">${escapeHtml(snapTypeLabel(s))}</td>
         <td data-label="${TH("snapshots.col.label")}" class="ss-col-label ${s.label ? "" : "ss-row-muted"}">${escapeHtml(String(label).slice(0, 60))}</td>
@@ -1677,7 +1687,7 @@ function renderSelected() {
     const featStats = stats.features || null;
     const inst = String(s.instance || s.instance_id || s.profile || "default");
     const showInst = inst && String(inst).toLowerCase() !== "default";
-    const created = s.created_at ? new Date(String(s.created_at)).toLocaleString(LOCALE()) : "-";
+    const created = s.created_at ? (window.CW?.I18n || window.__cwI18n)?.date?.(new Date(String(s.created_at))) : "-";
     const selectedStats = (featStats ? Object.entries(featStats) : Object.entries(by))
       .slice(0, 4)
       .map(([k, v]) => `<div class="ss-selected-stat"><strong>${Number(v || 0)}</strong><span>${escapeHtml(String(k || ""))}</span></div>`)
@@ -1737,7 +1747,7 @@ function renderSelected() {
     const status = state.refreshBusy ? "refreshing" : state.lastRefreshFailed ? "failed" : "ready";
     wrap.dataset.state = status;
     time.textContent = fmtSyncTime(state.lastSyncAt);
-    time.title = state.lastSyncAt ? new Date(Number(state.lastSyncAt)).toLocaleString(LOCALE()) : "";
+    time.title = state.lastSyncAt ? (window.CW?.I18n || window.__cwI18n)?.date?.(new Date(Number(state.lastSyncAt))) : "";
     wrap.title = status === "failed" ? T("snapshots.latestFailed") : "";
     if (btn) btn.disabled = state.refreshBusy;
   }

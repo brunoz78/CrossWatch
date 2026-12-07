@@ -6,7 +6,7 @@ import { connectionLabel, esc, featureName, findingConnections, mergeGraphs, nod
 import { bindGraphViewport } from "../../topology/viewport.js";
 import { baselineCopy, saveBaseline } from "../../topology/baseline.js";
 
-const stateVersion = new URL(import.meta.url).searchParams.get("v") || window.__CW_VERSION__ || "";
+const stateVersion = globalThis.window?.APP_VERSION || globalThis.window?.__CW_VERSION__ || new URL(import.meta.url).searchParams.get("v") || "";
 const { currentTopology } = await import(`../../topology/state.js?v=${encodeURIComponent(stateVersion)}`);
 
 const I18N = () => globalThis.window?.CW?.I18n || globalThis.window?.__cwI18n;
@@ -145,7 +145,7 @@ export default {
         <div><span class="material-symbol" aria-hidden="true">link</span><strong>${health.twoWay}</strong><small>${TH("modals.topology.twoWayPairs")}</small></div>
         <div><span class="material-symbol" aria-hidden="true">arrow_forward</span><strong>${health.oneWay}</strong><small>${TH("modals.topology.oneWayPairs")}</small></div>
         <div class="topology-health-status is-${health.status}"><span class="material-symbol" aria-hidden="true">${health.icon}</span><strong>${health.label}</strong><small>${TH("modals.topology.routeAnalysis")}</small></div>`;
-      $(".topology-analyzed-at").textContent = T("modals.topology.analyzedAt", {time: analyzedAt.toLocaleTimeString(I18N()?.locale || [], { hour: "2-digit", minute: "2-digit" })});
+      $(".topology-analyzed-at").textContent = T("modals.topology.analyzedAt", {time: (window.CW?.I18n || window.__cwI18n)?.date?.(analyzedAt, { timeStyle: "short" })});
       const onlyNotes = findings.length && findings.every(item => item.informational);
       $(".topology-finding-count").textContent = T(onlyNotes ? "modals.topology.notes" : "modals.topology.findings", {count: findings.length});
       $(".topology-finding-list").innerHTML = `${result.unsupportedPairs ? '<div class="topology-capability-note">' + TH("modals.topology.unsupported") + '</div>' : ""}` + (findings.length ? findings.map(item => {

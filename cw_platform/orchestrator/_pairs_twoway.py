@@ -76,7 +76,7 @@ from ..provider_instances import normalize_instance_id
 from ._planner import diff_ratings, diff_progress, _pick_rating, _pick_rating_quantized, _quantize_rating
 from ._interactive import choose_conflict
 from ._episode_groups import HistoryGroups, note_identity_conflicts
-from ._progress_completion import fcfg_for_progress_target
+from ._progress_completion import fcfg_for_progress_target, resume_moved_keys, single_resume_per_show
 from ._specials import filter_specials_index, specials_excluded
 from ._scope import provider_call
 from ._pairs_oneway import filter_provider_adds
@@ -91,7 +91,7 @@ except Exception:
     def _rate_filter(idx: dict[str, Any], fcfg: Mapping[str, Any], allowed_types: set[str] | None = None) -> dict[str, Any]:
         return idx
 
-from ..id_map import migrate_media_index, minimal as _minimal, canonical_key as _ck, merge_ids as _merge_ids, _norm_type, part_fragment as _part_fragment
+from ..id_map import migrate_media_index, minimal as _minimal, canonical_key as _ck, merge_ids as _merge_ids, episode_own_ids as _episode_own_ids, _norm_type, part_fragment as _part_fragment
 from ..history_events import has_history_watch, history_sync_key, minimal_history_item
 from ..anime_mapping.service import (
     anime_mapping_pair_feature_options as _anime_pair_feature_options,
@@ -127,6 +127,7 @@ from ._chunking import effective_chunk_size
 from ._tombstones import clear_items_for_feature, keys_for_feature, media_tombstone_tokens
 from ._unresolved import load_unresolved_keys, load_unresolved_pending, record_unresolved, clear_unresolved, clear_matched_history_retries, clear_library_skipped
 from ._phantoms import PhantomGuard  # type: ignore[attr-defined]
+from ._reviewed import account as _account_reviewed, reviewed_keys as _reviewed_keys
 
 from ._pairs_blocklist import apply_blocklist
 from ._pairs_massdelete import maybe_block_mass_delete as _maybe_block_massdelete
@@ -236,15 +237,18 @@ def _enrich_index_payload(cur: dict[str, Any], prev: dict[str, Any], feature: st
 
         merged: dict[str, Any] = dict(pv)
 
+        sids_prev = pv.get("show_ids") if isinstance(pv.get("show_ids"), Mapping) else None
+        sids_cur = cv.get("show_ids") if isinstance(cv.get("show_ids"), Mapping) else None
+        sids = _merge_ids(sids_prev, sids_cur)
+
         ids_prev = pv.get("ids") if isinstance(pv.get("ids"), Mapping) else None
         ids_cur = cv.get("ids") if isinstance(cv.get("ids"), Mapping) else None
+        if ids_prev and _norm_type(cv.get("type") or pv.get("type")) == "episode":
+            ids_prev = _episode_own_ids(ids_prev, sids)
         ids = _merge_ids(ids_prev, ids_cur)
         if ids:
             merged["ids"] = ids
 
-        sids_prev = pv.get("show_ids") if isinstance(pv.get("show_ids"), Mapping) else None
-        sids_cur = cv.get("show_ids") if isinstance(cv.get("show_ids"), Mapping) else None
-        sids = _merge_ids(sids_prev, sids_cur)
         if sids:
             merged["show_ids"] = sids
 
@@ -656,8 +660,7 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
             provider=a, ops=aops, prev_idx=prevA, cur_idx=A_cur, feature=feature,
             suspect_min_prev=int((cfg.get("runtime") or {}).get("suspect_min_prev", 20)),
             suspect_shrink_ratio=float((cfg.get("runtime") or {}).get("suspect_shrink_ratio", 0.10)),
-            suspect_debug=bool((cfg.get("runtime") or {}).get("suspect_debug", True)),
-            emit=emit, emit_info=info, prev_cp=prev_cp_A, now_cp=now_cp_A,
+            emit=emit, emit_info=info, prev_cp=prev_cp_A, now_cp=now_cp_A, instance=src_inst,
         )
         if A_suspect:
             dbg("snapshot.guard", provider=a, feature=feature, reason=A_reason)
@@ -666,8 +669,7 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
             provider=b, ops=bops, prev_idx=prevB, cur_idx=B_cur, feature=feature,
             suspect_min_prev=int((cfg.get("runtime") or {}).get("suspect_min_prev", 20)),
             suspect_shrink_ratio=float((cfg.get("runtime") or {}).get("suspect_shrink_ratio", 0.10)),
-            suspect_debug=bool((cfg.get("runtime") or {}).get("suspect_debug", True)),
-            emit=emit, emit_info=info, prev_cp=prev_cp_B, now_cp=now_cp_B,
+            emit=emit, emit_info=info, prev_cp=prev_cp_B, now_cp=now_cp_B, instance=dst_inst,
         )
         if B_suspect:
             dbg("snapshot.guard", provider=b, feature=feature, reason=B_reason)
@@ -826,6 +828,11 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
             obsA = {k for k in prevA.keys() if k not in (A_cur or {})}
         if include_obs_B and not B_suspect:
             obsB = {k for k in prevB.keys() if k not in (B_cur or {})}
+        if feature == "progress":
+            if single_resume_per_show(aops):
+                obsA -= resume_moved_keys(prevA, obsA, A_cur)
+            if single_resume_per_show(bops):
+                obsB -= resume_moved_keys(prevB, obsB, B_cur)
         if not (feature == "history" and history_event_mode):
             obsA -= _renamed_keys(prevA, A_cur, obsA)
             obsB -= _renamed_keys(prevB, B_cur, obsB)
@@ -1345,8 +1352,8 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
 
         fcfg_to_B = fcfg_for_progress_target(fcfg, bops)
         fcfg_to_A = fcfg_for_progress_target(fcfg, aops)
-        up_B, clr_B = diff_progress(A_eff, B_for_A, fcfg=fcfg_to_B, propagate_timestamp_updates=False)
-        up_A, clr_A = diff_progress(B_eff, A_for_B, fcfg=fcfg_to_A, propagate_timestamp_updates=False)
+        up_B, clr_B = diff_progress(A_eff, B_for_A, fcfg=fcfg_to_B, propagate_timestamp_updates=False, target_idx=B_eff)
+        up_A, clr_A = diff_progress(B_eff, A_for_B, fcfg=fcfg_to_A, propagate_timestamp_updates=False, target_idx=A_eff)
 
         # progress clears from missing items
         try:
@@ -1431,6 +1438,7 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
                 other_eff: dict[str, Any],
                 other_alias: dict[str, str],
                 direction_fcfg: Mapping[str, Any],
+                single_slot: bool = False,
             ) -> list[dict[str, Any]]:
                 out: list[dict[str, Any]] = []
                 for ck0 in (missing or set()):
@@ -1457,6 +1465,8 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
                     tgt = other_eff.get(ck0)
                     if not isinstance(tgt, Mapping):
                         tgt = _find_in_idx(other_eff, other_alias, pit)
+                    if single_slot and not isinstance(tgt, Mapping):
+                        continue
 
                     base = _minimal(tgt) if isinstance(tgt, Mapping) else _minimal(pit)
                     base["progress_ms"] = 0
@@ -1469,8 +1479,8 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
                 # A missing => clear on B, B missing => clear on A
                 clr_B = list(clr_B or [])
                 clr_A = list(clr_A or [])
-                clr_B += _infer_clears(obsA, prevA, B_eff, B_alias_tmp, fcfg_to_B)
-                clr_A += _infer_clears(obsB, prevB, A_eff, A_alias_tmp, fcfg_to_A)
+                clr_B += _infer_clears(obsA, prevA, B_eff, B_alias_tmp, fcfg_to_B, single_resume_per_show(bops))
+                clr_A += _infer_clears(obsB, prevB, A_eff, A_alias_tmp, fcfg_to_A, single_resume_per_show(aops))
 
                 # Tomb-based shit:
                 tck: set[str] = set()
@@ -1977,8 +1987,23 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
     add_to_B, upd_to_B, rem_from_B = _pair_redates(add_to_B, upd_to_B, rem_from_B, "B")
 
     blocked_total = 0
+    review_blocked_A: dict[str, Any] = {}
+    review_blocked_B: dict[str, Any] = {}
+    review_unresolved_A: dict[str, Any] = {}
+    review_unresolved_B: dict[str, Any] = {}
+    repeat_unresolved_A: set[str] = set()
+    repeat_unresolved_B: set[str] = set()
+
+    def _note_blocked(target: dict[str, Any], before: list[Any], after: list[Any]) -> dict[str, Any]:
+        kept = {id(it) for it in after}
+        noted = {_sync_key(it): it for it in before if id(it) not in kept and isinstance(it, Mapping)}
+        for key, it in noted.items():
+            target.setdefault(key, it)
+        return noted
+
     if feature != "watchlist":
         before_blocklist_A = len(add_to_A)
+        blocklist_input_A = list(add_to_A)
         add_to_A = apply_blocklist(
             ctx.state_store,
             add_to_A,
@@ -1994,8 +2019,10 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
             emit=emit,
         )
         blocked_total += max(0, before_blocklist_A - len(add_to_A))
+        _note_blocked(review_blocked_A, blocklist_input_A, add_to_A)
 
         before_blocklist_B = len(add_to_B)
+        blocklist_input_B = list(add_to_B)
         add_to_B = apply_blocklist(
             ctx.state_store,
             add_to_B,
@@ -2011,27 +2038,34 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
             emit=emit,
         )
         blocked_total += max(0, before_blocklist_B - len(add_to_B))
+        _note_blocked(review_blocked_B, blocklist_input_B, add_to_B)
 
     manual_blocked = 0
     manual_blocks = manual_blocks_A | manual_blocks_B
     if manual_blocks:
         pre_add, pre_rem = len(add_to_A), len(rem_from_A)
+        manual_input_A = list(add_to_A) + list(rem_from_A)
         add_to_A = groups.unblocked(add_to_A, manual_blocks)
         rem_from_A = _filter_manual_block(rem_from_A, manual_blocks)
+        noted = _note_blocked(review_blocked_A, manual_input_A, list(add_to_A) + list(rem_from_A))
         blk = (pre_add - len(add_to_A)) + (pre_rem - len(rem_from_A))
-        if blk:
+        shown = max(0, blk - len(_reviewed_keys(feature, a, a_cfg.get("_cw_provider_instance"), noted))) if blk else 0
+        if shown:
             emit("debug", msg="blocked.counts", feature=feature, dst=a, pair=f"{a}-{b}",
-                 blocked_manual=int(blk), blocked_total=int(blk))
+                 blocked_manual=int(shown), blocked_total=int(shown))
         manual_blocked += blk
 
     if manual_blocks:
         pre_add, pre_rem = len(add_to_B), len(rem_from_B)
+        manual_input_B = list(add_to_B) + list(rem_from_B)
         add_to_B = groups.unblocked(add_to_B, manual_blocks)
         rem_from_B = _filter_manual_block(rem_from_B, manual_blocks)
+        noted = _note_blocked(review_blocked_B, manual_input_B, list(add_to_B) + list(rem_from_B))
         blk = (pre_add - len(add_to_B)) + (pre_rem - len(rem_from_B))
-        if blk:
+        shown = max(0, blk - len(_reviewed_keys(feature, b, b_cfg.get("_cw_provider_instance"), noted))) if blk else 0
+        if shown:
             emit("debug", msg="blocked.counts", feature=feature, dst=b, pair=f"{a}-{b}",
-                 blocked_manual=int(blk), blocked_total=int(blk))
+                 blocked_manual=int(shown), blocked_total=int(shown))
         manual_blocked += blk
 
     if manual_blocked:
@@ -2047,15 +2081,19 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
 
     add_to_A = filter_provider_adds(aops, a_cfg, feature, add_to_A)
     add_to_B = filter_provider_adds(bops, b_cfg, feature, add_to_B)
-    guardA = PhantomGuard(src=b, dst=a, feature=feature, ttl_days=bb_ttl_days, enabled=use_phantoms)
-    guardB = PhantomGuard(src=a, dst=b, feature=feature, ttl_days=bb_ttl_days, enabled=use_phantoms)
+    guardA = PhantomGuard(src=b, dst=a, feature=feature, ttl_days=bb_ttl_days, enabled=use_phantoms, instance=a_cfg.get("_cw_provider_instance"))
+    guardB = PhantomGuard(src=a, dst=b, feature=feature, ttl_days=bb_ttl_days, enabled=use_phantoms, instance=b_cfg.get("_cw_provider_instance"))
 
     if use_phantoms and add_to_A:
+        phantom_input_A = list(add_to_A)
         add_to_A, blocked_A = guardA.filter_adds(add_to_A, _sync_key, _sync_minimal, emit, ctx.state_store, pair_key)
         blocked_total += int(blocked_A or 0)
+        _note_blocked(review_blocked_A, phantom_input_A, add_to_A)
     if use_phantoms and add_to_B:
+        phantom_input_B = list(add_to_B)
         add_to_B, blocked_B = guardB.filter_adds(add_to_B, _sync_key, _sync_minimal, emit, ctx.state_store, pair_key)
         blocked_total += int(blocked_B or 0)
+        _note_blocked(review_blocked_B, phantom_input_B, add_to_B)
 
     if feature == "ratings":
         upd_to_A = [it for it in add_to_A if _present(A_eff, A_alias, it)]
@@ -2129,13 +2167,13 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
         rem_from_A, baseline_size=len(A_eff),
         allow_mass_delete=allow_mass_delete,
         suspect_ratio=float((cfg.get("runtime") or {}).get("suspect_shrink_ratio", 0.10)),
-        emit=emit, dbg=dbg, dst_name=a, feature=feature,
+        emit=emit, dbg=dbg, dst_name=a, feature=feature, dst_instance=src_inst,
     )
     rem_from_B = _maybe_block_massdelete(
         rem_from_B, baseline_size=len(B_eff),
         allow_mass_delete=allow_mass_delete,
         suspect_ratio=float((cfg.get("runtime") or {}).get("suspect_shrink_ratio", 0.10)),
-        emit=emit, dbg=dbg, dst_name=b, feature=feature,
+        emit=emit, dbg=dbg, dst_name=b, feature=feature, dst_instance=dst_inst,
     )
 
     if a in {"ANILIST", "KITSU", "MYANIMELIST"} or b in {"ANILIST", "KITSU", "MYANIMELIST"}:
@@ -2309,7 +2347,7 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
         if a_down:
             record_unresolved(a, feature, rem_from_A, hint="provider_down:remove", instance=a_cfg.get("_cw_provider_instance"))
             remove_unresolved_A = len(set(remA_keys))
-            emit("writes:skipped", dst=a, feature=feature, reason="provider_down", op="remove", count=len(rem_from_A))
+            emit("writes:skipped", dst=a, feature=feature, reason="provider_down", op="remove", count=len(rem_from_A), instance=src_inst)
         else:
             emit("two:apply:remove:A:start", dst=a, feature=feature, count=len(rem_from_A))
             resA_rem = apply_remove(
@@ -2327,6 +2365,8 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
             okA_keys = list(decA_rem["success_keys"])
             eff_rem_A = len(okA_keys)
             remove_unresolved_A = max(int((resA_rem or {}).get("unresolved", 0)), len(decA_rem["failed_keys"]))
+            rem_items_A = {_sync_key(_sync_minimal(it)): _sync_minimal(it) for it in (rem_from_A or []) if isinstance(it, Mapping)}
+            review_unresolved_A.update({k: rem_items_A.get(k) for k in decA_rem["failed_keys"]})
             if okA_keys and not dry_run_flag:
                 okA_set = set(okA_keys)
                 for k in okA_keys:
@@ -2356,7 +2396,7 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
         if b_down:
             record_unresolved(b, feature, rem_from_B, hint="provider_down:remove", instance=b_cfg.get("_cw_provider_instance"))
             remove_unresolved_B = len(set(remB_keys))
-            emit("writes:skipped", dst=b, feature=feature, reason="provider_down", op="remove", count=len(rem_from_B))
+            emit("writes:skipped", dst=b, feature=feature, reason="provider_down", op="remove", count=len(rem_from_B), instance=dst_inst)
         else:
             emit("two:apply:remove:B:start", dst=b, feature=feature, count=len(rem_from_B))
             resB_rem = apply_remove(
@@ -2374,6 +2414,8 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
             okB_keys = list(decB_rem["success_keys"])
             eff_rem_B = len(okB_keys)
             remove_unresolved_B = max(int((resB_rem or {}).get("unresolved", 0)), len(decB_rem["failed_keys"]))
+            rem_items_B = {_sync_key(_sync_minimal(it)): _sync_minimal(it) for it in (rem_from_B or []) if isinstance(it, Mapping)}
+            review_unresolved_B.update({k: rem_items_B.get(k) for k in decB_rem["failed_keys"]})
             if okB_keys and not dry_run_flag:
                 okB_set = set(okB_keys)
                 for k in okB_keys:
@@ -2415,7 +2457,7 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
     if upd_to_A and not cancelled:
         if a_down:
             record_unresolved(a, feature, upd_to_A, hint="provider_down:update", instance=a_cfg.get("_cw_provider_instance"))
-            emit("writes:skipped", dst=a, feature=feature, reason="provider_down", op="update", count=len(upd_to_A))
+            emit("writes:skipped", dst=a, feature=feature, reason="provider_down", op="update", count=len(upd_to_A), instance=src_inst)
             unresolved_new_A_total += len(upd_to_A)
         else:
             emit("two:apply:update:A:start", dst=a, feature=feature, count=len(upd_to_A))
@@ -2432,6 +2474,10 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
             )
             new_unresolved_A = (unresolved_after_A - unresolved_before_A) | (set(prov_unresolved_keys_A) - unresolved_before_A)
             unresolved_new_A_total += len(new_unresolved_A)
+            upd_items_A = {_sync_key(it): it for it in upd_to_A if isinstance(it, Mapping)}
+            reported_A = (unresolved_after_A | set(prov_unresolved_keys_A)) & set(upd_items_A)
+            review_unresolved_A.update({k: upd_items_A.get(k) for k in new_unresolved_A | reported_A})
+            repeat_unresolved_A.update(reported_A - new_unresolved_A)
             eff_upd_A = int((resA_upd or {}).get("confirmed", (resA_upd or {}).get("count", 0)) or 0)
             if eff_upd_A and not dry_run_flag:
                 upd_map_A = {(_ck(_minimal(it)) or ""): _minimal(it) for it in upd_to_A}
@@ -2460,7 +2506,7 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
     if upd_to_B and not cancelled:
         if b_down:
             record_unresolved(b, feature, upd_to_B, hint="provider_down:update", instance=b_cfg.get("_cw_provider_instance"))
-            emit("writes:skipped", dst=b, feature=feature, reason="provider_down", op="update", count=len(upd_to_B))
+            emit("writes:skipped", dst=b, feature=feature, reason="provider_down", op="update", count=len(upd_to_B), instance=dst_inst)
             unresolved_new_B_total += len(upd_to_B)
         else:
             emit("two:apply:update:B:start", dst=b, feature=feature, count=len(upd_to_B))
@@ -2477,6 +2523,10 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
             )
             new_unresolved_B = (unresolved_after_B - unresolved_before_B) | (set(prov_unresolved_keys_B) - unresolved_before_B)
             unresolved_new_B_total += len(new_unresolved_B)
+            upd_items_B = {_sync_key(it): it for it in upd_to_B if isinstance(it, Mapping)}
+            reported_B = (unresolved_after_B | set(prov_unresolved_keys_B)) & set(upd_items_B)
+            review_unresolved_B.update({k: upd_items_B.get(k) for k in new_unresolved_B | reported_B})
+            repeat_unresolved_B.update(reported_B - new_unresolved_B)
             eff_upd_B = int((resB_upd or {}).get("confirmed", (resB_upd or {}).get("count", 0)) or 0)
             if eff_upd_B and not dry_run_flag:
                 upd_map_B = {(_ck(_minimal(it)) or ""): _minimal(it) for it in upd_to_B}
@@ -2505,7 +2555,7 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
     if add_to_A and not cancelled:
         if a_down:
             record_unresolved(a, feature, add_to_A, hint="provider_down:add", instance=a_cfg.get("_cw_provider_instance"))
-            emit("writes:skipped", dst=a, feature=feature, reason="provider_down", op="add", count=len(add_to_A))
+            emit("writes:skipped", dst=a, feature=feature, reason="provider_down", op="add", count=len(add_to_A), instance=src_inst)
             unresolved_new_A_total += len(add_to_A)
         else:
             emit("two:apply:add:A:start", dst=a, feature=feature, count=len(add_to_A))
@@ -2542,6 +2592,7 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
                 prov_unresolved_set_A,
             )
             unresolved_new_A_total += len(still_unresolved_A)
+            review_unresolved_A.update({k: k2i_A.get(k) for k in still_unresolved_A})
    
             prov_confirmed_keys_A_raw = (resA_add or {}).get("confirmed_keys")
             prov_skipped_keys_A_raw = (resA_add or {}).get("skipped_keys")
@@ -2613,6 +2664,8 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
                     record_success(a, feature, success_A, pair=pair_key, cfg=cfg, instance=a_cfg.get("_cw_provider_instance"))
                     clear_unresolved(a, feature, success_A, instance=a_cfg.get("_cw_provider_instance"))
                     unresolved_new_A_total = max(0, unresolved_new_A_total - len(set(success_A) & set(still_unresolved_A)))
+                    for k in success_A:
+                        review_unresolved_A.pop(k, None)
                     resolved_A = [k for k in success_A if k in unresolved_before_A]
                     if resolved_A:
                         _emit_item_resolutions(emit, a, feature, pair_key, resolved_A, k2i_A, instance=a_cfg.get("_cw_provider_instance"))
@@ -2648,7 +2701,7 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
     if add_to_B and not cancelled:
         if b_down:
             record_unresolved(b, feature, add_to_B, hint="provider_down:add", instance=b_cfg.get("_cw_provider_instance"))
-            emit("writes:skipped", dst=b, feature=feature, reason="provider_down", op="add", count=len(add_to_B))
+            emit("writes:skipped", dst=b, feature=feature, reason="provider_down", op="add", count=len(add_to_B), instance=dst_inst)
             unresolved_new_B_total += len(add_to_B)
         else:
             emit("two:apply:add:B:start", dst=b, feature=feature, count=len(add_to_B))
@@ -2685,6 +2738,7 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
                 prov_unresolved_set_B,
             )
             unresolved_new_B_total += len(still_unresolved_B)
+            review_unresolved_B.update({k: k2i_B.get(k) for k in still_unresolved_B})
            
             prov_confirmed_keys_B_raw = (resB_add or {}).get("confirmed_keys")
             prov_skipped_keys_B_raw = (resB_add or {}).get("skipped_keys")
@@ -2756,6 +2810,8 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
                     record_success(b, feature, success_B, pair=pair_key, cfg=cfg, instance=b_cfg.get("_cw_provider_instance"))
                     clear_unresolved(b, feature, success_B, instance=b_cfg.get("_cw_provider_instance"))
                     unresolved_new_B_total = max(0, unresolved_new_B_total - len(set(success_B) & set(still_unresolved_B)))
+                    for k in success_B:
+                        review_unresolved_B.pop(k, None)
                     resolved_B = [k for k in success_B if k in unresolved_before_B]
                     if resolved_B:
                         _emit_item_resolutions(emit, b, feature, pair_key, resolved_B, k2i_B, instance=b_cfg.get("_cw_provider_instance"))
@@ -3034,8 +3090,16 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
     errors_total = int(resA_upd.get("errors", 0)) + int(resB_upd.get("errors", 0)) + \
                    int(resA_add.get("errors", 0)) + int(resB_add.get("errors", 0)) + \
                    int(resA_rem.get("errors", 0)) + int(resB_rem.get("errors", 0))
-    unresolved_A_total = int(unresolved_new_A_total) + int(remove_unresolved_A)
-    unresolved_B_total = int(unresolved_new_B_total) + int(remove_unresolved_B)
+    a_instance, b_instance = a_cfg.get("_cw_provider_instance"), b_cfg.get("_cw_provider_instance")
+    unresolved_A_total = max(0, int(unresolved_new_A_total) + int(remove_unresolved_A)
+                             - _account_reviewed(feature, a, a_instance, review_unresolved_A, "unresolved",
+                                                 uncounted=repeat_unresolved_A, dry_run=dry_run_flag))
+    unresolved_B_total = max(0, int(unresolved_new_B_total) + int(remove_unresolved_B)
+                             - _account_reviewed(feature, b, b_instance, review_unresolved_B, "unresolved",
+                                                 uncounted=repeat_unresolved_B, dry_run=dry_run_flag))
+    blocked_total = max(0, int(blocked_total)
+                        - _account_reviewed(feature, a, a_instance, review_blocked_A, "blocked", dry_run=dry_run_flag)
+                        - _account_reviewed(feature, b, b_instance, review_blocked_B, "blocked", dry_run=dry_run_flag))
     unresolved_total = unresolved_A_total + unresolved_B_total
 
     return {

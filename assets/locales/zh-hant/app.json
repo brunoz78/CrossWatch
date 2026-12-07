@@ -23,6 +23,11 @@
       "app": "介面與安全性",
       "maintenance": "維護"
     },
+    "toolsMenu": {
+      "activity": "活動",
+      "data": "資料",
+      "backup": "備份"
+    },
     "pages": {
       "analyzer": "分析器",
       "events": "事件",
@@ -45,14 +50,16 @@
     "account": {
       "profileFallback": "個人檔案",
       "myProfile": "我的個人檔案",
+      "myHistory": "我的觀看紀錄",
       "helpAbout": "說明與關於",
       "aboutCrossWatch": "關於 CrossWatch",
       "openMenu": "開啟個人檔案選單"
     },
     "mobile": {
       "shortcutsTitle": "導覽捷徑",
-      "shortcutsHint": "{{fixed}}、更多和個人檔案固定不變。請為此瀏覽器選擇兩個捷徑。",
+      "shortcutsHint": "{{fixed}}、更多和個人檔案固定不變。最多可為此瀏覽器新增兩個捷徑。",
       "shortcutLabel": "捷徑 {{n}}",
+      "noShortcut": "無",
       "menu": "選單",
       "label": "行動版導覽",
       "home": "首頁",
@@ -233,11 +240,6 @@
       "latestRatings": "最新評分",
       "refreshLatestRatings": "重新整理最新評分",
       "refreshRecentScrobble": "重新整理最近的播放紀錄回報",
-      "recentProgress": "最近播放進度",
-      "refreshRecentProgress": "重新整理最近播放進度",
-      "recentPlaylists": "最近播放清單",
-      "refreshRecentPlaylists": "重新整理最近播放清單",
-      "syncType": "同步",
       "switchCompact": "將 {{name}} 切換為精簡模式",
       "switchHorizontal": "將 {{name}} 切換為水平模式",
       "switchPoster": "將 {{name}} 切換為海報檢視",
@@ -248,8 +250,6 @@
       "sinks": "接收端：{{list}}",
       "noScrobbleRoute": "沒有播放紀錄回報路由",
       "noScrobbleSinks": "沒有播放紀錄回報接收端",
-      "percentProgress": "進度 {{percent}}",
-      "progressSync": "播放進度同步",
       "rated": "評分 {{value}}",
       "mobileHint": "選擇要在此裝置的行動版儀表板上顯示的內容。桌面版設定會分開保存。",
       "mainHint": "媒體小工具位於「我的媒體中心」。主頁專注於同步活動。",
@@ -260,10 +260,6 @@
         "ratingsCopy": "你的評分和分數會顯示在這裡。",
         "scrobbleTitle": "尚無播放紀錄回報",
         "scrobbleCopy": "來自你服務的最近播放紀錄回報會顯示在這裡。",
-        "progressTitle": "尚無播放進度同步",
-        "progressCopy": "續播位置的同步活動會顯示在這裡。",
-        "playlistsTitle": "尚無播放清單同步",
-        "playlistsCopy": "最近的播放清單同步活動會顯示在這裡。",
         "watchlistTitle": "待看清單尚無項目",
         "watchlistCopy": "已同步的待看清單作品會顯示在這裡。",
         "errorTitle": "無法載入此小工具",
@@ -297,21 +293,15 @@
         "watcher": "播放監控",
         "generic": "活動"
       },
-      "playlistActivity": "播放清單活動",
-      "playlistSync": "播放清單同步",
       "links": {
         "history": "開啟已同步的觀看紀錄",
         "scrobbles": "開啟所有播放紀錄回報",
-        "ratings": "開啟所有評分",
-        "progress": "檢視所有播放進度",
-        "playlists": "檢視所有播放清單"
+        "ratings": "開啟所有評分"
       },
       "loadError": {
         "history": "無法載入最近觀看紀錄。",
         "ratings": "無法載入最新評分。",
-        "scrobble": "無法載入最近的播放紀錄回報。",
-        "progress": "無法載入最近播放進度。",
-        "playlists": "無法載入最近播放清單。"
+        "scrobble": "無法載入最近的播放紀錄回報。"
       },
       "loadMoreFailed": "無法載入更多項目。",
       "shrink": "縮小 {{name}}",
@@ -322,7 +312,6 @@
     },
     "pages": {
       "playlistsFailed": "播放清單載入失敗。請重新整理頁面後再試一次。",
-      "trackerFailed": "追蹤器載入失敗。請重新整理頁面後再試一次。",
       "backupsFailed": "備份與還原載入失敗。請重新整理頁面後再試一次。",
       "maintenanceLoading": "正在載入維護工具...",
       "maintenanceFailed": "維護工具載入失敗。請重新整理頁面後再試一次。",
@@ -414,7 +403,6 @@
       "media": "媒體",
       "failedScrobble": "播放紀錄回報失敗",
       "allLoaded": "已全部載入",
-      "playbackProgress": "播放進度",
       "loading": "正在載入播放紀錄回報...",
       "loadFailed": "無法載入最近的播放紀錄回報。",
       "dialog": "活動日誌",
@@ -462,7 +450,11 @@
       "ready": "準備同步",
       "upToDate": "全部都是最新的",
       "nextStartsHere": "你的下一次同步從這裡開始。",
-      "preparing": "正在準備你已連線的服務。"
+      "preparing": "正在準備你已連線的服務。",
+      "unresolved_one": "{{count}} 項未解決",
+      "unresolved_other": "{{count}} 項未解決",
+      "unresolvedTip_one": "{{count}} 項無法寫入目標。詳情請查看同步日誌。",
+      "unresolvedTip_other": "{{count}} 項無法寫入目標。詳情請查看同步日誌。"
     },
     "banner": {
       "scheduler": "排程",
@@ -496,10 +488,10 @@
         "down": "離線"
       },
       "pairs": {
-        "noneAssigned": "同步配對\\n狀態：未指派",
-        "noneConfigured": "同步配對\\n狀態：未設定\\n建立同步配對以啟用同步",
-        "disabled": "同步配對\\n狀態：可用但已停用\\n已設定：{{total}}\\n已啟用：0",
-        "active": "同步配對\\n狀態：使用中\\n已啟用：{{active}} / {{total}}"
+        "noneAssigned": "同步配對\n狀態：未指派",
+        "noneConfigured": "同步配對\n狀態：未設定\n建立同步配對以啟用同步",
+        "disabled": "同步配對\n狀態：可用但已停用\n已設定：{{total}}\n已啟用：0",
+        "active": "同步配對\n狀態：使用中\n已啟用：{{active}} / {{total}}"
       },
       "nextRun": "下次執行 {{time}}",
       "sched": {
@@ -522,8 +514,8 @@
       "webhookStreams_one": "事件回呼 • {{count}} 個使用中串流",
       "webhookStreams_other": "事件回呼 • {{count}} 個使用中串流",
       "webhookListening": "事件回呼監聽中",
-      "healthChecking": "CrossWatch 健康狀態\\n狀態：檢查中",
-      "healthUp": "CrossWatch 健康狀態\\n狀態：正常",
+      "healthChecking": "CrossWatch 健康狀態\n狀態：檢查中",
+      "healthUp": "CrossWatch 健康狀態\n狀態：正常",
       "statusDown": "狀態：離線",
       "response": "回應：{{status}}"
     },
@@ -575,6 +567,19 @@
       "hideScores": "隱藏評分",
       "showingRange": "顯示第 {{start}}–{{end}} 個，共 {{total}} 個",
       "filterOn": "依{{label}}篩選"
+    },
+    "rows": {
+      "watched": "已看",
+      "scrobbled": "已播放紀錄回報",
+      "rated": "已評分",
+      "rating": "評分",
+      "on": "位於",
+      "progress": "播放進度",
+      "timeLeft": "剩餘時間",
+      "showProgress_one": "已看 {{count}} 集 · 最近 {{episode}}",
+      "showProgress_other": "已看 {{count}} 集 · 最近 {{episode}}",
+      "episodesWatched_one": "已看 {{count}} 集",
+      "episodesWatched_other": "已看 {{count}} 集"
     },
     "history": {
       "title": "觀看紀錄",
@@ -680,7 +685,9 @@
         "quickAdd": "快速新增按鈕",
         "quickAddHint": "顯示一個捷徑，用來手動新增你看過的內容。",
         "intro": "選擇媒體的顯示方式。",
-        "mediaDetailsHint": "選擇在主頁和媒體中心顯示完整或精簡卡片。"
+        "mediaDetailsHint": "選擇在主頁和媒體中心顯示完整或精簡卡片。",
+        "themeHint": "儲存在你的帳戶中，在每台裝置上都生效。",
+        "themeDefault": "預設"
       },
       "timezone": "時區",
       "timezoneHint": "用於日期以及按日／月分組。",
@@ -730,10 +737,24 @@
       "nextDays": "接下來幾天",
       "upcoming30": "未來 30 天內即將播出的集數",
       "recentWatchlist": "最近加入待看清單",
+      "featureTitle": "突出顯示 {{title}}",
       "recentActivity": "最近活動",
       "noProgress": "尚無最近的播放進度。",
       "watchlistTitles": "待看清單作品",
-      "noWatchlist": "待看清單尚無項目。"
+      "noWatchlist": "待看清單尚無項目。",
+      "airedLeft_one": "還有 {{count}} 集已播出",
+      "airedLeft_other": "還有 {{count}} 集已播出",
+      "upNext": "接下來",
+      "watchedAgo": "{{time}}觀看",
+      "trendingTitle": "本週熱門",
+      "trendingNote": "待看清單還是空的 · TMDB 熱門",
+      "trendingMovies": "電影",
+      "trendingShows": "劇集",
+      "trendingType": "熱門類型",
+      "showTrending": "顯示熱門作品",
+      "showActivity": "顯示最近活動",
+      "addTitleWatchlist": "將 {{title}} 加入待看清單",
+      "trendingUnavailable": "暫時無法取得熱門作品。"
     },
     "collection": {
       "title": "收藏",
@@ -868,6 +889,7 @@
     "refresh": {
       "savedData": "無法重新整理 · 顯示已儲存的資料",
       "lastChecked": "上次檢查 {{age}}",
+      "savedUpdating": "顯示 {{age}} 儲存的資料 · 正在重新整理",
       "checking": "正在檢查更新",
       "providersChecked": "服務上次檢查：{{time}}",
       "savedChecked": "已儲存資料上次檢查：{{time}}",
@@ -1050,7 +1072,6 @@
       "allResponding": "全部都有回應"
     },
     "filters": {
-      "title": "篩選與顯示",
       "close": "關閉篩選",
       "removeNamed": "移除 {{name}} 篩選",
       "providersLoading": "服務載入中",
@@ -1457,7 +1478,6 @@
       "addHint": "帳號、配對和選用的登入。",
       "unnamed": "未命名",
       "newProfile": "新的個人檔案",
-      "loginOn": "登入",
       "sections": "個人檔案區段",
       "steps": "步驟",
       "profileName": "個人檔案名稱",
@@ -1546,7 +1566,6 @@
         "linked": "已連結",
         "linkedTo": "已連結到 {{name}}",
         "viewAs": "以 {{name}} 身分檢視",
-        "profiles": "個人檔案",
         "deleteWithLogin": "刪除個人檔案和登入",
         "confirmDelete": "確認刪除"
       }
@@ -1585,6 +1604,8 @@
       "removingFrom_other": "正在從 {{n}} 個服務個人檔案移除...",
       "watchedTimes_one": "已看 {{count}} 次",
       "watchedTimes_other": "已看 {{count}} 次",
+      "rewatchThisPlay": "本次",
+      "rewatchEarlier": "另有 {{count}} 次更早",
       "completed": "已完成",
       "failed": "失敗"
     },
@@ -1595,7 +1616,6 @@
       "pick": "選擇一個標題，查看它儲存在哪裡",
       "accounts": "帳號",
       "attention": "需要注意",
-      "missingCount": "缺少 {{count}}",
       "missingOn": "{{name}} 上缺少",
       "namesMore": "{{names}} 以及另外 {{count}} 個",
       "differences": "差異",
@@ -1626,7 +1646,58 @@
       "sortOldest": "最早優先",
       "sortLowestRated": "評分最低",
       "add": "新增",
-      "complete": "沒有缺少"
+      "whereSaved": "儲存位置"
+    },
+    "fixMatch": {
+      "saved_one": "已修正 {{count}} 筆紀錄的配對",
+      "saved_other": "已修正 {{count}} 筆紀錄的配對",
+      "notFound": "此帳戶沒有該標題的紀錄。"
+    },
+    "accounts": {
+      "button": "選擇帳戶",
+      "title": "顯示的帳戶",
+      "intro": "選擇 {{tab}} 包含哪些帳戶。同步和編輯器不受影響。",
+      "none": "還沒有帳戶在這裡有資料。",
+      "saved": "已儲存。{{tab}} 現在顯示所選帳戶。"
+    },
+    "journal": {
+      "summary": "觀看紀錄摘要",
+      "plays": "次播放",
+      "titles": "部作品",
+      "activeDays": "觀看天數",
+      "currentStreak": "目前連續",
+      "longestStreak": "最長連續",
+      "bestDay": "最佳一天",
+      "movies": "電影",
+      "episodes": "劇集",
+      "days_one": "{{count}} 天",
+      "days_other": "{{count}} 天",
+      "unavailable": "無法取得摘要",
+      "intro": "每次播放和重看，最新的在前。",
+      "search": "搜尋觀看紀錄",
+      "backToNewest": "回到最新",
+      "backToTop": "回到頂部",
+      "updating": "正在更新…",
+      "bingeCount_one": "{{count}} 集",
+      "bingeCount_other": "{{count}} 集",
+      "showEpisodes": "顯示劇集",
+      "hideEpisodes": "隱藏劇集",
+      "milestoneFirst": "第一次觀看",
+      "milestonePlays": "第 {{count}} 次觀看",
+      "milestoneStreak": "新的最長連續 · {{days}}",
+      "milestoneFirstAnime": "第一部動畫",
+      "period": "時間段",
+      "periodWeek": "週",
+      "periodMonth": "月",
+      "periodYear": "年",
+      "periodLastWeek": "最近 7 天",
+      "periodEarlier": "更早",
+      "periodLater": "更晚",
+      "periodSummary": "{{start}} 至 {{end}} 的播放",
+      "periodCompare": "上一時間段：{{plays}}",
+      "periodMore": "另外 {{count}} 個",
+      "periodEmpty": "此時間段內沒有觀看紀錄",
+      "periodOpenMonth": "開啟{{month}}"
     }
   },
   "auth": {

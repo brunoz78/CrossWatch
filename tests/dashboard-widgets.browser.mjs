@@ -50,10 +50,10 @@ for(const [profile,width,theme='flat-dark'] of [[true,1440],[true,390],[false,14
     if(url.pathname.startsWith('/api/')) {
       queries.push({path:url.pathname,params:Object.fromEntries(url.searchParams)});
       let json={ok:true};
-      if(url.pathname==='/api/config') json={ui:{show_watchlist_preview:false,show_recent_progress_widget:true,show_recent_playlists_widget:true},pairs:[]};
+      if(url.pathname==='/api/config') json={ui:{show_watchlist_preview:false},pairs:[]};
       if(url.pathname==='/api/dashboard/widgets') {
         const items=state.empty?[]:Array.from({length:8},(_,i)=>({title:['The Institute','House of the Dragon','A Story of Derry'][i%3],tmdb:String(i+1),type:'episode',art_type:'tv',episode_label:'S02E01',year:2026,rating:8,progress:65,sort_epoch:1794568000,method:'watcher',source:{provider:'PLEX',instance:'default'},targets:[{provider:'TRAKT',instance:'default'}],sources:[{provider:'CROSSWATCH',instance:'default'}]}));
-        json={ok:true,...Object.fromEntries(['recent_history','latest_ratings','recent_scrobble','recent_progress','recent_playlists'].map(key=>[key,{items,total:items.length}]))};
+        json={ok:true,...Object.fromEntries(['recent_history','latest_ratings','recent_scrobble'].map(key=>[key,{items,total:items.length}]))};
       }
       return route.fulfill({json});
     }
@@ -87,35 +87,22 @@ for(const [profile,width,theme='flat-dark'] of [[true,1440],[true,390],[false,14
       assert.equal(refresh.width,count.height);
       assert.equal(await page.locator('#recent-history-refresh').evaluate(el=>getComputedStyle(el,'::after').top),'-8px');
     }
-    for(const id of ['recent-history-list','latest-ratings-grid','recent-scrobble-list','recent-progress-list','recent-playlists-list']) {
-      assert.equal(await page.locator(`#${id} .cw-hub-widget-row`).count(),3);
+    for(const id of ['recent-history-list','latest-ratings-grid','recent-scrobble-list']) {
+      assert.equal(await page.locator(`#${id} > :not(.cw-hub-widget-more)`).count(),3,id);
       assert.equal(await page.locator(`#${id} .cw-hub-widget-more`).count(),1);
     }
-    assert.equal(await page.locator('#recent-history-widget').evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)');
-    assert.ok(await page.locator('#recent-scrobble-list [data-ia-ref]').count()>0);
-    const providerArt=await page.locator('#recent-scrobble-list [data-ia-ref] img').first().boundingBox();
-    assert.ok(providerArt.width>0 && providerArt.height>0);
-    const art=await first.locator('.cw-hub-widget-art').boundingBox();
-    assert.equal(art.width,88);
-    assert.equal(art.height,56);
-    assert.equal(await first.locator('.cw-hub-widget-title strong').evaluate(el=>getComputedStyle(el).fontWeight),'500');
-    assert.equal(await page.locator('#latest-ratings-grid .cw-rating-grid-score').count(),0);
-    assert.equal(await page.locator('#latest-ratings-grid .cw-hub-widget-rating').first().innerText(),'8/10');
-    assert.equal(await first.innerText().then(text=>(text.match(/S02E01/g)||[]).length),1);
+    assert.notEqual(await page.locator('#recent-history-widget').evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)');
+    assert.equal(await page.locator('#latest-ratings-grid .cw-rating-grid-score').count(),3);
+    const art=await first.locator('.cw-history-thumb').boundingBox();
+    assert.ok(width>=760 ? art.width>88 && art.height>56 : art.width>=80 && art.height>=80,JSON.stringify(art));
+    const heights=await page.locator('#recent-history-widget,#latest-ratings-widget,#recent-scrobble-widget').evaluateAll(nodes=>nodes.map(node=>Math.round(node.getBoundingClientRect().height)));
+    if(width>=760) assert.equal(new Set(heights).size,1,JSON.stringify(heights));
     assert.equal(await page.locator('#recent-history-widget .cw-dash-layout-controls').isVisible(),false);
-    await page.locator('#recent-history-widget').hover();
-    assert.equal(await page.locator('#recent-history-widget .cw-dash-layout-controls').isVisible(),false);
-    await first.locator('[data-ia-ref]').first().click();
-    assert.deepEqual(await page.evaluate(()=>window.__action),{feature:'history',title:'The Institute'});
-    assert.equal(await page.evaluate(()=>window.__opened),undefined);
-    await first.locator('.cw-hub-widget-title').click();
+    await first.locator('.cw-history-thumb').click();
     assert.equal(await page.evaluate(()=>window.__opened.title),'The Institute');
     assert.ok(queries.filter(q=>q.path==='/api/dashboard/widgets').every(q=>Number(q.params.history_limit)<=3));
-    await page.locator('[data-cw-dashboard-layout="customize"]').click();
-    assert.equal(await page.locator('#recent-history-widget .cw-dash-layout-controls').isVisible(),true);
-    await page.locator('[data-cw-dashboard-layout="customize"]').click();
+    assert.equal(await page.locator('.cw-dashboard-layout-toolbar').count(),0);
   } else {
-    assert.equal(await page.locator('.cw-hub-widget-row').count(),0);
     assert.equal(await page.locator('#recent-history-list .cw-history-widget-item').count(),6);
     assert.equal(await page.locator('#latest-ratings-grid .cw-rating-grid-score').count(),8);
     assert.ok(queries.some(q=>Number(q.params.history_limit)===6));

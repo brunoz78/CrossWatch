@@ -3,13 +3,14 @@
 /* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 
 const viewURL = new URL('./index.js', import.meta.url);
-viewURL.searchParams.set('v', new URL(import.meta.url).searchParams.get('v') || window.APP_VERSION || '1');
+viewURL.searchParams.set('v', globalThis.window?.APP_VERSION || globalThis.window?.__CW_VERSION__ || new URL(import.meta.url).searchParams.get('v') || '1');
 const { default: EventsView } = await import(viewURL.href);
 
 export function readEventsRoute(hash = window.location.hash) {
   const query = new URLSearchParams(String(hash).split('?')[1] || '');
-  const props = Object.fromEntries(['groupId', 'runId', 'domain', 'visibility', 'mode', 'returnTo'].map(key => [key, query.get(key) || '']));
+  const props = Object.fromEntries(['groupId', 'runId', 'domain', 'visibility', 'mode', 'eventType', 'returnTo'].map(key => [key, query.get(key) || '']));
   if (!/^\d+$/.test(props.groupId)) props.groupId = '';
+  if (!/^[a-z_]+$/.test(props.eventType)) props.eventType = '';
   return props;
 }
 

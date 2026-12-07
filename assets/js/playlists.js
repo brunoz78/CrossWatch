@@ -119,6 +119,9 @@
     publish: (instance, listId) => request(`${BASE}/published`, { method: "POST", body: JSON.stringify({ instance, list_id: listId }) }),
     publishKey: (id) => request(`${BASE}/published/${encodeURIComponent(id)}/key`, { method: "POST" }),
     unpublish: (id) => request(`${BASE}/published/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    exclusions: () => request(`${BASE}/exclusions`),
+    excludeAdd: (body) => request(`${BASE}/exclusions`, { method: "POST", body: JSON.stringify(body) }),
+    excludeRemove: (keys) => request(`${BASE}/exclusions/remove`, { method: "POST", body: JSON.stringify({ keys }) }),
   };
 
   const $ = (sel, root) => (root || document).querySelector(sel);
@@ -140,8 +143,13 @@
   };
   const ruleLabel = (key) => key === "one_way" ? T("playlists.enums.oneWay") : key === "bidirectional" ? T("playlists.enums.bidirectional") : titleize(key);
   const titleize = (v) => String(v || "").replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
-  const timeText = (ts) => ts ? new Date(Number(ts) * 1000).toLocaleString(LOCALE()) : T("playlists.never");
-  const compactTime = (ts) => ts ? new Date(Number(ts) * 1000).toLocaleString(LOCALE()) : "-";
+  const CLOCK_FORMAT = { year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" };
+  const clockText = (ts) => {
+    const date = new Date(Number(ts) * 1000);
+    return window.CW?.ProfileDateTime?.format?.(date, CLOCK_FORMAT) ?? date.toLocaleString(LOCALE(), CLOCK_FORMAT);
+  };
+  const timeText = (ts) => ts ? clockText(ts) : T("playlists.never");
+  const compactTime = (ts) => ts ? clockText(ts) : "-";
   const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 
@@ -150,6 +158,7 @@
     endpoints: [],
     mappings: [],
     rulesets: [],
+    exclusions: [],
     overview: {},
     activity: [],
     advanced: (() => { try { return localStorage.getItem("cw.playlists.advanced") === "1"; } catch { return false; } })(),
@@ -316,6 +325,30 @@
     `;
   }
 
+  function instanceName(provider, instance) {
+    const id = String(instance || "default");
+    const label = String(window.CW?.ProviderMeta?.instanceLabel?.(provider, id) || "").trim();
+    if (id.toLowerCase() === "default" && (!label || label === T("connections.defaultInstance"))) return "";
+    return label || id;
+  }
+
+  function accountText(provider, instance, label) {
+    return [label || providerLabel(provider), instanceName(provider, instance)].filter(Boolean).join(" · ");
+  }
+
+  function instanceOptions(provider, list) {
+    return list.map((x) => ({ value: x, label: instanceName(provider, x) || T("connections.defaultInstance") }));
+  }
+
+  function accountOptionData(value, option) {
+    const provider = option?.dataset?.provider || "";
+    return provider ? window.CW?.ProfileSelect?.providerOption?.(provider, option) || {} : { label: option?.textContent || "" };
+  }
+
+  function enhanceAccountSelect(select) {
+    if (select) window.CW?.ProfileSelect?.enhanceProvider?.(select, { getOptionData: accountOptionData, sortAlphabetically: false });
+  }
+
   function instancesFor(provider) {
     return state.providers.filter((p) => p.configured && p.provider === String(provider || "").toUpperCase()).map((p) => p.instance || "default");
   }
@@ -413,6 +446,7 @@
 
   function endpointStatus(endpoint) {
     if (!endpoint.playlist_id) return `<span class="pl-state warn"><span class="material-symbols-rounded" aria-hidden="true">warning</span>${TH("playlists.status.incomplete")}</span>`;
+    if (endpoint.missing) return `<span class="pl-state warn"><span class="material-symbols-rounded" aria-hidden="true">warning</span>${TH("playlists.status.missing")}</span>`;
     return `<span class="pl-state ok"><span class="material-symbols-rounded" aria-hidden="true">check_circle</span>${TH("playlists.status.connected")}</span>`;
   }
 
@@ -495,7 +529,7 @@
   function listRef(ep, fallback) {
     if (!ep || !ep.provider) return `<div class="pl-muted">${esc(fallback || "-")}</div>`;
     const profile = String(ep.instance || "default");
-    const sub = [ep.provider_label || providerLabel(ep.provider), profile !== "default" ? profile : ""].filter(Boolean).join(" · ");
+    const sub = accountText(ep.provider, profile, ep.provider_label);
     return `<div class="pl-provider">${icon(ep.provider)}<div><div class="pl-main-text">${esc(ep.playlist_name || ep.playlist_id || ep.name || "-")}</div><div class="pl-muted">${esc(sub)}</div></div></div>`;
   }
 
@@ -513,7 +547,7 @@
   function renderListsSimple() {
     if (state.loading && !state.loaded) return renderSkeleton(T("playlists.loadingLists"));
     if (!state.endpoints.length) {
-      return `<div class="pl-empty"><strong>${TH("playlists.noLists")}</strong><span>${TH("playlists.noListsHint")}</span></div>`;
+      return emptyState(TH("playlists.noLists"), TH("playlists.noListsHint"), "playlist_add");
     }
     const rows = state.endpoints.map((ep) => {
       const usedBy = state.mappings.filter((m) => mappingUsesEndpoint(m, ep.id)).length;
@@ -521,8 +555,8 @@
       return `
         <tr>
           <td>${listRef(ep)}</td>
-          <td><span class="pl-pill type">${esc(listTypeLabel(ep))}</span>${ep.playlist_id ? "" : ` ${endpointStatus(ep)}`}</td>
-          <td><div class="pl-muted">${ep.item_count != null ? `${esc(ep.item_count)} items<br>` : ""}${refreshing ? T("playlists.refreshing") : ep.last_synced ? TH("playlists.checkedAt", {time: timeText(ep.last_synced)}) : T("playlists.notChecked")}</div></td>
+          <td><div class="pl-type-cell"><span class="pl-pill type">${esc(listTypeLabel(ep))}</span>${ep.playlist_id && !ep.missing ? "" : endpointStatus(ep)}</div></td>
+          <td><div class="pl-muted">${ep.item_count != null && !ep.missing ? `${esc(ep.item_count)} items<br>` : ""}${refreshing ? T("playlists.refreshing") : ep.last_synced ? TH("playlists.checkedAt", {time: timeText(ep.last_synced)}) : T("playlists.notChecked")}</div></td>
           <td>
             <div class="pl-actions">
               ${actionButton("endpoint-sync", ep.id, refreshing ? T("playlists.refreshRunning") : T("playlists.refreshList"), "refresh", "refresh", refreshing ? "running" : "", refreshing)}
@@ -547,7 +581,7 @@
     if (state.loading && !state.loaded) return renderSkeleton(T("playlists.loadingSyncs"));
     if (!state.mappings.length) {
       const need = state.endpoints.length < 2;
-      return `<div class="pl-empty"><strong>${TH("playlists.noSyncs")}</strong><span>${TH("playlists.noSyncsHint")}</span></div>`;
+      return emptyState(TH("playlists.noSyncs"), TH("playlists.noSyncsHint"), "sync_alt");
     }
     const rows = state.mappings.map((m) => {
       const src = endpointById(m.source_endpoint) || m.source || {};
@@ -596,17 +630,25 @@
     return T("playlists.ago.days", {count: days});
   }
 
+  const emptyState = (title, hint, glyph) => `<div class="cw-page-empty is-compact" role="status"><span class="cw-page-empty-art" aria-hidden="true"><span class="material-symbols-rounded">${glyph}</span></span><span class="cw-page-empty-text"><strong>${title}</strong>${hint ? `<span>${hint}</span>` : ""}</span></div>`;
+
   function heroSummary() {
     const published = ((state.published && state.published.lists) || []).filter((row) => row.feed).length;
     const last = Math.max(0, ...state.mappings.map((m) => Number((m.last_result && m.last_result.finished_at) || 0)));
-    const seg = (value, label, extra = "") => `<div class="cw-editor-hero-seg ${extra}"><strong>${esc(value)}</strong><span>${esc(label)}</span></div>`;
+    const stat = (value, label) => `<div class="cw-hub-records-stat"><strong>${esc(value)}</strong><span>${esc(label)}</span></div>`;
     return `
-      ${seg(state.loaded ? state.mappings.length : "-", T("playlists.hero.syncs", {count: state.mappings.length}), "cw-editor-hero-count")}
-      ${seg(state.loaded ? state.endpoints.length : "-", T("playlists.hero.lists", {count: state.endpoints.length}), "cw-editor-hero-count")}
-      ${seg(state.loaded ? published : "-", T("playlists.hero.published"), "cw-editor-hero-count")}
-      <div class="cw-editor-hero-seg cw-editor-hero-sync"><span>${TH("playlists.synced")}</span><strong>${esc(agoText(last))}</strong></div>
-      <button class="cw-editor-refresh" id="pl-hero-refresh" type="button" data-action="hero-refresh" title="${TH("playlists.refreshPlaylists")}" aria-label="${TH("playlists.refreshPlaylists")}"><span class="material-symbols-rounded" aria-hidden="true">refresh</span></button>
-      <button class="cw-editor-hero-seg pl-hero-toggle" id="pl-advanced-toggle" type="button" data-action="toggle-advanced" title="${state.advanced ? T("playlists.backToSimple") : T("playlists.showAdvanced")}"><span class="material-symbols-rounded" aria-hidden="true">${state.advanced ? "view_agenda" : "tune"}</span><span>${state.advanced ? T("playlists.simple") : T("playlists.advanced")}</span></button>
+      <div class="cw-hub-summary-metrics">
+        ${stat(state.loaded ? state.mappings.length : "-", T("playlists.hero.syncs", {count: state.mappings.length}))}
+        ${stat(state.loaded ? state.endpoints.length : "-", T("playlists.hero.lists", {count: state.endpoints.length}))}
+        ${stat(state.loaded ? published : "-", T("playlists.hero.published"))}
+      </div>
+      <div class="cw-hub-summary-tools">
+        <span role="status">${esc(`${T("playlists.synced")}: ${agoText(last)}`)}</span>
+        <button class="cw-btn cw-editor-refresh" id="pl-hero-refresh" type="button" data-action="hero-refresh" title="${TH("playlists.refreshPlaylists")}" aria-label="${TH("playlists.refreshPlaylists")}"><span class="material-symbols-rounded" aria-hidden="true">refresh</span><span>${TH("common.actions.refresh")}</span></button>
+      </div>
+      <div class="cw-hub-summary-tools">
+        <button class="cw-btn pl-hero-toggle" id="pl-advanced-toggle" type="button" data-action="toggle-advanced" title="${state.advanced ? TH("playlists.backToSimple") : TH("playlists.showAdvanced")}"><span class="material-symbols-rounded" aria-hidden="true">${state.advanced ? "view_agenda" : "tune"}</span><span>${state.advanced ? TH("playlists.simple") : TH("playlists.advanced")}</span></button>
+      </div>
     `;
   }
 
@@ -634,7 +676,7 @@
             <div class="pl-sub cw-page-hero-sub">${TH("playlists.subtitle")}</div>
           </div>
           <div class="pl-header-actions cw-page-hero-actions">
-            <div class="cw-editor-hero-summary" id="pl-hero-summary" aria-label="${TH("playlists.summaryLabel")}">${heroSummary()}</div>
+            <div class="cw-hub-summary" id="pl-hero-summary" aria-label="${TH("playlists.summaryLabel")}">${heroSummary()}</div>
           </div>
         </div>
         ${renderBanners()}
@@ -650,6 +692,7 @@
             <div class="pl-section-head">
               <div><div class="pl-section-title">${simple ? T("playlists.listSyncs") : T("playlists.mappings")}</div><div class="pl-section-sub">${simple ? T("playlists.listSyncsHint") : T("playlists.mappingsHint")}</div></div>
               <div class="pl-section-actions">
+                <button class="pl-btn small" type="button" id="pl-exclusions-btn" data-action="exclusions-open">${exclusionsButtonLabel()}</button>
                 ${simple ? `<button class="pl-btn small" data-action="activity-all">${TH("playlists.history")}</button>` : ""}
                 ${simple
                   ? `<button class="pl-btn small accent" data-action="sync-wizard" ${state.loaded ? "" : "disabled"}><span class="material-symbols-rounded" aria-hidden="true">add</span>${TH("playlists.newSync")}</button>`
@@ -695,7 +738,7 @@
     if (!state.advanced) return renderListsSimple();
     if (state.loading && !state.loaded) return renderSkeleton(T("playlists.loadingEndpoints"));
     if (!state.endpoints.length) {
-      return `<div class="pl-empty"><strong>${TH("playlists.noEndpoints")}</strong><span>${TH("playlists.noEndpointsHint")}</span></div>`;
+      return emptyState(TH("playlists.noEndpoints"), TH("playlists.noEndpointsHint"), "playlist_add");
     }
     const rows = state.endpoints.map((ep) => {
       const playlistType = endpointIsDiscovery(ep) ? "discovery" : (ep.playlist_type || ep.endpoint_type || ep.kind || ep.media_type || "playlist");
@@ -705,11 +748,11 @@
         <tr>
           <td>${endpointIdentity(ep)}</td>
           <td><div class="pl-provider">${icon(ep.provider)}<div><div class="pl-main-text">${esc(ep.provider_label || providerLabel(ep.provider))}</div><div class="pl-muted">${esc(ep.provider || "")}</div></div></div></td>
-          <td>${esc(ep.instance || "default")}</td>
+          <td>${esc(instanceName(ep.provider, ep.instance) || T("connections.defaultInstance"))}</td>
           <td><div class="pl-main-text">${esc(ep.playlist_name || ep.playlist_id || "-")}</div></td>
           <td><span class="pl-pill ${endpointIsDiscovery(ep) ? "run" : "type"}">${esc(titleize(playlistType))}</span></td>
           <td>${endpointStatus(ep)}</td>
-          <td><div class="pl-muted">${refreshing ? T("playlists.refreshing") : ep.last_synced ? TH("playlists.refreshedAt", {time: timeText(ep.last_synced)}) : T("playlists.notRefreshed")}${ep.item_count != null ? `<br>${esc(ep.item_count)} items` : ""}</div></td>
+          <td><div class="pl-muted">${refreshing ? T("playlists.refreshing") : ep.last_synced ? TH("playlists.refreshedAt", {time: timeText(ep.last_synced)}) : T("playlists.notRefreshed")}${ep.item_count != null && !ep.missing ? `<br>${esc(ep.item_count)} items` : ""}</div></td>
           <td>
             <div class="pl-actions">
               ${actionButton("endpoint-sync", ep.id, refreshing ? T("playlists.refreshRunning") : T("playlists.refreshEndpoint"), "refresh", "refresh", refreshing ? "running" : "", refreshing)}
@@ -738,7 +781,7 @@
     if (state.loading && !state.loaded) return renderSkeleton(T("playlists.loadingPublished"));
     const lists = (state.published && state.published.lists) || [];
     if (!lists.length) {
-      return `<div class="pl-empty"><strong>${TH("playlists.published.none")}</strong><span>${TH("playlists.published.noneHint")}</span></div>`;
+      return emptyState(TH("playlists.published.none"), TH("playlists.published.noneHint"), "publish");
     }
     const rows = lists.map((row) => {
       const key = `${row.instance}|${row.list_id}`;
@@ -749,7 +792,7 @@
       const deleteLabel = !row.can_delete ? T("playlists.published.cannotDelete") : used ? T("playlists.deleteListUsed", {count: used}) : T("playlists.deleteList");
       return `
         <tr>
-          <td><div class="pl-provider">${icon("CROSSWATCH")}<div><div class="pl-main-text">${esc(row.name || row.list_id)}</div><div class="pl-muted">${[row.item_count != null ? `${row.item_count} items` : "", row.instance && row.instance !== "default" ? row.instance : ""].filter(Boolean).map(esc).join(" · ")}</div></div></div></td>
+          <td><div class="pl-provider">${icon("CROSSWATCH")}<div><div class="pl-main-text">${esc(row.name || row.list_id)}</div><div class="pl-muted">${[row.item_count != null ? `${row.item_count} items` : "", instanceName("CROSSWATCH", row.instance)].filter(Boolean).map(esc).join(" · ")}</div></div></div></td>
           <td>${feed ? `<span class="pl-pill ok">${TH("playlists.published.isPublished")}</span>` : `<span class="pl-pill off">${TH("playlists.published.notPublished")}</span>`}</td>
           <td><div class="pl-muted">${read}</div></td>
           <td>
@@ -771,6 +814,98 @@
         </table>
       </div>
     `;
+  }
+
+  function exclusionIds(row) {
+    const links = [];
+    if (row.tmdb) links.push(`<a href="https://www.themoviedb.org/${row.type === "show" ? "tv" : "movie"}/${encodeURIComponent(row.tmdb)}" target="_blank" rel="noopener noreferrer">TMDB ${esc(row.tmdb)}</a>`);
+    if (row.imdb) links.push(`<a href="https://www.imdb.com/title/${encodeURIComponent(row.imdb)}/" target="_blank" rel="noopener noreferrer">IMDb ${esc(row.imdb)}</a>`);
+    return links.join(" · ");
+  }
+
+  function renderExclusions() {
+    const list = (state.exclusions || []).slice().sort((a, b) => Number(b.added_at || 0) - Number(a.added_at || 0));
+    if (!list.length) return emptyState(TH("playlists.exclusions.none"), TH("playlists.exclusions.noneHint"), "block");
+    const typeLabel = { movie: T("playlists.exclusions.movie"), show: T("playlists.exclusions.show") };
+    const rows = list.map((row) => `
+        <tr>
+          <td>${row.title ? `<strong>${esc(row.title)}</strong>${row.year ? ` <span class="pl-muted">${esc(row.year)}</span>` : ""}` : `<span class="pl-muted">${TH("playlists.exclusions.noTitle")}</span>`}</td>
+          <td>${esc(typeLabel[row.type] || "-")}</td>
+          <td>${exclusionIds(row)}</td>
+          <td><div class="pl-actions">${actionButton("exclude-remove", row.key, T("playlists.exclusions.remove"), "delete", "delete")}</div></td>
+        </tr>
+      `).join("");
+    return `
+      <div class="pl-table-wrap cw-page-table">
+        <table class="pl-exclusions-table">
+          <thead><tr><th>${TH("playlists.exclusions.colTitle")}</th><th>${TH("playlists.col.type")}</th><th>${TH("playlists.exclusions.colIds")}</th><th aria-label="${TH("playlists.col.actions")}">${TH("playlists.col.actions")}</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  function exclusionsButtonLabel() {
+    const count = (state.exclusions || []).length;
+    return `${TH("playlists.exclusions.title")}${count ? ` · ${esc(count)}` : ""}`;
+  }
+
+  function updateExclusionsButton() {
+    const btn = $("#pl-exclusions-btn");
+    if (btn) btn.innerHTML = exclusionsButtonLabel();
+  }
+
+  function openExclusionsModal(trigger) {
+    const body = `
+              <div class="pl-exclude-add">
+                <div class="pl-field"><label for="pl-exclude-input">${TH("playlists.exclusions.inputLabel")}</label><input id="pl-exclude-input" type="text" autocomplete="off" spellcheck="false" placeholder="${TH("playlists.exclusions.placeholder")}"></div>
+                <div class="pl-field"><label for="pl-exclude-type">${TH("playlists.exclusions.typeLabel")}</label><select id="pl-exclude-type"><option value="movie">${TH("playlists.exclusions.movie")}</option><option value="show">${TH("playlists.exclusions.show")}</option></select></div>
+                <button class="pl-btn" type="button" data-action="exclude-add"><span class="material-symbols-rounded" aria-hidden="true">block</span>${TH("playlists.exclusions.add")}</button>
+              </div>
+              <div class="pl-exclusions-list">${renderExclusions()}</div>
+    `;
+    openModal({ icon: "block", title: T("playlists.exclusions.title"), description: T("playlists.exclusions.hint"), body, trigger, width: "880px", cancelText: T("playlists.close") });
+    const modal = state.modal && state.modal.modal;
+    setTimeout(() => $("#pl-exclude-input", modal)?.focus(), 0);
+  }
+
+  async function addExclusions(btn) {
+    const root = $("#page-playlists");
+    const input = $("#pl-exclude-input", root);
+    const text = input ? input.value.trim() : "";
+    if (!text) { input?.focus(); return; }
+    btn.disabled = true;
+    try {
+      const res = await API.excludeAdd({ text, type: val("#pl-exclude-type", root) || "movie" });
+      state.exclusions = res.exclusions || [];
+      const invalid = res.invalid || [];
+      if (input) input.value = invalid.join(" ");
+      refreshSection(root, "exclusions");
+      updateExclusionsButton();
+      if (state.modal) {
+        state.modal.initial = snapshot($(".pl-dialog-body", state.modal.modal));
+        state.modal.dirty = false;
+      }
+      window.cxToast?.(invalid.length ? T("playlists.exclusions.invalid", {count: invalid.length}) : T("playlists.exclusions.added", {count: Number(res.added || 0)}));
+    } catch (err) {
+      const full = err && err.data && err.data.error === "exclusions_full";
+      window.cxToast?.(full ? T("playlists.exclusions.full", {max: err.data.max}) : err && err.message ? err.message : T("playlists.exclusions.failed"));
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function removeExclusion(key, btn) {
+    btn.disabled = true;
+    try {
+      const res = await API.excludeRemove([key]);
+      state.exclusions = res.exclusions || [];
+      refreshSection($("#page-playlists"), "exclusions");
+      updateExclusionsButton();
+    } catch (err) {
+      window.cxToast?.(err && err.message ? err.message : T("playlists.exclusions.failed"));
+      btn.disabled = false;
+    }
   }
 
   async function reloadPublished() {
@@ -795,6 +930,7 @@
         </div>
       </div>`;
     openModal({
+      icon: "publish",
       title: T("playlists.publishName", {name}),
       description: T("playlists.published.keyWarning"),
       width: "760px",
@@ -850,7 +986,7 @@
     if (state.loading && !state.loaded) return renderSkeleton(T("playlists.loadingMappings"));
     if (!state.mappings.length) {
       const need = state.endpoints.length < 2;
-      return `<div class="pl-empty"><strong>${TH("playlists.noMappings")}</strong><span>${TH(need ? "playlists.ui.needTwo" : "playlists.ui.createMapping")}</span></div>`;
+      return emptyState(TH("playlists.noMappings"), TH(need ? "playlists.ui.needTwo" : "playlists.ui.createMapping"), "sync_alt");
     }
     const rows = state.mappings.map((m) => {
       const src = endpointById(m.source_endpoint) || m.source || {};
@@ -904,7 +1040,7 @@
           }).join("")}</tbody>
         </table>
       </div>
-    ` : `<div class="pl-empty"><strong>${TH("playlists.activity.noRuns")}</strong><span>${TH("playlists.activity.noRunsHint")}</span></div>`;
+    ` : `${emptyState(TH("playlists.activity.noRuns"), TH("playlists.activity.noRunsHint"), "history")}`;
     return `
       <div class="pl-activity">
         <div class="pl-stats">
@@ -956,6 +1092,12 @@
   function wirePage(root) {
     if (!root.__plActionWired) {
       root.addEventListener("click", onPageClick);
+      root.addEventListener("keydown", (e) => {
+        if (e.key !== "Enter" || e.target.id !== "pl-exclude-input") return;
+        e.preventDefault();
+        const btn = $("[data-action='exclude-add']", root);
+        if (btn && !btn.disabled) addExclusions(btn);
+      });
       root.__plActionWired = true;
     }
   }
@@ -990,6 +1132,9 @@
       render($("#page-playlists"));
     }
     if (action.startsWith("publish-")) publishedAction(action, id, btn);
+    if (action === "exclusions-open") openExclusionsModal(btn);
+    if (action === "exclude-add") addExclusions(btn);
+    if (action === "exclude-remove") removeExclusion(id, btn);
   }
 
   function openConnections() {
@@ -1005,18 +1150,21 @@
     modal.className = "pl-modal";
     modal.innerHTML = `
       <div class="pl-dialog" role="dialog" aria-modal="true" aria-labelledby="pl-dialog-title" style="--modal-width:${esc(opts.width || "880px")}">
-        <div class="pl-dialog-head">
-          <div><div class="pl-dialog-title" id="pl-dialog-title">${esc(opts.title || "")}</div><div class="pl-dialog-sub">${esc(opts.description || "")}</div></div>
-          <button class="pl-btn icon" data-modal-close aria-label="${TH("playlists.close")}"><span class="material-symbols-rounded" aria-hidden="true">close</span></button>
-        </div>
+        <header class="cw-tool-head">
+          <span class="cw-tool-icon"><span class="material-symbols-rounded" aria-hidden="true">${esc(opts.icon || "queue_music")}</span></span>
+          <span class="cw-tool-titles"><h2 id="pl-dialog-title" tabindex="-1">${esc(opts.title || "")}</h2>${opts.description ? `<p>${esc(opts.description)}</p>` : ""}</span>
+          <button class="cw-tool-close" type="button" data-modal-close aria-label="${TH("playlists.close")}" title="${TH("playlists.close")}"><span class="material-symbols-rounded" aria-hidden="true">close</span></button>
+        </header>
         <div class="pl-dialog-body">
           <div class="pl-dialog-error" data-modal-error></div>
           ${opts.body || ""}
         </div>
-        <div class="pl-dialog-foot">
-          <button class="pl-btn" data-modal-cancel>${esc(opts.cancelText || T("playlists.cancel"))}</button>
-          ${opts.primaryText ? `<button class="pl-btn primary" data-modal-primary>${esc(opts.primaryText)}</button>` : ""}
-        </div>
+        <footer class="cw-tool-foot">
+          <div class="cw-tool-foot-end">
+            <button class="cw-btn" type="button" data-modal-cancel>${esc(opts.cancelText || T("playlists.cancel"))}</button>
+            ${opts.primaryText ? `<button class="cw-btn primary" type="button" data-modal-primary>${esc(opts.primaryText)}</button>` : ""}
+          </div>
+        </footer>
       </div>
     `;
     host.appendChild(modal);
@@ -1750,7 +1898,7 @@
           <div class="pl-form">
             <div class="pl-field full">
               <label for="pl-ep-instance">${TH("playlists.ep.providerInstance")} <span aria-hidden="true">*</span></label>
-              <select id="pl-ep-instance">${selectOptions(instances.map((x) => ({ value: x, label: x })), instance)}</select>
+              <select id="pl-ep-instance">${selectOptions(instanceOptions(provider, instances), instance)}</select>
             </div>
           </div>
         </section>
@@ -1836,6 +1984,7 @@
       </div>
     `;
     openModal({
+      icon: "playlist_add",
       title,
       description,
       body,
@@ -1879,7 +2028,7 @@
     addModalValidator(ctx, () => endpointManageMode(root) ? T("playlists.ep.saveOrCancel") : "");
     const updateInstances = () => {
       const list = instancesFor(providerSelect.value);
-      instanceSelect.innerHTML = selectOptions(list.map((x) => ({ value: x, label: x })), list.includes(instanceSelect.value) ? instanceSelect.value : (list[0] || "default"));
+      instanceSelect.innerHTML = selectOptions(instanceOptions(providerSelect.value, list), list.includes(instanceSelect.value) ? instanceSelect.value : (list[0] || "default"));
       window.CW?.ProfileSelect?.enhanceProfile?.(instanceSelect);
       syncProfileStep(list);
     };
@@ -2103,6 +2252,7 @@
       </div>
     `;
     openModal({
+      icon: "delete",
       title: T("playlists.del.endpointTitle"),
       description: T("playlists.del.endpointConfirm"),
       body,
@@ -2185,6 +2335,7 @@
       </div>
     `;
     openModal({
+      icon: "sync_alt",
       title,
       description: isEdit ? T("playlists.map.updateHint") : T("playlists.map.connectHint"),
       body,
@@ -2381,7 +2532,9 @@
       return;
     }
     const key = (a) => `${a.provider}|${a.instance}`;
-    const accountOptions = (list) => [...list].sort((a, b) => String(a.label).localeCompare(String(b.label), undefined, { sensitivity: "base", numeric: true }) || String(a.instance).localeCompare(String(b.instance), undefined, { sensitivity: "base", numeric: true })).map((a) => `<option value="${esc(key(a))}">${esc(a.label)}${a.instance !== "default" ? ` · ${esc(a.instance)}` : ""}</option>`).join("");
+    const accountOptions = (list) => list.map((a) => ({ a, text: accountText(a.provider, a.instance, a.label) }))
+      .sort((x, y) => x.text.localeCompare(y.text, undefined, { sensitivity: "base", numeric: true }))
+      .map(({ a, text }) => `<option value="${esc(key(a))}" data-provider="${esc(a.provider)}">${esc(text)}</option>`).join("");
     const cwAccounts = accounts.filter((a) => a.provider === "CROSSWATCH");
     const lists = new Map();
     const failed = new Set();
@@ -2429,6 +2582,7 @@
       </div>
     `;
     const ctx = openModal({
+      icon: "playlist_play",
       title: T("playlists.wizard.title"),
       description: T("playlists.wizard.intro"),
       width: "720px",
@@ -2439,6 +2593,7 @@
       onPrimary: (modalCtx) => saveSyncWizard(modalCtx, lists),
     });
     const root = ctx.modal;
+    ["#pl-wz-src-account", "#pl-wz-dst-account", "#pl-wz-cw-account"].forEach((id) => enhanceAccountSelect($(id, root)));
     const accountOf = (id) => accounts.find((a) => key(a) === val(id, root));
     const destination = () => (root.querySelector('input[name="pl-wz-dest"]:checked') || {}).value || "list";
     const sourceResource = () => (lists.get(val("#pl-wz-src-account", root)) || []).find((r) => String(r.id) === val("#pl-wz-src-list", root));
@@ -2467,7 +2622,7 @@
         }
       }
       if (val(accountId, root) !== cacheKey) return;
-      const broken = [val("#pl-wz-src-account", root), val("#pl-wz-dst-account", root)].filter((id) => failed.has(id)).map((id) => (accounts.find((a) => key(a) === id) || {}).label || id);
+      const broken = [val("#pl-wz-src-account", root), val("#pl-wz-dst-account", root)].filter((id) => failed.has(id)).map((id) => { const a = accounts.find((row) => key(row) === id); return a ? accountText(a.provider, a.instance, a.label) : id; });
       setModalError(broken.length ? T("playlists.wizard.loadListsFailed", {names: [...new Set(broken)].join(` ${T("playlists.and")} `)}) : "");
       if (failed.has(cacheKey)) {
         select.innerHTML = `<option value="">${TH("playlists.wizard.loadFailed")}</option>`;
@@ -2621,6 +2776,7 @@
     const discovery = endpointIsDiscovery(src);
     const current = discovery ? "mirror" : String(mapping.membership || "managed_only");
     const ctx = openModal({
+      icon: "edit",
       title: T("playlists.editSync"),
       description: T("playlists.wizard.editIntro"),
       width: "640px",
@@ -2707,6 +2863,7 @@
       </div>
     `;
     openModal({
+      icon: "delete",
       title: T("playlists.del.mappingTitle"),
       description: T("playlists.del.mappingConfirm"),
       body,
@@ -2748,11 +2905,12 @@
       <div class="pl-table-wrap cw-page-table">
         <table class="pl-ruleset-table">
           <thead><tr><th>${TH("playlists.rules.name")}</th><th>${TH("playlists.col.type")}</th><th>${TH("playlists.col.direction")}</th><th>${TH("playlists.rules.strategy")}</th><th>${TH("playlists.rules.capacity")}</th><th>${TH("playlists.mappings")}</th><th>${TH("playlists.col.actions")}</th></tr></thead>
-          <tbody>${rows || `<tr><td colspan="7"><div class="pl-empty"><strong>${TH("playlists.rules.none")}</strong><span>${TH("playlists.rules.noneHint")}</span></div></td></tr>`}</tbody>
+          <tbody>${rows || `<tr><td colspan="7">${emptyState(TH("playlists.rules.none"), TH("playlists.rules.noneHint"), "rule")}</td></tr>`}</tbody>
         </table>
       </div>
     `;
     openModal({
+      icon: "rule",
       title: T("playlists.map.manageRulesets"),
       description: T("playlists.rules.manageHint"),
       body,
@@ -2789,6 +2947,7 @@
     const title = mode === "view" ? T("playlists.rules.view") : isEdit ? T("playlists.rules.edit") : clone ? T("playlists.rules.clone") : T("playlists.rules.createNew");
     const body = rulesetBuilderHtml(seed, preset, readonly, clone);
     openModal({
+      icon: "rule",
       title,
       description: readonly ? T("playlists.rules.viewHint") : T("playlists.rules.editHint"),
       body,
@@ -3041,7 +3200,7 @@
         updateRulesetBuilder(root);
       }));
     } else {
-      conditions.innerHTML = `<div class="pl-empty"><strong>${TH("playlists.rules.noCondition")}</strong><span>${TH("playlists.rules.noConditionHint")}</span></div>`;
+      conditions.innerHTML = emptyState(TH("playlists.rules.noCondition"), TH("playlists.rules.noConditionHint"), "filter_alt");
       actions.innerHTML = `
         <div class="pl-rule-row then">
           <span class="pl-rule-word">${TH("playlists.rules.then")}</span>
@@ -3153,6 +3312,7 @@
       </div>
     `;
     openModal({
+      icon: "delete",
       title: T("playlists.rules.delete"),
       description: T("playlists.del.rulesetConfirm"),
       body,
@@ -3180,6 +3340,7 @@
       </div>
     `;
     openModal({
+      icon: "delete_sweep",
       title: T("playlists.activity.clearLabel"),
       description: T("playlists.activity.clearHint"),
       body,
@@ -3204,12 +3365,12 @@
           <tbody>${state.activity.map((row) => `<tr><td>${esc(compactTime(row.ts))}</td><td>${esc(row.type || "-")}</td><td>${esc(row.label || "-")}</td><td>${esc(row.details || "-")}</td><td><span class="pl-pill ${row.status === "error" ? "err" : "ok"}">${esc(titleize(row.status || "completed"))}</span></td></tr>`).join("")}</tbody>
         </table>
       </div>
-    ` : `<div class="pl-empty"><strong>${TH("playlists.activity.none")}</strong><span>${TH("playlists.activity.noneHint")}</span></div>`;
-    openModal({ title: T("playlists.activity.full"), description: T("playlists.activity.fullHint"), body, trigger, width: "980px" });
+    ` : `${emptyState(TH("playlists.activity.none"), TH("playlists.activity.noneHint"), "history")}`;
+    openModal({ icon: "history", title: T("playlists.activity.full"), description: T("playlists.activity.fullHint"), body, trigger, width: "980px" });
   }
 
   function openNotice(title, message, trigger) {
-    openModal({ title, description: message, body: "", trigger });
+    openModal({ icon: "info", title, description: message, body: "", trigger });
   }
 
   function notifyPairsChanged(detail) {
@@ -3229,6 +3390,7 @@
       API.runSummary().catch(() => null),
     ]);
     state.published = await API.published().catch(() => ({ lists: [], formats: [] }));
+    state.exclusions = (await API.exclusions().catch(() => ({ exclusions: [] }))).exclusions || [];
     return { providers, endpoints, mappings, rulesets, overview, activity, runSummary };
   }
 
@@ -3265,6 +3427,7 @@
       mappings: ["#pl-mappings-overview .pl-section-body", renderMappings],
       activity: ["#pl-activity-overview .pl-section-body", renderActivity],
       published: ["#pl-published-lists .pl-section-body", renderPublished],
+      exclusions: [".pl-dialog .pl-exclusions-list", renderExclusions],
     };
     const spec = targets[key];
     if (!spec) return;
@@ -3292,7 +3455,8 @@
     const banners = $(".pl-banners", root);
     if (banners) banners.outerHTML = renderBanners();
     updateMappingActions(root);
-    [...sections, "published"].forEach((key) => refreshSection(root, key));
+    [...sections, "published", "exclusions"].forEach((key) => refreshSection(root, key));
+    updateExclusionsButton();
     refreshHero(root);
     scheduleSyncSummaryPoll(syncSummaryRunning() ? 1500 : 6000);
     window.scrollTo(scrollX, scrollY);

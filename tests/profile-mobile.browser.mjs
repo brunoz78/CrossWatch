@@ -10,7 +10,7 @@ import {chromium, webkit} from "playwright";
 
 const template = execFileSync("python", ["-c", "import ui_frontend; print(ui_frontend.get_hub_html({'is_admin':True,'username':'mobile','display_name':'Mobile preview'}))"], {encoding:"utf8",maxBuffer:1024*1024});
 const profileTemplate = execFileSync("python", ["-c", "import ui_frontend; print(ui_frontend.get_profile_html({'is_admin':True,'username':'mobile','display_name':'Mobile preview'}))"], {encoding:"utf8",maxBuffer:1024*1024});
-const items = ["The Grand Budapest Hotel", "A long episode title with plenty of words", "Arrival"].map((title,index)=>({key:`movie:tmdb:${index+1}`,type:"movie",title,year:2014,ids:{tmdb:String(index+1)},tmdb:String(index+1),sort_epoch:1793989800,watched_at:"2026-11-06T18:30:00Z",last_collected_at:1793989800,rating:8.5,watch_count:3,watch_epochs:[1793989800],providers:["PLEX","TRAKT"],sources_by_provider:{PLEX:["default"],TRAKT:["default"]},progress:45,can_update_progress:true,can_mark_watched:true,can_remove_progress:true,provider:"PLEX",provider_instance:"default",duration:120,remaining_minutes:66,media:{resolution:"4k",hdr:"dolby_vision",audio:"truehd"}}));
+const items = ["The Grand Budapest Hotel", "A long episode title with plenty of words", "Arrival"].map((title,index)=>({key:`movie:tmdb:${index+1}`,type:"movie",title,year:2014,ids:{tmdb:String(index+1)},tmdb:String(index+1),sort_epoch:1793989800,watched_at:"2026-11-06T18:30:00Z",last_collected_at:1793989800,rating:8.5,watch_count:3,watch_epochs:[1793989800,1791311400,1757185800],providers:["PLEX","TRAKT"],sources_by_provider:{PLEX:["default"],TRAKT:["default"]},progress:45,can_update_progress:true,can_mark_watched:true,can_remove_progress:true,provider:"PLEX",provider_instance:"default",duration:120,remaining_minutes:66,media:{resolution:"4k",hdr:"dolby_vision",audio:"truehd"}}));
 
 for (const theme of ['original','flat-dark','flat-light']) test(`${theme}: mobile More opens the available Hub tabs`, async t => {
   const {page} = await fixture(t,theme,390);
@@ -35,7 +35,7 @@ for (const theme of ['original','flat-dark','flat-light']) test(`${theme}: mobil
   assert.equal(await page.locator('#tab-tools').isVisible(),true);
 });
 
-async function fixture(t,theme,width,{count=0,activity=false,history=false,hero=false,playback=false,library=false,liveRoutes=false}={}) {
+async function fixture(t,theme,width,{count=0,activity=false,history=false,hero=false,playback=false,library=false,liveRoutes=false,trending=false,emptyWall=false}={}) {
   const browser=await (process.env.CW_PROFILE_BROWSER === "webkit" ? webkit : chromium).launch({headless:true});
   t.after(()=>browser.close());
   const page=await browser.newPage({viewport:{width,height:844},hasTouch:width<=760,isMobile:width<=760,reducedMotion:'reduce'});
@@ -110,11 +110,13 @@ async function fixture(t,theme,width,{count=0,activity=false,history=false,hero=
         live_state:'playing', live_progress_percent:76,
         live_routes:['crosswatch','trakt','simkl'].map(destination=>({kind:'watcher',source:'plex',source_instance:'default',source_label:'Living room',destination,destination_instance:'default',destination_label:destination==='trakt'?'My Trakt':'Default'})),
       }));
-      if(path==='/api/dashboard/widgets') json={recent_history:{items:list},recent_scrobble:{items:list},recent_progress:{items:list},latest_ratings:{items:list}};
+      if(path==='/api/dashboard/widgets') json={recent_history:{items:list},recent_scrobble:{items:list},latest_ratings:{items:list}};
       if(path==='/api/state/wall') json={items:list};
+      if(trending && path==='/api/state/wall') json=emptyWall?{items:[],total:0}:{items:list,total:list.length};
+      if(trending && path==='/api/metadata/trending') { const show=url.searchParams.get('typ')==='show'; json={ok:true,results:Array.from({length:8},(_,index)=>({tmdb:(show?950:900)+index,type:show?'show':'movie',title:`${show?'Show':'Trend'} ${index+1}`,year:2026,vote_average:7.4}))}; }
       if(path==='/api/profile/title') json={item:items[0],title:items[0].title};
       if(path==='/api/profile/preferences') json={preferences:{}};
-      if(activity && path==='/api/events/feed') json={items:state.empty?[]:Array.from({length:8},(_,index)=>({id:String(index+1),kind:'sync',title:'Sync run completed',feature:index%2?'history':'watchlist',summary:'Sync run completed successfully, Plex -> Trakt, SIMKL, CrossWatch (Watchlist)',created_at:Math.floor(Date.now()/1000)-60-index*3600,event_count:14,status:index===1?'warning':'completed'}))};
+      if(activity && path==='/api/events/feed') json={items:state.empty?[]:Array.from({length:8},(_,index)=>({id:String(index+1),kind:'sync',title:'Sync run completed',feature:index%2?'history':'watchlist',summary:'Sync run completed successfully, Plex -> Trakt, SIMKL, CrossWatch (Watchlist)',created_at:Math.floor(Date.now()/1000)-60-index*3600,event_count:14,status:index===1?'warning':'completed'})).map((row,index)=>index===2?{...row,kind:'watcher',domain:'scrobble',feature:'',title:'The Institute',item_title:'The Institute',summary:'The Institute -> PLEX, 94%',scrobble_destination:'PLEX',progress:'94%',route:'TRAKT -> PLEX',media_type:'episode',season:1,episode:5,event_count:3}:row)};
       if(activity && path==='/api/scheduling/status') json=state.empty?{}:{running:true,effective:{enabled:true,mode:'every_n_hours'},next_run_at:Date.now()/1000+10800};
       if (count && ['/api/profile/collection','/api/profile/history','/api/profile/ratings','/api/profile/watchlist','/api/playback_progress/items'].includes(path)) {
         const page = Number(url.searchParams.get('page') || 1), size = Number(url.searchParams.get('page_size') || 48);
@@ -194,13 +196,13 @@ for(const width of [390,1440]) test(`Hub restores cached cards before profile an
   state.playing={type:'movie',title:'Live movie',ids:{tmdb:'3'},state:'playing',progress:35,duration:120};
   await page.reload({waitUntil:'domcontentloaded'});
   await page.locator('#profile-progress .cw-cw-card[data-profile-poster-key]').first().waitFor();
-  await page.locator('#profile-watchlist .cw-hub-poster[data-profile-poster-key]').first().waitFor();
+  await page.locator('#profile-watchlist .cw-hub-feature-poster[data-profile-poster-key]').first().waitFor();
   await page.locator('#profile-now-title').filter({hasText:'Live movie'}).waitFor();
   assert.ok(state.queries.some(query=>query.path==='/api/profile'));
   await page.evaluate(()=>{
     window.savedProgressCard=document.querySelector('#profile-progress .cw-cw-card[data-profile-poster-key]');
     window.savedProgressImage=window.savedProgressCard.querySelector('img');
-    window.savedWatchlistCard=document.querySelector('#profile-watchlist .cw-hub-poster[data-profile-poster-key]');
+    window.savedWatchlistCard=document.querySelector('#profile-watchlist .cw-hub-feature-poster[data-profile-poster-key]');
     window.cardReplacements=0;
     new MutationObserver(records=>{window.cardReplacements+=records.reduce((sum,record)=>sum+record.removedNodes.length,0);}).observe(document.querySelector('#profile-progress'),{childList:true});
   });
@@ -209,7 +211,7 @@ for(const width of [390,1440]) test(`Hub restores cached cards before profile an
   release();
   await refreshed;
   await page.waitForFunction(()=>document.querySelector('#profile-display-name').textContent==='Mobile preview');
-  assert.equal(await page.evaluate(()=>window.savedProgressCard===document.querySelector('#profile-progress .cw-cw-card[data-profile-poster-key]') && window.savedProgressImage===window.savedProgressCard.querySelector('img') && window.savedWatchlistCard===document.querySelector('#profile-watchlist .cw-hub-poster[data-profile-poster-key]') && window.cardReplacements===0),true);
+  assert.equal(await page.evaluate(()=>window.savedProgressCard===document.querySelector('#profile-progress .cw-cw-card[data-profile-poster-key]') && window.savedProgressImage===window.savedProgressCard.querySelector('img') && window.savedWatchlistCard===document.querySelector('#profile-watchlist .cw-hub-feature-poster[data-profile-poster-key]') && window.cardReplacements===0),true);
   assert.equal(await page.locator('#profile-now-title').textContent(),'Live movie');
 });
 
@@ -222,9 +224,9 @@ test('Hub renders fast sections while a provider request is pending',async t=>{
   t.after(()=>release());
   state.gates.set('/api/profile/collection',gate);
   await page.reload({waitUntil:'domcontentloaded'});
-  await page.locator('#profile-watchlist .cw-hub-poster[data-profile-poster-key]').first().waitFor();
+  await page.locator('#profile-watchlist .cw-hub-feature-poster[data-profile-poster-key]').first().waitFor();
   await page.locator('#profile-progress .cw-cw-card[data-profile-poster-key]').first().waitFor();
-  assert.equal(await page.locator('#profile-watchlist .cw-hub-poster[data-profile-poster-key]').count(),3);
+  assert.equal(await page.locator('#profile-watchlist .cw-hub-feature-poster[data-profile-poster-key]').count(),1);
   release();
 });
 
@@ -284,7 +286,7 @@ test('Hub does not display cached cards belonging to another account',async t=>{
   await page.locator('#profile-progress .cw-profile-skeleton,.cw-profile-panel.active').first().waitFor();
   await page.waitForFunction(()=>document.querySelector('.cw-profile-shell').dataset.username==='another-user');
   assert.equal(await page.locator('#profile-progress .cw-cw-card[data-profile-poster-key]').count(),0);
-  assert.equal(await page.locator('#profile-watchlist .cw-hub-poster[data-profile-poster-key]').count(),0);
+  assert.equal(await page.locator('#profile-watchlist .cw-hub-feature-poster[data-profile-poster-key]').count(),0);
   release();
   await page.locator('#profile-progress .cw-cw-card[data-profile-poster-key]').first().waitFor();
 });
@@ -509,20 +511,6 @@ for(const width of [1440,2250]) for(const count of [3,12]) test(`Hub media grids
     if(key==='collection') {
       assert.ok(size.width<=240,JSON.stringify({key,size}));
     } else {
-      const reference=await panel.locator('.cw-hist-day-body').first().evaluate(grid=>{
-        const tracker=document.createElement('div');
-        tracker.id='page-tracker';
-        tracker.style.cssText='position:absolute;visibility:hidden;padding:0;border:0';
-        tracker.innerHTML='<div class="trk-cover-grid"><article class="trk-grid-card"><div class="trk-grid-art"></div></article></div>';
-        tracker.firstElementChild.style.width=`${grid.getBoundingClientRect().width}px`;
-        document.body.append(tracker);
-        const {width,height}=tracker.querySelector('.trk-grid-art').getBoundingClientRect();
-        tracker.remove();
-        return {width,height};
-      });
-      const art=await card.locator('.cw-hist-art').boundingBox();
-      assert.ok(Math.abs(size.width-reference.width)<=2,JSON.stringify({key,size,reference}));
-      assert.ok(Math.abs(art.height-reference.height)<=2,JSON.stringify({key,art,reference}));
       assert.ok(await card.evaluate(el=>el.scrollWidth<=el.clientWidth+1),`${key} card overflows`);
     }
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
@@ -557,7 +545,7 @@ for(const width of [390,980,1440]) test(`Hub Progress keeps provider actions, fi
   await page.locator('.cw-card-action-menu [data-playback-action="update_progress"]').click();
   await page.locator('#profile-playback-edit[open]').waitFor();
   assert.match(await page.locator('#profile-playback-edit-sub').innerText(),/1 provider record/);
-  await page.locator('#profile-playback-edit [data-playback-dialog-cancel]').click();
+  await page.locator('#profile-playback-edit .cw-tool-foot [data-playback-dialog-cancel]').click();
   await panel.locator('[data-playback-select]:enabled').first().waitFor();
   await panel.locator('[data-playback-select]').first().check({force:true});
   assert.equal(await page.locator('#profile-playback-bulk').isVisible(),true);
@@ -658,6 +646,16 @@ for(const width of [390,1440]) test(`Hub History preserves filters, provider act
   assert.equal(await page.locator('#profile-history-timeline').isVisible(),false);
   assert.equal(await panel.locator('.cw-hist-name').first().evaluate(el=>getComputedStyle(el).fontWeight),'500');
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  const stamp=panel.locator('.cw-hist-card').first().locator('.cw-hist-time .cw-rewatch-stamp');
+  if(width<=760) await stamp.tap(); else await stamp.click();
+  const tip=page.locator('.cw-rewatch-tip');
+  await tip.waitFor();
+  assert.equal(await tip.locator('.cw-rewatch-tip-head strong').textContent(),'Watched 3 times');
+  assert.equal(await tip.locator('li').count(),3);
+  assert.equal(await page.evaluate(()=>window.__openedMedia),undefined);
+  if(process.env.CW_PROFILE_SCREENSHOTS) await page.screenshot({path:`${process.env.CW_PROFILE_SCREENSHOTS}/hub-rewatch-tip-${width}.png`});
+  await page.keyboard.press('Escape');
+  assert.equal(await tip.isHidden(),true);
   await panel.locator('[data-ia-chip]').first().click();
   assert.equal(await page.evaluate(()=>window.__providerAction.feature),'history');
   assert.equal(await page.evaluate(()=>window.__providerAction.refs.missing[0].provider),'TRAKT');
@@ -673,6 +671,10 @@ for(const width of [390,1440]) test(`Hub History preserves filters, provider act
   await clickRecordControl(panel,'[data-timeline-toggle]');
   await page.locator('#profile-history-timeline .cw-hist-bars').waitFor();
   assert.equal(await page.locator('#profile-history-timeline [data-timeline-month-jump]').count(),2);
+  await panel.locator('.cw-hist-day-head').first().waitFor();
+  assert.equal(await panel.locator('.cw-hist-day-head').first().evaluate(el=>getComputedStyle(el).position),'sticky');
+  const chip=await panel.locator('.cw-hist-time').first().textContent();
+  assert.match(chip,/[A-Za-z]/,chip);
   const zoom=page.locator('#profile-history-timeline .cw-hist-zoom-level');
   const initialZoom=await zoom.textContent();
   await page.locator('#profile-history-timeline [data-timeline-zoom="1"]').click();
@@ -858,9 +860,9 @@ for(const theme of ['original','flat-dark','flat-light']) {
           const cover=await panel.locator('.cw-cw-art').first().boundingBox();
           const badge=await panel.locator('.cw-cw-providers .cw-profile-provider-badge').first().boundingBox();
           assert.ok(badge.width<=22&&badge.height<cover.height/4);
-          const poster=await panel.locator('.cw-hub-poster-art').first().boundingBox();
-          const title=await panel.locator('.cw-hub-poster-title').first().boundingBox();
-          assert.ok(poster.y+poster.height<=title.y);
+          const poster=await panel.locator('.cw-hub-feature-poster').first().boundingBox();
+          const title=await panel.locator('.cw-hub-feature-copy h3').first().boundingBox();
+          assert.ok(poster.x+poster.width<=title.x);
         }
         if(width<=760&&['collection','history','ratings','watchlist','playback'].includes(section)) {
           const select=panel.locator('.cw-tl-select').first();
@@ -882,7 +884,7 @@ for(const theme of ['original','flat-dark','flat-light']) {
             const dialog=await page.locator('#profile-playback-edit').boundingBox();
             assert.ok(dialog.x>=0&&dialog.x+dialog.width<=width&&dialog.y>=0&&dialog.y+dialog.height<=height+1,JSON.stringify(dialog));
             if(process.env.CW_PROFILE_SCREENSHOTS) await page.screenshot({path:`${process.env.CW_PROFILE_SCREENSHOTS}/${theme}-${width}-dialog.png`});
-            await page.locator('#profile-playback-edit [data-playback-dialog-cancel]').tap();
+            await page.locator('#profile-playback-edit .cw-tool-foot [data-playback-dialog-cancel]').tap();
           }
           const list=panel.locator('[data-timeline-view="list"],[data-playback-view="list"],[data-collection-view="list"]');
           if(await list.count()) {
@@ -904,9 +906,51 @@ for(const theme of ['original','flat-dark','flat-light']) {
 }
 
 
+for (const width of [390,1440]) test(`Hub Overview flips between recent activity and trending at ${width}px`, async t => {
+  const {page}=await fixture(t,'flat-dark',width,{count:12,activity:true,trending:true});
+  const card=page.locator('#profile-side-flip');
+  await page.waitForFunction(()=>document.querySelector('#profile-side-flip')?.dataset.face==='trending');
+  await page.waitForFunction(()=>document.querySelectorAll('#profile-trending .cw-hub-spot-pick').length===8);
+  assert.equal(await page.locator('.cw-hub-flip-front').getAttribute('aria-hidden'),'true');
+  assert.equal(await page.locator('#profile-trending .cw-hub-spot-hero h3').textContent(),'Trend 1');
+  assert.equal(await page.locator('#profile-trending .cw-hub-spot-rank').textContent(),'1');
+  await page.locator('#profile-trending [data-spot-pick="2"]').click();
+  assert.equal(await page.locator('#profile-trending .cw-hub-spot-hero h3').textContent(),'Trend 3');
+  assert.equal(await page.locator('#profile-trending .cw-hub-spot-rank').textContent(),'3');
+  assert.equal(await page.locator('#profile-trending [data-spot-pick="2"]').getAttribute('aria-pressed'),'true');
+  assert.equal(await page.locator('#profile-trending [aria-pressed="true"]').count(),1);
+  if(process.env.CW_PROFILE_SCREENSHOTS) { await page.waitForTimeout(700); await page.locator('#profile-side-flip').screenshot({path:`${process.env.CW_PROFILE_SCREENSHOTS}/hub-trending-${width}.png`}); }
+  await page.locator('.cw-hub-flip-back [data-hub-flip]').click();
+  assert.equal(await card.getAttribute('data-face'),'activity');
+  assert.equal(await page.locator('.cw-hub-flip-back').getAttribute('aria-hidden'),'true');
+  await page.reload();
+  await page.waitForFunction(()=>document.querySelector('.cw-hub-flip-front [data-hub-flip]')?.hidden===false);
+  assert.equal(await card.getAttribute('data-face'),'activity');
+  await page.evaluate(()=>{window.openManualWatchedModal=props=>{window.__quickAdd=props;};});
+  await page.locator('.cw-hub-flip-front [data-hub-flip]').click();
+  assert.equal(await card.getAttribute('data-face'),'trending');
+  await page.locator('#profile-side-flip [data-trend-type="show"]').click();
+  await page.waitForFunction(()=>document.querySelector('#profile-trending .cw-hub-spot-hero h3')?.textContent==='Show 1');
+  assert.equal(await page.locator('#profile-side-flip [data-trend-type="show"]').getAttribute('aria-pressed'),'true');
+  await page.locator('#profile-trending .cw-hub-spot-hero [data-trend-add]').click();
+  assert.deepEqual(await page.evaluate(()=>window.__quickAdd),{action:'watchlist',item:{tmdb:'950',type:'show',title:'Show 1',year:'2026'}});
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+});
+
+test('Hub Overview shows trending titles when the watchlist is empty', async t => {
+  const {page}=await fixture(t,'flat-dark',1440,{count:12,activity:true,trending:true,emptyWall:true});
+  await page.locator('#profile-watchlist .cw-hub-feature.is-trending').waitFor();
+  assert.equal(await page.locator('#profile-watchlist .cw-hub-feature-copy h3').innerText(),'Trend 1');
+  assert.equal(await page.locator('#profile-watchlist .cw-hub-feature-pick').count(),4);
+  assert.match(await page.locator('#profile-watchlist .cw-hub-feature-note').innerText(),/TMDB/);
+  assert.equal(await page.locator('#profile-side-flip').getAttribute('data-face'),'activity');
+  assert.equal(await page.locator('.cw-hub-flip-front [data-hub-flip]').isHidden(),true);
+  if(process.env.CW_PROFILE_SCREENSHOTS) await page.locator('.cw-hub-secondary').screenshot({path:`${process.env.CW_PROFILE_SCREENSHOTS}/hub-trending-empty.png`});
+});
+
 for (const width of [390,1440,2250]) test(`Hub Overview keeps provider actions and bounded previews at ${width}px`, async t => {
   const {page,state} = await fixture(t,'flat-dark',width,{count:12,activity:true});
-  await page.waitForFunction(()=>document.querySelectorAll('#profile-watchlist .cw-hub-poster').length===4);
+  await page.waitForFunction(()=>document.querySelectorAll('#profile-watchlist .cw-hub-feature').length===1);
   await page.waitForFunction(expected=>document.querySelectorAll('#profile-progress .cw-cw-card').length===expected,width<=760?3:4);
   assert.equal(await page.locator('#profile-activity .cw-profile-activity-row').count(),3);
   assert.equal(await page.locator('#profile-activity .cw-profile-activity-row>.material-symbols-rounded').count(),0);
@@ -914,6 +958,11 @@ for (const width of [390,1440,2250]) test(`Hub Overview keeps provider actions a
   assert.match(await page.locator('#profile-activity .cw-profile-activity-row').nth(1).innerText(),/History sync.*Needs attention/s);
   assert.match(await page.locator('#profile-activity .cw-profile-activity-meta').first().innerText(),/Trakt.*SIMKL.*CrossWatch/s);
   assert.equal(await page.locator('#profile-activity .cw-profile-activity-schedule').count(),1);
+  const scrobbleRow=page.locator('#profile-activity .cw-profile-activity-row').nth(2);
+  assert.equal(await scrobbleRow.locator('strong').innerText(),'The Institute');
+  assert.match(await scrobbleRow.locator('.cw-profile-activity-meta').innerText(),/^S01E05\s+Trakt\s+chevron_right\s+Plex$/);
+  assert.equal(await scrobbleRow.locator('.cw-profile-activity-provider').count(),2);
+  assert.doesNotMatch(await scrobbleRow.innerText(),/94%/);
   assert.doesNotMatch(await page.locator('#profile-activity').innerText(),/every.n.hours|Scheduler running/);
   assert.equal(await page.locator('#profile-activity .cw-profile-activity-row').first().evaluate(el=>el.querySelector('small').getBoundingClientRect().right<el.querySelector('strong').getBoundingClientRect().left),true);
   await page.evaluate(()=>{window.openEvents=props=>{window.__activityEvent=props;};});
@@ -921,32 +970,18 @@ for (const width of [390,1440,2250]) test(`Hub Overview keeps provider actions a
   assert.equal(await page.evaluate(()=>window.__activityEvent.groupId),'1');
   assert.equal(await page.locator('#profile-progress [role="progressbar"]').first().getAttribute('aria-valuenow'),'45');
   assert.equal(await page.locator('#profile-watchlist .cw-hub-providers').first().locator('[data-provider]').count(),2);
-  assert.match(await page.locator('.cw-hub-poster-art img').first().getAttribute('src'),/kind=poster/);
+  assert.match(await page.locator('.cw-hub-feature-poster img').first().getAttribute('src'),/kind=poster/);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   const progress=await page.locator('.cw-hub-continue').boundingBox();
   const watchlist=await page.locator('#profile-watchlist').boundingBox();
   assert.ok(watchlist.y>=progress.y+progress.height);
   if(width>760) {
-    const reference=await page.evaluate(()=>{
-      const tracker=document.createElement('div');
-      tracker.id='page-tracker';
-      tracker.style.cssText=`position:absolute;visibility:hidden;padding:0;border:0;width:${document.querySelector('#profile-progress').getBoundingClientRect().width}px`;
-      tracker.innerHTML='<div class="trk-overview-grid">'+Array.from({length:4},()=>'<article class="trk-overview-card"><div class="trk-overview-art"></div></article>').join('')+'</div>';
-      tracker.firstElementChild.style.width=`${document.querySelector('#profile-progress').getBoundingClientRect().width}px`;
-      document.body.append(tracker);
-      const {width,height}=tracker.querySelector('.trk-overview-art').getBoundingClientRect();
-      tracker.remove();
-      return {width,height};
-    });
-    const hubCard=await page.locator('.cw-cw-card').first().boundingBox();
-    assert.ok(Math.abs(hubCard.width-reference.width)<=2,JSON.stringify({hubCard,reference}));
-    assert.ok(Math.abs(hubCard.height-reference.height)<=2,JSON.stringify({hubCard,reference}));
     const activity=await page.locator('#profile-activity').boundingBox();
     assert.ok(Math.abs(watchlist.y-activity.y)<2);
     assert.ok(Math.abs(activity.height-watchlist.height)<2,JSON.stringify({activity,watchlist}));
   }
   await page.evaluate(()=>{window.CW.ProfileMediaModal={canOpen:()=>true,open:item=>window.__openedMedia=item};});
-  await page.locator('.cw-hub-poster').first().click();
+  await page.locator('.cw-hub-feature-poster').first().click();
   assert.equal(await page.evaluate(()=>window.__openedMedia.title),'Movie 1');
   await page.locator('.cw-cw-card').first().click();
   assert.equal(await page.evaluate(()=>window.__openedMedia.progress),45);
@@ -969,6 +1004,29 @@ for (const width of [390,1440,2250]) test(`Hub Overview keeps provider actions a
     await page.evaluate(()=>window.scrollTo(0,0));
     await page.screenshot({path:`${process.env.CW_PROFILE_SCREENSHOTS}/hub-overview-${width}.png`,fullPage:true});
     await page.locator("#profile-activity").locator("..").screenshot({path:`${process.env.CW_PROFILE_SCREENSHOTS}/hub-activity-${width}.png`});
+  }
+  const fan=page.locator('#profile-watchlist .cw-hub-feature-pick');
+  assert.equal((await page.locator('#profile-watchlist').evaluate(host=>[...host.parentElement.querySelectorAll('.cw-hub-section-head h2 :is(.cw-hub-title-full,.cw-hub-title-short)')].filter(node=>getComputedStyle(node).display!=='none').map(node=>node.textContent).join(''))).trim(),width>760?'Recently added to watchlist':'Watchlist');
+  if(width>760) {
+    assert.equal(await fan.count(),6);
+    assert.equal(await fan.evaluateAll(nodes=>nodes.filter(node=>node.offsetParent).length),width>=2000?6:4);
+    assert.equal(await page.locator('#profile-watchlist').evaluate(host=>{const fan=host.querySelector('.cw-hub-feature-fan').getBoundingClientRect();const main=host.querySelector('.cw-hub-feature-foot-main').getBoundingClientRect();const card=host.querySelector('.cw-hub-feature').getBoundingClientRect();return fan.left>=main.right&&fan.right<=card.right+1;}),true);
+    await fan.first().click();
+    assert.equal(await page.locator('#profile-watchlist .cw-hub-feature-copy h3').innerText(),'Movie 2');
+    await page.waitForTimeout(600);
+    assert.equal(await page.locator('#profile-watchlist').evaluate(host=>{const head=host.parentElement.querySelector('.cw-hub-section-head h2');const box=head.getBoundingClientRect();return head.contains(document.elementFromPoint(box.left+box.width/2,box.top+box.height/2));}),true);
+    assert.deepEqual(await fan.evaluateAll(nodes=>nodes.map(node=>node.title)),['Movie 1','Movie 3','Movie 4','Movie 5','Movie 6','Movie 7']);
+    assert.equal(await page.evaluate(()=>Object.keys(localStorage).filter(key=>key.endsWith('.feature.v2')).map(key=>localStorage.getItem(key)).join()),'movie:tmdb:2');
+    if(process.env.CW_PROFILE_SCREENSHOTS) await page.locator('#profile-watchlist').locator('..').screenshot({path:`${process.env.CW_PROFILE_SCREENSHOTS}/hub-feature-${width}.png`});
+  } else {
+    assert.equal(await fan.evaluateAll(nodes=>nodes.filter(node=>node.offsetParent).length),10);
+    assert.equal(await fan.first().getAttribute('aria-pressed'),'true');
+    assert.equal(await page.locator('#profile-watchlist .cw-hub-feature-fan').evaluate(rail=>rail.scrollWidth>rail.clientWidth),true);
+    await fan.nth(1).click();
+    assert.equal(await page.locator('#profile-watchlist .cw-hub-feature-copy h3').innerText(),'Movie 2');
+    assert.equal(await fan.nth(1).getAttribute('aria-pressed'),'true');
+    assert.equal(await page.locator('#profile-watchlist [aria-pressed="true"]').count(),1);
+    if(process.env.CW_PROFILE_SCREENSHOTS) await page.locator('#profile-watchlist').locator('..').screenshot({path:`${process.env.CW_PROFILE_SCREENSHOTS}/hub-feature-${width}.png`});
   }
   state.empty=true;
   await page.evaluate(()=>{localStorage.clear();sessionStorage.clear();});
@@ -1248,7 +1306,7 @@ test('Mobile Hub uses compact shelves, sticky tabs and two-column progress', asy
   assert.ok(Math.abs(art.height - 135) < 3);
   const copy = await page.locator('.cw-cw-copy').first().boundingBox();
   assert.ok(copy.y >= art.y + art.height);
-  assert.ok(Math.abs((await page.locator('.cw-hub-poster').first().boundingBox()).width - 130) < 2);
+  assert.ok(Math.abs((await page.locator('.cw-hub-feature-poster').first().boundingBox()).width - 96) < 2);
   await mkdir('.tmp/mobile-implementation',{recursive:true});
   await page.screenshot({path:'.tmp/mobile-implementation/hub-overview.png'});
   await page.locator('[data-profile-tab="playback"]').click();

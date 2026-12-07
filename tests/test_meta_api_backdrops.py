@@ -74,7 +74,38 @@ def test_missing_backdrop_does_not_serve_poster_placeholder(artwork, tmp_path, m
     response = metaAPI.api_tmdb_art(request, typ="tv", tmdb_id=42, size="w1280", kind="backdrop", locale="en-US", title=None, year=None)
     assert response.status_code == 404
     assert response.body == b"Backdrop not available"
-    assert response.headers["cache-control"] == "no-store"
+    assert response.headers["cache-control"] == "public, max-age=3600"
+
+
+def test_art_without_tmdb_key_is_cached_briefly(monkeypatch):
+    monkeypatch.setattr(metaAPI, "load_config", lambda: {})
+    request = SimpleNamespace(headers={}, url=SimpleNamespace(path="/art/tmdb/movie/42"))
+    responses = [
+        metaAPI.api_tmdb_art(request, typ="movie", tmdb_id=42, size="w1280", kind="backdrop", locale="en-US", title=None, year=None),
+        metaAPI.api_tmdb_image(path="/abcd1234.jpg", size="w185"),
+    ]
+    for response in responses:
+        assert response.status_code == 404
+        assert response.body == b"TMDb key missing"
+        assert response.headers["cache-control"] == "private, max-age=600"
+
+
+def test_missing_backdrop_is_remembered_without_new_lookups(artwork, tmp_path, monkeypatch):
+    artwork[0].clear()
+    calls = []
+    monkeypatch.setattr(metaAPI, "get_meta", lambda *a, **kw: calls.append(1) or {"images": {"backdrop": []}})
+    first = metaAPI.get_art_file("key", "tv", 42, "w1280", tmp_path, kind="backdrop")
+    assert metaAPI._is_placeholder_art(first[0])
+    assert metaAPI.get_art_file("key", "tv", 42, "w1280", tmp_path, kind="backdrop") == first
+    assert len(calls) == 1
+
+
+def test_failed_backdrop_lookup_is_not_remembered(artwork, tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(metaAPI, "get_meta", lambda *a, **kw: calls.append(1) or {})
+    metaAPI.get_art_file("key", "tv", 42, "w1280", tmp_path, kind="backdrop")
+    metaAPI.get_art_file("key", "tv", 42, "w1280", tmp_path, kind="backdrop")
+    assert len(calls) == 2
 
 
 def test_provider_preserves_backdrop_quality_and_separates_posters(monkeypatch):

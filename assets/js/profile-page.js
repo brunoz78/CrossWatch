@@ -5,6 +5,7 @@
   const T = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.t?.(key, vars) ?? key;
   const TH = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.html?.(key, vars) ?? key;
   const accountPage = document.documentElement.dataset.cwPage === "profile";
+  const historyPage = document.documentElement.dataset.cwPage === "history";
   const $ = (sel, root = document) => root.querySelector(sel);
   const esc = (value) => String(value ?? "").replace(/[&<>"]/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[m]));
   const mobilePaging = window.matchMedia("(max-width:760px)");
@@ -57,11 +58,29 @@
   ];
   const viewAsState = { id: "", label: "" };
   const viewingAs = () => !!viewAsState.id;
+  const TRACKER_PICK_KEY = "cw.hub.tracker-instance";
+  const TRACKER_PICK_PATHS = new Set([...DISPLAY_TIME_PATHS, "/api/profile/tracker-reviews", "/api/profile/airing"]);
+  const pickedTracker = () => { try { return window.localStorage?.getItem(TRACKER_PICK_KEY) || ""; } catch { return ""; } };
+  let hubLinkAction = (() => {
+    const raw = String(window.location?.hash || "");
+    const at = raw.indexOf("?");
+    if (at < 0) return null;
+    const query = new URLSearchParams(raw.slice(at + 1));
+    const action = { tool: query.get("tool") || "", month: query.get("month") || "", year: query.get("year") || "" };
+    const tracker = query.get("tracker") || "";
+    if (!tracker && !action.tool && !action.month && !action.year) return null;
+    if (tracker) { try { window.localStorage?.setItem(TRACKER_PICK_KEY, tracker); } catch {} }
+    for (const name of ["tracker", "tool", "month", "year"]) query.delete(name);
+    const rest = query.toString();
+    try { window.history.replaceState(window.history.state, "", `${window.location.pathname}${window.location.search}${raw.slice(0, at)}${rest ? `?${rest}` : ""}`); } catch {}
+    return action.tool || action.month || action.year ? action : null;
+  })();
   const scopeUrl = (url) => {
     const text = String(url || "");
     const parsed = new URL(text, window.location.origin);
     if (parsed.origin !== window.location.origin) return text;
     if (DISPLAY_TIME_PATHS.has(parsed.pathname)) parsed.searchParams.set("display_tz", profileDateTime.timeZone());
+    if (TRACKER_PICK_PATHS.has(parsed.pathname) && pickedTracker() && !parsed.searchParams.has("tracker_instance")) parsed.searchParams.set("tracker_instance", pickedTracker());
     if (viewAsState.id && VIEW_AS_PATHS.some((path) => text.startsWith(path)) && !parsed.searchParams.has("user_profile")) parsed.searchParams.set("user_profile", viewAsState.id);
     return `${parsed.pathname}${parsed.search}`;
   };
@@ -84,6 +103,7 @@
 
   const hubSide = () => (accountPage ? null : window.CW?.HubSide || null);
   const HUB_REFRESH_MS = 5 * 60 * 1000;
+  const HUB_OLD_DATA_MS = 6 * 60 * 60 * 1000;
   const hubSources = new Map();
   let hubRefreshing = false;
   let hubForced = false;
@@ -179,7 +199,8 @@
     const freshness = $("#profile-hub-freshness");
     const minutes = checked ? Math.floor(Math.max(0, Date.now() - checked) / 60000) : 0;
     const age = minutes < 1 ? "just now" : minutes < 60 ? `${minutes} min ago` : minutes < 1440 ? `${Math.floor(minutes / 60)}h ago` : `${Math.floor(minutes / 1440)}d ago`;
-    freshness.textContent = checked ? T("profile.refresh.lastChecked", { age }) : busy ? T("profile.refresh.checking") : T("profile.hero.notChecked");
+    const oldData = busy && checked && Date.now() - checked >= HUB_OLD_DATA_MS;
+    freshness.textContent = oldData ? T("profile.refresh.savedUpdating", { age }) : checked ? T("profile.refresh.lastChecked", { age }) : busy ? T("profile.refresh.checking") : T("profile.hero.notChecked");
     freshness.title = checked ? T(tab === "playback" ? "profile.refresh.providersChecked" : "profile.refresh.savedChecked", { time: new Date(checked).toLocaleString((window.CW?.I18n || window.__cwI18n)?.locale) }) : "";
     freshness.dataset.stale = String(!!checked && Date.now() - checked >= HUB_REFRESH_MS);
     const button = $("#profile-hub-refresh");
@@ -649,6 +670,7 @@
   };
   const canWriteRecords = () => !viewingAs() && (document.documentElement?.dataset?.cwRole !== "user" || document.documentElement?.dataset?.cwPermWrite === "on");
   const RECORD_SELECTION_MAX = 1000;
+  const bulkSelections = new Map();
   const selectionFields = (item) => {
     const out = { key: String(item?.key || ""), aliases: Array.isArray(item?.aliases) ? item.aliases : [], present: Array.isArray(item?.present) ? item.present : [] };
     for (const field of ["id", "type", "title", "year", "season", "episode", "ids", "show_ids"]) {
@@ -660,7 +682,7 @@
   const skelLines = `<span class="cw-profile-skel-lines"><span class="cw-skel-line cw-skel-line--title"></span><span class="cw-skel-line cw-skel-line--meta"></span></span>`;
   const skelShapes = {
     progress: `<div class="cw-cw-card cw-dash-skeleton cw-dash-skeleton-row cw-profile-skel" aria-hidden="true"><span class="cw-cw-art cw-skel-block"></span>${skelLines}</div>`,
-    watchlist: `<div class="cw-hub-poster cw-dash-skeleton cw-profile-skel" aria-hidden="true"><span class="cw-hub-poster-art cw-skel-block"></span>${skelLines}</div>`,
+    watchlist: `<div class="cw-hub-feature cw-dash-skeleton cw-profile-skel" aria-hidden="true"><span class="cw-hub-feature-poster cw-skel-block"></span>${skelLines}</div>`,
     activity: `<div class="cw-profile-activity-row cw-dash-skeleton cw-dash-skeleton-row cw-profile-skel" aria-hidden="true">${skelLines}<small class="cw-skel-line cw-skel-line--meta"></small></div>`,
     collection: `<div class="cw-collection-skel cw-dash-skeleton cw-profile-skel" aria-hidden="true"><span class="cw-collection-skel-art cw-skel-block"></span>${skelLines}</div>`,
     collectionRow: `<div class="cw-collection-skel cw-collection-skel--row cw-dash-skeleton cw-profile-skel" aria-hidden="true"><span class="cw-collection-skel-art cw-skel-block"></span>${skelLines}</div>`,
@@ -669,7 +691,7 @@
   const skeleton = (kind, count) => Array.from({ length: count }, () => skelShapes[kind]).join("");
 
   function paintOverviewSkeletons() {
-    const hosts = [["#profile-progress", "progress", mobilePaging.matches ? 3 : 4], ["#profile-watchlist", "watchlist", 4], ["#profile-activity", "activity", 3]];
+    const hosts = [["#profile-progress", "progress", mobilePaging.matches ? 3 : 4], ["#profile-watchlist", "watchlist", 1], ["#profile-activity", "activity", 3]];
     for (const [sel, kind, count] of hosts) {
       const host = $(sel);
       if (host) host.innerHTML = skeleton(kind, count);
@@ -761,10 +783,11 @@
   const scrobbleActivityBits = (row) => {
     const parts = [];
     const parsed = parseScrobbleSummary(row);
+    const code = episodeOf(row);
+    if (code) parts.push(code);
     if (parsed.action) parts.push(parsed.action);
-    if (parsed.destination) parts.push(parsed.destination);
-    if (row?.route) parts.push(String(row.route));
-    if (parsed.progress) parts.push(parsed.progress);
+    if (activityRouteChip(row?.route)) parts.push(String(row.route));
+    else if (parsed.destination || row?.route) parts.push(parsed.destination || String(row.route));
     return parts;
   };
   const activityProviderKey = (value) => {
@@ -791,7 +814,6 @@
     if (bit && typeof bit === "object") return `<span class="cw-profile-activity-chip">${bit.html}</span>`;
     const route = activityRouteChip(bit);
     const provider = !route ? activityProviderChip(bit) : "";
-    if (/^\d+(?:\.\d+)?%$/.test(String(bit).trim())) return `<span class="cw-profile-activity-progress"><span class="material-symbols-rounded" aria-hidden="true">${parseFloat(bit) >= 100 ? "check" : "timelapse"}</span>${esc(bit)}</span>`;
     return `<span class="cw-profile-activity-chip">${route || provider || esc(bit)}</span>`;
   };
   const activityMetaBits = (row) => {
@@ -1146,6 +1168,11 @@
       format.value = prefs.time_format || "auto";
       window.CW.IconSelect?.enhance?.(format, { className: "cw-plain-select" });
     }
+    const theme = $("#profile-pref-theme");
+    if (theme) {
+      theme.value = prefs.theme || "";
+      window.CW.IconSelect?.enhance?.(theme, { className: "cw-plain-select" });
+    }
   }
 
   function renderTwoFactor(enabled) {
@@ -1307,6 +1334,7 @@
 
   let hubSeasons = {};
   let hubProgressItems = null;
+  let hubUpNext = [];
 
   function seasonProgressOf(item) {
     if (!isEpisodeItem(item)) return null;
@@ -1346,6 +1374,28 @@
     });
   }
 
+  function upNextCard(item) {
+    const tmdb = String(item.show_ids?.tmdb || item.art?.tmdb || "");
+    const code = `S${String(item.season).padStart(2, "0")}E${String(item.episode).padStart(2, "0")}`;
+    const key = storePosterItem({...item, type:"show", tmdb, ids:{tmdb}, episode_label:code, detail_view:{season:item.season, episode:item.episode}});
+    const art = tmdb ? `/art/tmdb/tv/${encodeURIComponent(tmdb)}?fallback=2&av=${encodeURIComponent(document.documentElement.dataset.cwArt || "t")}&size=w780&kind=${item.has_still ? `still&season=${encodeURIComponent(item.season)}&episode=${encodeURIComponent(item.episode)}` : "backdrop"}` : "/assets/img/placeholder_poster.svg?v=2";
+    const left = Number(item.aired_episodes_left);
+    const badge = Number.isInteger(left) && left > 0 ? T("profile.overview.airedLeft", { count: left }) : T("profile.overview.upNext");
+    const sub = [code, item.episode_title].filter(Boolean).join(" · ");
+    const watched = Date.parse(item.date || "");
+    const front = `<button class="cw-cw-open" type="button" aria-label="${esc([titleOf(item), sub, badge].join(", "))}">
+      <span class="cw-cw-art"><img src="${esc(art)}" alt="" draggable="false" loading="lazy" onerror="this.onerror=null;this.src='/assets/img/placeholder_poster.svg?v=2'">
+        <span class="cw-cw-remaining">${esc(badge)}</span>
+        <span class="cw-cw-copy"><span class="cw-cw-title">${esc(titleOf(item))}</span><span class="cw-cw-sub">${esc(sub)}</span></span>
+      </span>
+      <span class="cw-cw-foot"><span></span><span>${esc(Number.isFinite(watched) ? T("profile.overview.watchedAgo", { time: relTime(watched) }) : "")}</span></span>
+    </button>`;
+    if (!item.season_progress?.episodes?.length) return `<article class="cw-cw-card is-up-next" data-profile-poster-key="${esc(key)}">${front}</article>`;
+    return window.CW.AiringCard.flip({key:`next:${tmdb}:${item.season}`, season:item.season, episode:item.episode, season_progress:item.season_progress}, {
+      front, className:"cw-cw-card is-up-next", attrs:`data-profile-poster-key="${esc(key)}"`, image:art, openAttributes:`data-profile-poster-key="${esc(key)}"`, title:titleOf(item),
+    });
+  }
+
   function mediaKindLabel(item) {
     const raw = String(item?.type || item?.media_type || "").toLowerCase();
     if (/episode/.test(raw) || item?.season || item?.episode) return T("common.media.episode");
@@ -1354,18 +1404,294 @@
     return episodeOf(item) ? T("common.media.show") : T("common.media.movie");
   }
 
-  function watchlistCard(item) {
-    const key = storePosterItem(item);
-    const meta = [yearOf(item), mediaKindLabel(item)].filter(Boolean).join(" \u00b7 ");
-    const art = poster(item, "w342");
-    const providers = progressProviders(item).map(providerIconHtml).filter(Boolean).join("");
-    return `<button class="cw-hub-poster" type="button" data-profile-poster-key="${esc(key)}" aria-label="Show details for ${esc(titleOf(item))}">
-      <span class="cw-hub-poster-art"><img src="${esc(art)}" alt="" loading="lazy" onerror="this.onerror=null;this.src='/assets/img/placeholder_poster.svg?v=2'"></span>
-      <span class="cw-hub-poster-title">${esc(titleOf(item))}</span>
-      <span class="cw-hub-poster-meta">${esc(meta)}</span>
-      <span class="cw-hub-providers">${providers}</span>
-    </button>`;
+  const featureId = (item) => String(item?.key || tmdbId(item) || titleOf(item) || "");
+  const featureKey = (kind) => profileCacheKey(kind === "trending" ? "feature.trending" : "feature");
+  const featurePick = (kind) => { try { return window.localStorage?.getItem(featureKey(kind)) || ""; } catch { return ""; } };
+  const canQuickAdd = () => typeof window.openManualWatchedModal === "function" && !viewingAs() && (document.documentElement.dataset.cwRole !== "user" || document.documentElement.dataset.cwPermWrite === "on");
+  const trendingLoads = new Map();
+  let featureRequest = 0;
+
+  const trendingItem = (row) => {
+    const type = row?.type === "movie" ? "movie" : "show";
+    const tmdb = String(row?.tmdb || "");
+    return { key: `trending:${type}:${tmdb}`, tmdb, ids: { tmdb }, type, title: String(row?.title || ""), year: row?.year || "", overview: String(row?.overview || ""), vote_average: Number(row?.vote_average) || 0 };
+  };
+
+  function loadTrending(type) {
+    if (!trendingLoads.has(type)) {
+      trendingLoads.set(type, api(`/api/metadata/trending?typ=${encodeURIComponent(type)}&limit=12`)
+        .then((res) => {
+          const rows = res?.ok && Array.isArray(res.results) ? res.results.map(trendingItem).filter((row) => row.tmdb && row.title) : [];
+          return rows.length ? rows : null;
+        })
+        .catch(() => null));
+    }
+    return trendingLoads.get(type);
   }
+
+  function addToWatchlist(item) {
+    if (!item?.tmdb || !canQuickAdd()) return;
+    void window.openManualWatchedModal({ action: "watchlist", item: { tmdb: String(item.tmdb), type: item.type === "movie" ? "movie" : "show", title: item.title || "", year: item.year || "" } });
+  }
+
+  function featureFan(items, selected = "") {
+    if (!items.length) return "";
+    return `<div class="cw-hub-feature-fan">${items.map((item) => `<button class="cw-hub-feature-pick" type="button" data-feature-pick="${esc(featureId(item))}"${selected ? ` aria-pressed="${featureId(item) === selected}"` : ""} title="${esc(titleOf(item))}" aria-label="${esc(T("profile.overview.featureTitle", { title: titleOf(item) }))}"><img src="${esc(poster(item, "w342"))}" alt="" loading="lazy" draggable="false" onerror="this.onerror=null;this.src='/assets/img/placeholder_poster.svg?v=2'"></button>`).join("")}</div>`;
+  }
+
+  function watchlistFeature(item, fan = [], trending = false) {
+    const key = storePosterItem(item);
+    const title = titleOf(item);
+    const meta = [yearOf(item), mediaKindLabel(item)].filter(Boolean).join(" · ");
+    const art = poster(item, "w342");
+    const bg = heroBackdrop(item);
+    const providers = trending ? "" : progressProviders(item).map(providerIconHtml).filter(Boolean).join("");
+    const details = (primary) => `<button class="cw-btn${primary ? " primary" : ""}" type="button" data-profile-poster-key="${esc(key)}">${TH("dashboard.details.view")}</button>`;
+    const actions = trending && canQuickAdd()
+      ? `<button class="cw-btn primary" type="button" data-trend-add="${esc(key)}"><span class="material-symbols-rounded" aria-hidden="true">bookmark_add</span>${TH("profile.media.addWatchlist")}</button>${details(false)}`
+      : details(true);
+    return `<article class="cw-hub-feature${trending ? " is-trending" : ""}">
+      ${bg ? `<img class="cw-hub-feature-bg" src="${esc(bg)}" alt="" aria-hidden="true" loading="lazy" onerror="this.remove()">` : ""}<span class="cw-hub-feature-shade" aria-hidden="true"></span>
+      <button class="cw-hub-feature-poster" type="button" data-profile-poster-key="${esc(key)}" aria-label="${esc(T("profile.hero.showDetails", { title }))}"><img src="${esc(art)}" alt="" loading="lazy" onerror="this.onerror=null;this.src='/assets/img/placeholder_poster.svg?v=2'"><span class="cw-hub-feature-score" data-feature-score aria-hidden="true" hidden><svg viewBox="0 0 36 36"><circle class="cw-hub-feature-score-track" cx="18" cy="18" r="15.9155"/><circle class="cw-hub-feature-score-value" cx="18" cy="18" r="15.9155"/></svg><b></b></span></button>
+      <div class="cw-hub-feature-copy">
+        <div class="cw-hub-feature-head">
+          ${trending ? `<p class="cw-hub-feature-note"><span class="material-symbols-rounded" aria-hidden="true">trending_up</span>${TH("profile.overview.trendingNote")}</p>` : ""}
+          <h3>${esc(title)}</h3>
+          <p class="cw-hub-feature-meta" data-feature-meta>${esc(meta)}</p>
+        </div>
+        <p class="cw-hub-feature-overview" data-feature-overview hidden></p>
+        <div class="cw-hub-feature-foot">
+          <div class="cw-hub-feature-foot-main">
+            ${providers ? `<span class="cw-hub-providers">${providers}</span>` : ""}
+            <div class="cw-hub-feature-actions">${actions}</div>
+          </div>
+          ${featureFan(fan, fan.includes(item) ? featureId(item) : "")}
+        </div>
+      </div>
+    </article>`;
+  }
+
+  function featureFacts(host, item, meta, show) {
+    const score = Number(meta.detail?.vote_average) || (Number(meta.score) || 0) / 10;
+    const votes = Number(meta.vote_count || meta.detail?.vote_count) || 0;
+    const ring = host.querySelector("[data-feature-score]");
+    if (ring && score > 0) {
+      ring.style.setProperty("--score", String(Math.round(score * 10)));
+      ring.dataset.tone = score >= 7.5 ? "high" : score >= 6 ? "mid" : "low";
+      ring.querySelector("b").textContent = score.toFixed(1);
+      ring.hidden = false;
+    }
+    const line = host.querySelector("[data-feature-meta]");
+    if (!line) return;
+    const compact = new Intl.NumberFormat(window.__CW_LOCALE || undefined, { notation: "compact", maximumFractionDigits: 1 });
+    const runtime = Number(meta.runtime_minutes) || 0;
+    const parts = [yearOf(item) || meta.year, mediaKindLabel(item)].filter(Boolean).map((part) => esc(part));
+    if (score > 0) parts.push(`<span class="cw-hub-feature-rating" title="${esc(votes ? T("profile.media.tmdbScoreVotes", { votes }) : T("profile.media.tmdbScore"))}"><span class="material-symbols-rounded" aria-hidden="true">star</span>${esc(score.toFixed(1))}<small>TMDB</small></span>`);
+    if (votes) parts.push(esc(T("profile.media.votes", { votes: compact.format(votes) })));
+    if (!show && runtime) parts.push(esc(`${runtime} min`));
+    if (meta.certification) parts.push(`<span class="cw-hub-feature-cert">${esc(meta.certification)}</span>`);
+    line.innerHTML = parts.join('<span class="cw-hub-feature-dot" aria-hidden="true">·</span>');
+  }
+
+  function paintFeature(host, list, kind, swapped) {
+    const pick = featurePick(kind);
+    const item = (pick && list.find((entry) => featureId(entry) === pick)) || list[0];
+    const fan = mobilePaging.matches ? list.slice(0, 10) : list.filter((entry) => entry !== item).slice(0, 6);
+    const trending = kind === "trending";
+    const sig = JSON.stringify([kind, featureId(item), poster(item, "w342"), heroBackdrop(item), trending ? [] : progressProviders(item), fan.map((entry) => [featureId(entry), poster(entry, "w185")])]);
+    if (host.dataset.featureSig === sig && host.querySelector(".cw-hub-feature")) return;
+    host.dataset.featureSig = sig;
+    host.innerHTML = watchlistFeature(item, fan, trending);
+    if (swapped) host.querySelector(".cw-hub-feature")?.classList.add("is-swapped");
+    host.querySelectorAll("[data-feature-pick]").forEach((button) => button.addEventListener("click", () => {
+      try { window.localStorage?.setItem(featureKey(kind), button.dataset.featurePick); } catch {}
+      paintFeature(host, list, kind, true);
+      host.querySelector(".cw-hub-feature-poster")?.focus({ preventScroll: true });
+    }));
+    const id = tmdbId(item);
+    if (!id) return;
+    const show = mediaType(item) || isEpisodeItem(item);
+    const descriptor = { ...item, type: show ? "show" : "movie", tmdb: id, ids: { ...objectOf(item.ids), tmdb: id } };
+    const put = (meta) => {
+      if (!meta || host.dataset.featureSig !== sig) return;
+      const text = String(meta.overview || meta.detail?.overview || "").trim();
+      const node = host.querySelector("[data-feature-overview]");
+      if (node && text) {
+        node.textContent = text;
+        node.hidden = false;
+      }
+      featureFacts(host, item, meta, show);
+    };
+    put(window.CW?.Meta?.peek?.(descriptor));
+    void window.CW?.Meta?.get?.(descriptor, "detail")?.then(put).catch(() => {});
+  }
+
+  function renderWatchlistFeature(host, items, { empty = false } = {}) {
+    if (!host) return;
+    const list = (Array.isArray(items) ? items : []).filter(Boolean);
+    const token = String(++featureRequest);
+    host.dataset.featureToken = token;
+    if (list.length) return paintFeature(host, list, "watchlist", false);
+    if (!host.querySelector(".cw-hub-feature.is-trending") || !empty) {
+      delete host.dataset.featureSig;
+      renderOverviewCards(host, [], () => "", T("profile.overview.noWatchlist"), "bookmark");
+    }
+    if (!empty) return;
+    void loadTrending("movie").then((rows) => {
+      if (rows?.length && host.dataset.featureToken === token) paintFeature(host, rows.slice(0, 5), "trending", false);
+    });
+  }
+
+  const sideFaceKey = () => profileCacheKey("side.face");
+  const sideTypeKey = () => profileCacheKey("side.trending");
+  const storedValue = (key) => { try { return window.localStorage?.getItem(key) || ""; } catch { return ""; } };
+  const storeValue = (key, value) => { try { window.localStorage?.setItem(key, value); } catch {} };
+  const sideTrendType = () => storedValue(sideTypeKey()) === "show" ? "show" : "movie";
+
+  const trendSpot = new Map();
+  const warmedBackdrops = new Set();
+  let spotRows = [];
+
+  function warmBackdrop(item) {
+    const url = item ? heroBackdrop(item) : "";
+    if (!url || warmedBackdrops.has(url)) return;
+    warmedBackdrops.add(url);
+    const img = new Image();
+    img.decoding = "async";
+    img.src = url;
+  }
+
+  function warmNeighbours(index) {
+    const run = () => [index - 1, index + 1].forEach((at) => warmBackdrop(spotRows[at]));
+    if (typeof window.requestIdleCallback === "function") window.requestIdleCallback(run, { timeout: 2000 });
+    else setTimeout(run, 400);
+  }
+
+  function spotHero(item, rank) {
+    const key = storePosterItem(item);
+    const title = titleOf(item);
+    const score = Number(item.vote_average) || 0;
+    const meta = [yearOf(item), mediaKindLabel(item)].filter(Boolean).map((part) => esc(part));
+    if (score > 0) meta.push(`<span class="cw-hub-feature-rating"><span class="material-symbols-rounded" aria-hidden="true">star</span>${esc(score.toFixed(1))}<small>TMDB</small></span>`);
+    const add = canQuickAdd() ? `<button class="cw-btn primary" type="button" data-trend-add="${esc(key)}"><span class="material-symbols-rounded" aria-hidden="true">bookmark_add</span>${TH("profile.media.addWatchlist")}</button>` : "";
+    return `<article class="cw-hub-spot-hero">
+      <span class="cw-hub-spot-rank" aria-hidden="true">${rank}</span>
+      <div class="cw-hub-spot-copy">
+        <h3>${esc(title)}</h3>
+        <p class="cw-hub-feature-meta">${meta.join('<span class="cw-hub-feature-dot" aria-hidden="true">·</span>')}</p>
+        ${item.overview ? `<p class="cw-hub-spot-overview">${esc(item.overview)}</p>` : ""}
+        <div class="cw-hub-spot-actions">${add}<button class="cw-btn${add ? "" : " primary"}" type="button" data-profile-poster-key="${esc(key)}">${TH("dashboard.details.view")}</button></div>
+      </div>
+    </article>`;
+  }
+
+  function spotArt(item) {
+    const bg = heroBackdrop(item);
+    return `<div class="cw-hub-spot-art" aria-hidden="true"><img class="cw-hub-spot-under" src="${esc(poster(item, "w342"))}" alt="" decoding="async" onerror="this.remove()">${bg ? `<img class="cw-hub-spot-bg" src="${esc(bg)}" alt="" decoding="async" fetchpriority="high" onload="this.classList.add('is-loaded')" onerror="this.remove()">` : ""}<span class="cw-hub-spot-shade"></span></div>`;
+  }
+
+  function spotRail(rows, selected) {
+    return `<div class="cw-hub-spot-rail">${rows.map((item, index) => `<button class="cw-hub-spot-pick" type="button" data-spot-pick="${index}" aria-pressed="${index === selected}" title="${esc(titleOf(item))}" aria-label="${esc(T("profile.overview.featureTitle", { title: titleOf(item) }))}"><img src="${esc(poster(item, "w342"))}" alt="" loading="lazy" draggable="false" onerror="this.onerror=null;this.src='/assets/img/placeholder_poster.svg?v=2'"><span class="cw-hub-spot-num" aria-hidden="true">${index + 1}</span></button>`).join("")}</div>`;
+  }
+
+  function pickSpot(index) {
+    const host = $("#profile-trending");
+    const item = spotRows[index];
+    const hero = host?.querySelector(".cw-hub-spot-hero");
+    if (!item || !hero) return;
+    trendSpot.set(sideTrendType(), index);
+    hero.outerHTML = spotHero(item, index + 1);
+    const art = host.querySelector(".cw-hub-spot-art");
+    if (art) art.outerHTML = spotArt(item);
+    host.querySelector(".cw-hub-spot-hero")?.classList.add("is-swapped");
+    host.querySelectorAll("[data-spot-pick]").forEach((button) => button.setAttribute("aria-pressed", String(Number(button.dataset.spotPick) === index)));
+    warmNeighbours(index);
+  }
+
+  async function paintTrending() {
+    const card = $("#profile-side-flip");
+    const host = $("#profile-trending");
+    if (!card || !host) return;
+    const type = sideTrendType();
+    card.querySelectorAll("[data-trend-type]").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.trendType === type)));
+    const rows = await loadTrending(type);
+    if (sideTrendType() !== type) return;
+    const list = (rows || []).slice(0, 10);
+    const sig = `${type}:${list.map((row) => row.tmdb).join(",")}:${canQuickAdd()}`;
+    if (host.dataset.trendSig === sig) return;
+    host.dataset.trendSig = sig;
+    spotRows = list;
+    if (!list.length) {
+      host.innerHTML = empty(T("profile.overview.trendingUnavailable"), "trending_up", true);
+      return;
+    }
+    const selected = Math.min(trendSpot.get(type) || 0, list.length - 1);
+    host.innerHTML = `${spotArt(list[selected])}<div class="cw-hub-spot">${spotHero(list[selected], selected + 1)}${spotRail(list, selected)}</div>`;
+    host.querySelector(".cw-hub-spot-rail")?.addEventListener("pointerover", (event) => {
+      const pick = event.target.closest?.("[data-spot-pick]");
+      if (pick) warmBackdrop(spotRows[Number(pick.dataset.spotPick)]);
+    });
+    host.querySelector(".cw-hub-spot-rail")?.addEventListener("focusin", (event) => {
+      const pick = event.target.closest?.("[data-spot-pick]");
+      if (pick) warmBackdrop(spotRows[Number(pick.dataset.spotPick)]);
+    });
+    warmNeighbours(selected);
+  }
+
+  function setSideFace(face, { animate = true, save = false, focus = false } = {}) {
+    const card = $("#profile-side-flip");
+    if (!card) return;
+    if (save) storeValue(sideFaceKey(), face);
+    const trending = face === "trending";
+    card.classList.toggle("is-instant", !animate);
+    card.dataset.face = trending ? "trending" : "activity";
+    const front = card.querySelector(".cw-hub-flip-front");
+    const back = card.querySelector(".cw-hub-flip-back");
+    front.inert = trending;
+    back.inert = !trending;
+    front.setAttribute("aria-hidden", String(trending));
+    back.setAttribute("aria-hidden", String(!trending));
+    if (trending) void paintTrending();
+    if (focus) (trending ? back : front).querySelector("[data-hub-flip]")?.focus({ preventScroll: true });
+  }
+
+  async function syncSideFlip(hasWatchlist) {
+    const card = $("#profile-side-flip");
+    if (!card) return;
+    const rows = hasWatchlist ? await loadTrending(sideTrendType()) : null;
+    const allowed = !!rows?.length;
+    card.querySelector('.cw-hub-flip-front [data-hub-flip]')?.toggleAttribute("hidden", !allowed);
+    const want = allowed ? (storedValue(sideFaceKey()) === "activity" ? "activity" : "trending") : "activity";
+    if (card.dataset.face !== want) setSideFace(want, { animate: false });
+  }
+
+  document.addEventListener("click", (event) => {
+    const add = event.target.closest?.("[data-trend-add]");
+    if (add) {
+      event.preventDefault();
+      event.stopPropagation();
+      addToWatchlist(posterItems.get(add.dataset.trendAdd));
+      return;
+    }
+    const flip = event.target.closest?.("#profile-side-flip [data-hub-flip]");
+    if (flip) {
+      event.preventDefault();
+      setSideFace(flip.dataset.hubFlip, { save: true, focus: true });
+      return;
+    }
+    const spot = event.target.closest?.("#profile-trending [data-spot-pick]");
+    if (spot) {
+      event.preventDefault();
+      pickSpot(Number(spot.dataset.spotPick));
+      return;
+    }
+    const type = event.target.closest?.("#profile-side-flip [data-trend-type]");
+    if (type) {
+      event.preventDefault();
+      storeValue(sideTypeKey(), type.dataset.trendType === "show" ? "show" : "movie");
+      void paintTrending();
+    }
+  });
 
   const watchedEpoch = (item) => {
     return epochOf(item?.ts || item?.sort_epoch || item?.last_watched_at || item?.watched_at || 0);
@@ -1385,7 +1711,7 @@
       if (current && modal?.canOpen?.(current)) {
         event?.preventDefault?.();
         event?.stopPropagation?.();
-        void modal.open(current, { view: current.detail_view });
+        void modal.open(current, { view: current.detail_view, cw: mediaTracker() });
         return;
       }
       const open = window.CW?.WatchlistPreview?.openPreviewDrawer || window.openPreviewDrawer;
@@ -1578,7 +1904,7 @@
     const art = heroBackdrop(item);
     layer.style.backgroundImage = art ? `url("${String(art).replace(/"/g, "%22")}")` : "";
     const posterNode = $("#profile-now-poster");
-    const posterUrl = poster(item, "w185");
+    const posterUrl = poster(item, "w342");
     if (posterNode && posterNode.dataset.url !== posterUrl) {
       posterNode.dataset.url = posterUrl;
       posterNode.onerror = () => {
@@ -1696,7 +2022,10 @@
 
   function renderProgressItems(progressItems) {
     hubProgressItems = progressItems;
-    renderOverviewCards($("#profile-progress"), progressItems.slice(0, mobilePaging.matches ? 3 : 4), progressCard, T("profile.overview.noProgress"), "play_circle");
+    const paused = new Set(progressItems.map((item) => String(tmdbId(item) || "")).filter(Boolean));
+    const upNext = hubUpNext.filter((row) => !paused.has(String(row.show_ids?.tmdb || ""))).map((row) => ({ ...row, cw_up_next: true }));
+    const items = [...progressItems, ...upNext].slice(0, mobilePaging.matches ? 3 : 4);
+    renderOverviewCards($("#profile-progress"), items, (item) => (item.cw_up_next ? upNextCard(item) : progressCard(item)), T("profile.overview.noProgress"), "play_circle");
   }
 
   let airingRequest = 0;
@@ -1710,10 +2039,12 @@
     const host = $("#profile-airing-days");
     if (!host) return;
     const seasons = data.seasons && typeof data.seasons === "object" ? data.seasons : {};
-    if (JSON.stringify(seasons) !== JSON.stringify(hubSeasons)) {
-      hubSeasons = seasons;
-      if (hubProgressItems) renderProgressItems(hubProgressItems);
-    }
+    const upNext = Array.isArray(data.next) ? data.next : [];
+    const seasonsChanged = JSON.stringify(seasons) !== JSON.stringify(hubSeasons);
+    const upNextChanged = JSON.stringify(upNext) !== JSON.stringify(hubUpNext);
+    hubSeasons = seasons;
+    hubUpNext = upNext;
+    if ((seasonsChanged || upNextChanged) && hubProgressItems) renderProgressItems(hubProgressItems);
     const signature = JSON.stringify([profileCacheKey("airing"), day, data.airing || [], data.metadata_available, data.unavailable]);
     if (signature === airingSignature) return;
     airingSignature = signature;
@@ -1782,6 +2113,7 @@
 
   function renderOverview(payload = {}) {
     overviewPayload = payload;
+    renderHubReviews();
     prunePosterItems();
     const widgets = payload.widgets || {};
     const wall = payload.wall || { items: [] };
@@ -1789,8 +2121,7 @@
     const status = payload.status || null;
     const history = widgets?.recent_history?.items || [];
     const scrobble = widgets?.recent_scrobble?.items || [];
-    const widgetProgress = widgets?.recent_progress?.items || [];
-    const progressItems = Array.isArray(progress?.items) ? progress.items : widgetProgress;
+    const progressItems = Array.isArray(progress?.items) ? progress.items : [];
     hubOverviewMetrics = [];
     if (Number.isFinite(progress?.total)) hubOverviewMetrics.push([T("profile.overview.continueWatching"), progress.total]);
     if (Number.isFinite(wall?.total)) hubOverviewMetrics.push([T("profile.overview.watchlistTitles"), wall.total]);
@@ -1802,8 +2133,12 @@
     renderHeroChips({
       services: connectedServices(status),
     });
-    if (payload.progress || payload.widgets) renderProgressItems(progressItems);
-    if (payload.wall) renderOverviewCards($("#profile-watchlist"), watchlistItems.slice(0, 4), watchlistCard, T("profile.overview.noWatchlist"), "bookmark");
+    if (payload.progress) renderProgressItems(progressItems);
+    if (payload.wall) {
+      const known = Number.isFinite(wall?.total) || watchlistItems.length > 0;
+      renderWatchlistFeature($("#profile-watchlist"), watchlistItems, { empty: known && !watchlistItems.length });
+      if (known) void syncSideFlip(watchlistItems.length > 0);
+    }
   }
 
   async function loadOverview({force = false, reuse = false} = {}) {
@@ -1829,11 +2164,10 @@
     };
     void refreshNowPlaying();
     const widgetParams = new URLSearchParams({
-      include: "history,ratings,scrobble,progress",
+      include: "history,ratings,scrobble",
       history_limit: mobilePaging.matches ? "3" : "8",
       ratings_limit: mobilePaging.matches ? "3" : "9",
       scrobble_limit: mobilePaging.matches ? "3" : "8",
-      progress_limit: mobilePaging.matches ? "3" : "8",
     });
     if (cached?.widgets?.version) widgetParams.set("known_version", cached.widgets.version);
 
@@ -1841,7 +2175,7 @@
       api(`/api/dashboard/widgets?${widgetParams.toString()}`).then(value => {
         if (!value?.not_modified) update("widgets", value);
       }),
-      api(`/api/state/wall?limit=${mobilePaging.matches ? 4 : 8}`).then(value => update("wall", value)),
+      api(`/api/state/wall?limit=${mobilePaging.matches ? 10 : 8}`).then(value => update("wall", value)),
       api("/api/status").then(value => update("status", value)),
       refreshOverviewProgress(current, update, force),
     ]);
@@ -1899,9 +2233,21 @@
     }
   }
 
+  function rememberedFilters(prefs, types, sortSelect) {
+    const out = {
+      trackerStatus: typeof prefs.trackerStatus === "string" && /^[a-z_]{1,20}$/.test(prefs.trackerStatus) ? prefs.trackerStatus : "",
+      trackerTag: typeof prefs.trackerTag === "string" ? prefs.trackerTag.slice(0, 40) : "",
+    };
+    if (types.includes(prefs.type)) out.type = prefs.type;
+    if ([...(sortSelect?.options || [])].some((option) => option.value === prefs.sort)) out.sort = prefs.sort;
+    return out;
+  }
+
   const collectionPrefs = readCollectionPrefs();
 
   const collectionState = {
+    trackerStatus: "",
+    trackerTag: "",
     loaded: false,
     loading: false,
     page: 1,
@@ -1929,10 +2275,11 @@
   };
 
   setupResponsivePaging(collectionState, collectionPrefs);
+  bulkSelections.set("profile-collection-bulk", { entries: () => [...collectionState.selected.values()], reload: () => loadCollection({ quiet: true }) });
 
   function saveCollectionPrefs() {
     try {
-      window.localStorage?.setItem(COLLECTION_PREFS_KEY, JSON.stringify({ view: collectionState.view, pageSize: collectionState.desktopPageSize, mobilePageSize: collectionState.mobilePageSize, cols: collectionState.cols, timeline: collectionState.timeline, zoom: collectionState.zoom, shelf: collectionState.shelf, display: collectionState.display, statsOpen: collectionState.statsOpen }));
+      window.localStorage?.setItem(COLLECTION_PREFS_KEY, JSON.stringify({ type: collectionState.type, sort: collectionState.sort, trackerStatus: collectionState.trackerStatus, trackerTag: collectionState.trackerTag, view: collectionState.view, pageSize: collectionState.desktopPageSize, mobilePageSize: collectionState.mobilePageSize, cols: collectionState.cols, timeline: collectionState.timeline, zoom: collectionState.zoom, shelf: collectionState.shelf, display: collectionState.display, statsOpen: collectionState.statsOpen }));
     } catch {}
   }
 
@@ -2046,7 +2393,7 @@
       </span>
       <span class="cw-collection-info">
         <strong class="cw-collection-name">${esc(title)}</strong>
-        <span class="cw-collection-meta">${esc(meta)}</span>
+        ${trackerMetaLine(`<span class="cw-collection-meta">${esc(meta)}</span>`, item)}
       </span>`;
     const selectKey = String(item?.key || key);
     return `<article class="cw-collection-card cw-tl-card${collectionState.selected.has(selectKey) ? " is-selected" : ""}${shelfInfo?.status === "wishlist" ? " is-wishlist" : ""}" data-collection-key="${esc(selectKey)}">
@@ -2238,6 +2585,7 @@
         <strong>${esc(title)}</strong>
         ${stamp ? `<span class="cw-collection-pill">${esc(stamp)}</span>` : ""}
         ${collectionShelfPill(item)}
+        ${trackerBadges(item)}
       </span>
       <span class="cw-collection-cell cw-collection-cell--rel">${esc(release || "—")}</span>
       <span class="cw-collection-cell cw-collection-cell--genre">${esc(genres || "—")}</span>
@@ -2742,8 +3090,17 @@
     hubSide()?.listChanged("collection");
   }
 
+  function syncCollectionTrackerFilters() {
+    ensureTrackerFilters($("#profile-panel-collection"), "collection", { status: collectionState.trackerStatus, tag: collectionState.trackerTag }, (name, value) => {
+      if (name === "status") collectionState.trackerStatus = value;
+      else collectionState.trackerTag = value;
+      void loadCollection({ reset: true });
+    });
+  }
+
   function clearCollectionFilters() {
-    Object.assign(collectionState, { type: "all", provider: "", sort: "collected_at", shelf: "synced", shelfFilter: "" });
+    Object.assign(collectionState, { type: "all", provider: "", sort: "collected_at", shelf: "synced", shelfFilter: "", trackerStatus: "", trackerTag: "" });
+    syncCollectionTrackerFilters();
     collectionState.selected.clear();
     for (const [id, value] of [["provider", ""], ["sort", "collected_at"]]) {
       const select = $(`#profile-collection-${id}`);
@@ -2824,9 +3181,15 @@
       if (search) search.value = collectionState.search;
       const sort = $('#profile-collection-sort');
       if (sort) sort.value = collectionState.sort;
+    } else if (!collectionState.loaded) {
+      const sort = $('#profile-collection-sort');
+      Object.assign(collectionState, rememberedFilters(collectionPrefs, ["all", "movie", "show", "season", "episode"], sort));
+      if (sort) sort.value = collectionState.sort;
+      enhanceCollectionSortSelect();
     }
     if (reset) collectionState.page = 1;
     rememberMobileState('collection', collectionState, fields);
+    saveCollectionPrefs();
     const skeletonGrid = $("#profile-collection-grid");
     collectionState.loading = true;
     const params = new URLSearchParams({
@@ -2839,9 +3202,13 @@
     });
     if (collectionState.shelf !== "synced") params.set("shelf", collectionState.shelf);
     if (collectionState.shelf !== "synced" && collectionState.shelfFilter) params.set("shelf_filter", collectionState.shelfFilter);
+    if (collectionState.trackerStatus) params.set("tracker_status", collectionState.trackerStatus);
+    if (collectionState.trackerTag) params.set("tracker_tag", collectionState.trackerTag);
     if (month) params.set("month", month);
     const url = `/api/profile/collection?${params.toString()}`;
     const snapshot = listSnapshot(`${url}&layout=${collectionState.view}`, data => {
+      noteTracker(data);
+      syncCollectionTrackerFilters();
       collectionState.items = Array.isArray(data.items) ? data.items : [];
       collectionState.loaded = true;
       renderCollection(data);
@@ -3082,6 +3449,88 @@
     return (epoch) => (epoch ? profileDateTime.format(new Date(epoch * 1000), options) : "");
   };
 
+  const rewatchFmt = timelineFormatter({ day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  const REWATCH_TIP_MAX = 10;
+  const rewatchTip = { node: null, anchor: null, pinned: false };
+
+  function rewatchStamp(item) {
+    const epochs = [...new Set((Array.isArray(item?.watch_epochs) ? item.watch_epochs : []).map(epochOf).filter(Boolean))].sort((a, b) => b - a);
+    if (epochs.length < 2) return "";
+    const label = `${T("profile.page.watchedTimes", { count: epochs.length })}: ${epochs.map(rewatchFmt).join("; ")}`;
+    return `<span class="cw-rewatch-stamp" role="img" data-rewatch-epochs="${epochs.join(",")}" data-rewatch-current="${epochOf(item?.sort_epoch) || ""}" aria-label="${esc(label)}"><span class="material-symbols-rounded" aria-hidden="true">replay</span></span>`;
+  }
+
+  function rewatchTipMarkup(anchor) {
+    const epochs = String(anchor.dataset.rewatchEpochs || "").split(",").map(Number).filter(Boolean);
+    const current = Number(anchor.dataset.rewatchCurrent) || 0;
+    const rows = epochs.slice(0, REWATCH_TIP_MAX).map((epoch, index) => {
+      const here = current > 0 && Math.abs(epoch - current) < 60;
+      return `<li${here ? ' class="is-current"' : ""}><b>${esc(numberFmt.format(epochs.length - index))}</b><span>${esc(rewatchFmt(epoch))}</span><small>${esc(here ? T("profile.page.rewatchThisPlay") : relTime(epoch))}</small></li>`;
+    }).join("");
+    const more = epochs.length > REWATCH_TIP_MAX ? `<p>${esc(T("profile.page.rewatchEarlier", { count: epochs.length - REWATCH_TIP_MAX }))}</p>` : "";
+    return `<div class="cw-rewatch-tip-head"><span class="material-symbols-rounded" aria-hidden="true">replay</span><strong>${esc(T("profile.page.watchedTimes", { count: epochs.length }))}</strong></div><ol>${rows}</ol>${more}`;
+  }
+
+  function showRewatchTip(anchor, pinned = false) {
+    let tip = rewatchTip.node;
+    if (!tip) {
+      tip = document.createElement("div");
+      tip.className = "cw-rewatch-tip";
+      tip.setAttribute("role", "tooltip");
+      tip.hidden = true;
+      document.body.append(tip);
+      rewatchTip.node = tip;
+    }
+    rewatchTip.pinned = pinned;
+    if (rewatchTip.anchor !== anchor || tip.hidden) {
+      rewatchTip.anchor = anchor;
+      tip.innerHTML = rewatchTipMarkup(anchor);
+      tip.hidden = false;
+      tip.classList.remove("is-in");
+      void tip.offsetWidth;
+      tip.classList.add("is-in");
+    }
+    const box = anchor.getBoundingClientRect();
+    const left = Math.min(Math.max(8, box.left + box.width / 2 - tip.offsetWidth / 2), window.innerWidth - tip.offsetWidth - 8);
+    const below = box.top - tip.offsetHeight - 10 < 8;
+    tip.classList.toggle("is-below", below);
+    tip.style.left = `${Math.round(left)}px`;
+    tip.style.top = `${Math.round(below ? box.bottom + 10 : box.top - tip.offsetHeight - 10)}px`;
+  }
+
+  function hideRewatchTip() {
+    if (rewatchTip.node) rewatchTip.node.hidden = true;
+    rewatchTip.anchor = null;
+    rewatchTip.pinned = false;
+  }
+
+  document.addEventListener("pointerover", (event) => {
+    if (event.pointerType !== "mouse" || rewatchTip.pinned) return;
+    const anchor = event.target.closest?.("[data-rewatch-epochs]");
+    if (anchor) showRewatchTip(anchor);
+  });
+  document.addEventListener("pointerout", (event) => {
+    if (event.pointerType !== "mouse" || rewatchTip.pinned) return;
+    const anchor = event.target.closest?.("[data-rewatch-epochs]");
+    if (anchor && !anchor.contains(event.relatedTarget)) hideRewatchTip();
+  });
+  document.addEventListener("click", (event) => {
+    const anchor = event.target.closest?.("[data-rewatch-epochs]");
+    if (!anchor) {
+      if (rewatchTip.pinned && !rewatchTip.node?.contains(event.target)) hideRewatchTip();
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    if (rewatchTip.pinned && rewatchTip.anchor === anchor) return hideRewatchTip();
+    showRewatchTip(anchor, true);
+  }, true);
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") hideRewatchTip();
+  });
+  window.addEventListener("scroll", () => rewatchTip.anchor && hideRewatchTip(), { passive: true, capture: true });
+  window.addEventListener("resize", () => rewatchTip.anchor && hideRewatchTip());
+
   const timelinePad = (value) => String(value).padStart(2, "0");
 
   const timelineDayKey = profileDateTime.dayKey;
@@ -3270,6 +3719,642 @@
     return `<img data-src="${esc(art)}" data-fallback="${esc(fallback)}" alt="" decoding="async" onerror="const f=this.dataset.fallback;this.dataset.fallback='';if(f){this.src=f}else{this.onerror=null;this.src='/assets/img/placeholder_poster.svg?v=2'}">`;
   }
 
+  function mediaRowPoster(item) {
+    return `<img data-src="${esc(poster(item, "w342"))}" alt="" decoding="async" onerror="this.onerror=null;this.src='/assets/img/placeholder_poster.svg?v=2'">`;
+  }
+
+  function mediaRowBackdrop(item) {
+    const src = watchlistPreviewArt(item, "w300");
+    return src ? `<img class="cw-mrow-backdrop" data-src="${esc(src)}" alt="" decoding="async" aria-hidden="true" onerror="this.remove()">` : "";
+  }
+
+  const mediaRowLabel = (text) => `<span class="cw-mrow-label">${esc(text)}</span>`;
+
+  function mediaRowRating(score) {
+    return `<span class="cw-mrow-rating" title="${esc(T("tracker.detail.ratedOutOf", { value: String(score) }))}"><span class="material-symbols-rounded" aria-hidden="true">star</span><strong>${esc(score)}</strong><small>/10</small></span>`;
+  }
+
+  const shortGenres = (text) => String(text || "").split(", ").filter(Boolean).slice(0, 2).join(", ");
+
+  function mediaRowGenres(item) {
+    const meta = window.CW?.Meta?.peek?.(item);
+    return shortGenres(meta ? collectionGenreText(item, meta) : recallCollectionMeta(item)?.g || "");
+  }
+
+  function mediaRowMeta(item, extra = "") {
+    const type = mediaValue(item);
+    const base = [timelineKind({ type: type === "anime_episode" ? "episode" : type })[1], yearOf(item), extra].filter(Boolean).join(" · ");
+    const key = collectionMetaKey(item);
+    const text = [base, mediaRowGenres(item)].filter(Boolean).join(" · ");
+    return `<span class="cw-mrow-meta" data-mrow-base="${esc(base)}"${key ? ` data-mrow-meta="${esc(key)}"` : ""}>${esc(text)}</span>`;
+  }
+
+  function showGroupNote(item) {
+    const count = Number(item?.episodes_watched);
+    if (!(count > 0)) return "";
+    const season = item?.last_season;
+    const episode = item?.last_episode;
+    const last = season != null && episode != null ? `S${String(season).padStart(2, "0")}E${String(episode).padStart(2, "0")}` : "";
+    return last ? T("profile.rows.showProgress", { count, episode: last }) : T("profile.rows.episodesWatched", { count });
+  }
+
+  let cwTracker = null;
+  const noteTracker = (data) => {
+    if (data && typeof data === "object" && "cw_tracker" in data) cwTracker = data.cw_tracker && data.cw_tracker.instance ? data.cw_tracker : null;
+    syncTrackerTools();
+    if (cwTracker && hubLinkAction?.tool) {
+      const tool = hubLinkAction.tool;
+      hubLinkAction = hubLinkAction.month || hubLinkAction.year ? { ...hubLinkAction, tool: "" } : null;
+      if (["changes", "import", "cleanup", "duplicates", "automation"].includes(tool) && canWriteRecords()) void trackerTool(tool);
+    }
+  };
+
+  function syncTrackerTools() {
+    const show = !!cwTracker && canWriteRecords();
+    document.querySelectorAll("[data-hub-bulk-status]").forEach((bulk) => { bulk.hidden = !show; });
+    document.querySelectorAll(".cw-hub-records [data-hub-accounts]").forEach((gear) => { gear.hidden = !canWriteRecords(); });
+    const tools = show || !!(cwTracker && (cwTracker.month_review || cwTracker.wrapped));
+    const choices = cwTracker?.instances || [];
+    const end = document.querySelector("[data-hub-tabbar-end]");
+    if (!end) return;
+    const control = (key, wanted, cls) => {
+      let node = end.querySelector(`[data-hub-tracker-${key}]`);
+      if (!node && wanted) {
+        node = document.createElement("button");
+        node.type = "button";
+        node.className = cls;
+        node.setAttribute(`data-hub-tracker-${key}`, "");
+        node.setAttribute("aria-haspopup", "menu");
+        end.append(node);
+      }
+      if (node) node.hidden = !wanted;
+      return node;
+    };
+    const button = control("tools", tools, "cw-hub-cw-btn is-icon");
+    if (button) {
+      button.title = T("tracker.tools.label");
+      button.setAttribute("aria-label", button.title);
+      if (!button.firstChild) button.innerHTML = cwMark();
+    }
+    const pick = control("pick", choices.length > 1, "cw-hub-cw-btn");
+    if (!pick) return;
+    end.append(pick);
+    const label = choices.find((row) => row.id === cwTracker?.instance)?.label || cwTracker?.instance || "";
+    pick.title = `${T("tracker.instance.choose")}: ${label}`;
+    pick.setAttribute("aria-label", pick.title);
+    const html = `<span class="material-symbols-rounded" aria-hidden="true">inventory_2</span><span class="cw-hub-cw-name">${esc(label)}</span><span class="material-symbols-rounded cw-hub-cw-caret" aria-hidden="true">expand_more</span>`;
+    if (pick.innerHTML !== html) pick.innerHTML = html;
+  }
+
+  const HUB_ACCOUNT_TABS = { history: "profile.history.title", ratings: "profile.ratings.title", watchlist: "common.media.watchlist", collection: "profile.tabs.collection" };
+  let accountsFeature = "";
+
+  function accountsMarkup(rows) {
+    const groups = new Map();
+    rows.forEach((row) => {
+      const key = String(row.provider || "").toLowerCase();
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(row);
+    });
+    return [...groups.entries()].sort((a, b) => (visibleProviderLabel(a[0]) || a[0]).localeCompare(visibleProviderLabel(b[0]) || b[0])).map(([provider, list]) => {
+      const logo = providerLogLogo(provider);
+      const options = list.map((row) => `<label class="pf-option"><input type="checkbox" data-account="${esc(`${row.provider}:${row.instance}`)}"${row.included !== false ? " checked" : ""}><span>${esc(row.instance === "default" ? T("common.labels.default") : row.label || row.instance)}</span></label>`).join("");
+      return `<section class="pf-provider"><div class="pf-provider-head"><h4>${logo ? `<img src="${esc(logo)}" alt="" onerror="this.remove()">` : ""}${esc(visibleProviderLabel(provider) || provider.toUpperCase())}</h4></div><span class="pf-options">${options}</span></section>`;
+    }).join("") || `<div class="cw-tl-dialog-note">${TH("profile.accounts.none")}</div>`;
+  }
+
+  async function openAccounts(feature) {
+    const dialog = $("#profile-accounts-dialog");
+    const list = $("#profile-accounts-list");
+    if (!dialog || !list || !HUB_ACCOUNT_TABS[feature]) return;
+    accountsFeature = feature;
+    const tab = T(HUB_ACCOUNT_TABS[feature]);
+    $("#profile-accounts-intro").textContent = T("profile.accounts.intro", { tab });
+    $("#profile-accounts-error").textContent = "";
+    const submit = dialog.querySelector('[type="submit"]');
+    submit.disabled = true;
+    list.innerHTML = `<div class="cw-tl-dialog-note">${TH("common.status.loading")}</div>`;
+    if (!dialog.open && !window.CW?.MobileUI?.openDialog(dialog)) dialog.showModal();
+    $("#profile-accounts-title")?.focus({ preventScroll: true });
+    try {
+      const data = await api(`/api/profile/hub-accounts?${new URLSearchParams({ feature })}`);
+      if (!dialog.open || accountsFeature !== feature) return;
+      const rows = Array.isArray(data.accounts) ? data.accounts : [];
+      list.innerHTML = accountsMarkup(rows);
+      submit.disabled = !rows.length || data.can_edit === false;
+    } catch (error) {
+      list.innerHTML = `<div class="cw-tl-dialog-note">${esc(error?.message || T("common.status.failed"))}</div>`;
+    }
+  }
+
+  async function saveAccounts(event) {
+    event.preventDefault();
+    const dialog = $("#profile-accounts-dialog");
+    const feature = accountsFeature;
+    const excluded = [...dialog.querySelectorAll("input[data-account]")].filter((input) => !input.checked).map((input) => input.dataset.account);
+    try {
+      await post("/api/profile/hub-accounts", { feature, excluded });
+      dialog.close();
+      toast(T("profile.accounts.saved", { tab: T(HUB_ACCOUNT_TABS[feature]) }));
+      invalidateLists();
+      await refreshActiveHub();
+    } catch (error) {
+      $("#profile-accounts-error").textContent = error?.message || T("common.status.failed");
+    }
+  }
+
+  function wireAccounts() {
+    const dialog = $("#profile-accounts-dialog");
+    if (!dialog) return;
+    dialog.querySelector("form")?.addEventListener("submit", (event) => void saveAccounts(event));
+    dialog.addEventListener("click", (event) => {
+      if (event.target?.closest?.("[data-accounts-cancel]")) dialog.close();
+      if (event.target?.closest?.("[data-accounts-reset]")) dialog.querySelectorAll("input[data-account]").forEach((input) => { input.checked = true; });
+    });
+    document.addEventListener("click", (event) => {
+      const button = event.target?.closest?.("[data-hub-accounts]");
+      if (!button) return;
+      if (button.dataset.hubAccounts === "progress") return void document.getElementById("profile-playback-settings")?.click();
+      void openAccounts(button.dataset.hubAccounts);
+    });
+  }
+
+  async function bulkTrackerStatus(source, status) {
+    const items = source.entries();
+    if (!items.length || !cwTracker) return;
+    try {
+      const result = await post("/api/profile/tracker-status", { instance: cwTracker.instance, status, items });
+      toast(T("tracker.toast.updatedTitles", { titles: T("tracker.count.title", { count: Number(result.count) || 0 }) }));
+      invalidateLists();
+      await source.reload();
+    } catch (error) {
+      toast(error?.message || T("common.status.failed"), true);
+    }
+  }
+
+  document.addEventListener("click", (event) => {
+    const button = event.target?.closest?.("[data-hub-bulk-status]");
+    const source = button && bulkSelections.get(button.closest(".cw-selection-bar")?.id || "");
+    if (!source || !cwTracker) return;
+    openCardActions(button, [
+      ...TRACKER_STATUSES.map(([id, icon, key]) => ({ label: T(key), icon, run: () => void bulkTrackerStatus(source, id) })),
+      { label: T("tracker.filters.noStatus"), icon: "block", run: () => void bulkTrackerStatus(source, "") },
+    ], { title: T("tracker.selection.setStatusFor") });
+  });
+
+  async function refreshActiveHub() {
+    invalidateLists();
+    hubSide()?.refresh();
+    const tab = activeHubTab();
+    if (tab === "collection") return loadCollection({ quiet: true });
+    return tab === "playback" ? playbackPanel?.refresh() : ({ history: historyPanel, ratings: ratingsPanel, watchlist: watchlistPanel })[tab]?.refresh();
+  }
+
+  async function trackerTool(name) {
+    if (!cwTracker) return;
+    const version = encodeURIComponent(hubAssetVersion || window.APP_VERSION || "1");
+    try {
+      const tools = await import(`/assets/js/hub-tracker-tools.js?v=${version}`);
+      if (name === "changes") tools.openTrackerChanges({ instance: cwTracker.instance, onChanged: refreshActiveHub, toast });
+      if (name === "import") tools.openTrackerImport({ instance: cwTracker.instance, onChanged: refreshActiveHub, toast });
+      if (name === "duplicates") tools.openTrackerDuplicates({ instance: cwTracker.instance, onChanged: refreshActiveHub, toast });
+      if (name === "automation") tools.openTrackerAutomation({ instance: cwTracker.instance, onChanged: refreshActiveHub });
+      if (name === "cleanup") {
+        const ref = { provider: "CROSSWATCH", instance: cwTracker.instance };
+        const fixMatch = canWriteRecords() ? (feature, record, reload) => openFixMatch(feature, record, ref, async () => { await refreshActiveHub(); await reload(); }) : null;
+        tools.openTrackerCleanup({ instance: cwTracker.instance, onChanged: refreshActiveHub, toast, fixMatch });
+      }
+    } catch (error) {
+      toast(error?.message || T("common.status.failed"), true);
+    }
+  }
+
+  document.addEventListener("click", (event) => {
+    const button = event.target?.closest?.("[data-hub-tracker-tools]");
+    if (!button || !cwTracker) return;
+    const write = canWriteRecords();
+    openCardActions(button, [
+      ...(write ? [
+        { label: T("tracker.secondary.changes"), icon: "manage_history", run: () => void trackerTool("changes") },
+        { label: T("tracker.secondary.import"), icon: "download", run: () => void trackerTool("import") },
+        { label: T("tracker.health.title"), icon: "health_and_safety", run: () => void trackerTool("cleanup") },
+        { label: T("tracker.tools.duplicates"), icon: "content_copy", run: () => void trackerTool("duplicates") },
+        ...(cwTracker.automatic_status ? [{ label: T("tracker.automation.title"), icon: "autorenew", run: () => void trackerTool("automation") }] : []),
+      ] : []),
+      ...reviewEntries(button),
+    ], { title: T("tracker.tools.label") });
+  });
+
+  document.addEventListener("click", (event) => {
+    const button = event.target?.closest?.("[data-hub-tracker-pick]");
+    if (!button || !cwTracker) return;
+    openCardActions(button, (cwTracker.instances || []).map((row) => ({
+      label: row.label || row.id,
+      icon: row.id === cwTracker.instance ? "check" : "inventory_2",
+      run: () => {
+        if (row.id === cwTracker.instance) return;
+        try { window.localStorage?.setItem(TRACKER_PICK_KEY, row.id); } catch {}
+        invalidateLists();
+        window.location.reload();
+      },
+    })), { title: T("tracker.instance.choose") });
+  });
+  const TRACKER_STATUSES = [["watching", "play_circle", "tracker.statuses.watching"], ["planned", "schedule", "tracker.statuses.planned"], ["completed", "task_alt", "tracker.statuses.completed"], ["on_hold", "pause_circle", "tracker.statuses.onHold"], ["dropped", "do_not_disturb_on", "tracker.statuses.dropped"]];
+  const trackerStatus = (id) => TRACKER_STATUSES.find(([key]) => key === id) || null;
+
+  const CW_LOGO = "/assets/img/CROSSWATCH.svg";
+  const cwMark = () => `<img class="cw-cw-mark" src="${CW_LOGO}" alt="" aria-hidden="true">`;
+
+  function trackerBadges(item) {
+    const note = cwTracker ? item?.cw_note : null;
+    if (!note) return "";
+    const status = trackerStatus(note.status);
+    const data = `data-note-key="${esc(note.key)}" data-note-title="${esc(note.title || titleOf(item))}" data-note-year="${esc(note.year || "")}" data-note-status="${esc(note.status || "")}"`;
+    const icon = (kind, symbol, label, extra = "") => `<span class="cw-trk-icon material-symbols-rounded" data-trk-badge="${kind}" ${data}${extra} role="img" title="${esc(label)}" aria-label="${esc(label)}">${symbol}</span>`;
+    const badge = status ? icon("status", status[1], `${T("tracker.tools.brand")} · ${T(status[2])}`, ` data-status="${esc(status[0])}"`) : "";
+    const notes = note.notes ? icon("notes", "sticky_note_2", `${T("tracker.tools.brand")} · ${T("tracker.actions.myNotes")}`) : "";
+    return badge || notes ? `<span class="cw-trk-badges">${badge}${notes}</span>` : "";
+  }
+
+  function trackerMetaLine(metaHtml, item) {
+    const badges = trackerBadges(item);
+    return badges ? `<span class="cw-trk-line">${metaHtml}${badges}</span>` : metaHtml;
+  }
+
+  document.addEventListener("click", (event) => {
+    const badge = event.target?.closest?.("[data-trk-badge]");
+    if (!badge || !cwTracker) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const { noteKey, noteTitle, noteYear, noteStatus } = badge.dataset;
+    const item = { title: noteTitle, cw_note: { key: noteKey, title: noteTitle, year: Number(noteYear) || null, status: noteStatus || "" } };
+    if (badge.dataset.trkBadge === "notes") return void openTrackerNotes(item, refreshActiveHub);
+    if (!canWriteRecords()) return;
+    openCardActions(badge, [
+      ...TRACKER_STATUSES.map(([id, icon, key]) => ({ label: T(key), icon: noteStatus === id ? "check" : icon, run: () => void setTrackerStatus(item, id, refreshActiveHub) })),
+      ...(noteStatus ? [{ label: T("tracker.filters.noStatus"), icon: "block", run: () => void setTrackerStatus(item, "", refreshActiveHub) }] : []),
+    ], { title: noteTitle, subtitle: T("tracker.selection.setStatus") });
+  }, true);
+
+  async function setTrackerStatus(item, status, reload) {
+    const note = item?.cw_note;
+    if (!cwTracker || !note) return;
+    const name = note.title || titleOf(item);
+    try {
+      await post("/api/tracker/notes/bulk", { provider_instance: cwTracker.instance, keys: [note.key], action: "status", status, defaults: { [note.key]: { title: note.title, year: note.year } } });
+      note.status = status;
+      toast(status ? T("tracker.toast.markedStatus", { name, status: T(trackerStatus(status)[2]) }) : T("tracker.toast.clearedStatus", { name }));
+      invalidateLists();
+      await reload?.();
+    } catch (error) {
+      toast(error?.message || T("common.status.failed"), true);
+    }
+  }
+
+  function trackerEntries(item, anchor, reload) {
+    const note = cwTracker ? item?.cw_note : null;
+    if (!note || !canWriteRecords()) return [];
+    const statusMenu = () => window.setTimeout(() => openCardActions(anchor, [
+      ...TRACKER_STATUSES.map(([id, icon, key]) => ({ label: T(key), icon: note.status === id ? "check" : icon, run: () => void setTrackerStatus(item, id, reload) })),
+      ...(note.status ? [{ label: T("tracker.filters.noStatus"), icon: "block", run: () => void setTrackerStatus(item, "", reload) }] : []),
+    ], { title: note.title || titleOf(item), subtitle: T("tracker.selection.setStatus") }), 0);
+    return [
+      { section: T("tracker.tools.brand"), image: CW_LOGO },
+      { label: T("tracker.selection.setStatus"), icon: "flag", run: statusMenu },
+      { label: T("tracker.actions.myNotes"), icon: "sticky_note_2", run: () => void openTrackerNotes(item, reload) },
+    ];
+  }
+
+  const withTrackerEntries = (entries, item, anchor, reload) => {
+    const extra = trackerEntries(item, anchor, reload);
+    if (!extra.length) return entries;
+    const at = entries.findIndex((entry) => entry.danger);
+    entries.splice(at < 0 ? entries.length : at, 0, ...extra);
+    return entries;
+  };
+
+  let noteDialogState = null;
+
+  function noteFieldControl(field, value) {
+    const id = `profile-note-field-${field.id}`;
+    const attrs = `id="${esc(id)}" data-note-field="${esc(field.id)}"`;
+    if (field.type === "bool") return `<label class="cw-note-check is-wide"><input type="checkbox" ${attrs}${value ? " checked" : ""}><span>${esc(field.name)}</span></label>`;
+    const current = value ?? "";
+    const control = field.type === "choice"
+      ? `<select ${attrs}><option value=""></option>${(field.choices || []).map((choice) => `<option value="${esc(choice)}"${choice === current ? " selected" : ""}>${esc(choice)}</option>`).join("")}</select>`
+      : `<input ${attrs} type="${field.type === "number" ? "number" : field.type === "date" ? "date" : "text"}"${field.type === "number" ? ' step="any"' : field.type === "date" ? "" : ' maxlength="500"'} value="${esc(current)}">`;
+    return `<label for="${esc(id)}"><span>${esc(field.name)}</span>${control}</label>`;
+  }
+
+  function noteDraft() {
+    const dialog = $("#profile-note-dialog");
+    const value = (name) => dialog?.querySelector(`[data-note-input="${name}"]`)?.value || "";
+    const fields = {};
+    dialog?.querySelectorAll("[data-note-field]").forEach((input) => { fields[input.dataset.noteField] = input.type === "checkbox" ? input.checked : input.value; });
+    return { status: value("status"), started: value("started"), finished: value("finished"), notes: value("notes"), tags: value("tags").split(",").map((tag) => tag.trim()).filter(Boolean), fields };
+  }
+
+  async function openTrackerNotes(item, reload, draft = null) {
+    const dialog = $("#profile-note-dialog");
+    const body = $("#profile-note-body");
+    const note = cwTracker ? item?.cw_note : null;
+    if (!dialog || !body || !note) return;
+    const instance = cwTracker.instance;
+    $("#profile-note-error").textContent = "";
+    $("#profile-note-title").textContent = note.title || titleOf(item);
+    body.textContent = T("common.status.loading");
+    noteDialogState = null;
+    resetNoteDelete(true);
+    if (!dialog.open && !window.CW?.MobileUI?.openDialog(dialog)) dialog.showModal();
+    $("#profile-note-title")?.focus({ preventScroll: true });
+    try {
+      const data = await api(`/api/tracker/note?${new URLSearchParams({ key: note.key, provider_instance: instance })}`);
+      const current = draft || data.note || {};
+      const fields = Array.isArray(data.fields) ? data.fields : [];
+      noteDialogState = { item, note, instance, reload, expected: data.note || null, fields };
+      resetNoteDelete(!data.note);
+      const statusOptions = [["", T("tracker.filters.noStatus")], ...TRACKER_STATUSES.map(([id, , key]) => [id, T(key)])]
+        .map(([id, label]) => `<option value="${esc(id)}"${(current.status || "") === id ? " selected" : ""}>${esc(label)}</option>`).join("");
+      body.innerHTML = `<label for="profile-note-status" class="is-wide"><span>${TH("tracker.ui.status")}</span><select id="profile-note-status" data-note-input="status">${statusOptions}</select></label>
+        <label for="profile-note-started"><span>${TH("tracker.notes.started")}</span><input id="profile-note-started" type="date" data-note-input="started" value="${esc(current.started || "")}"></label>
+        <label for="profile-note-finished"><span>${TH("tracker.notes.finished")}</span><input id="profile-note-finished" type="date" data-note-input="finished" value="${esc(current.finished || "")}"></label>
+        <label for="profile-note-text" class="is-wide"><span>${TH("tracker.notes.notes")}</span><textarea id="profile-note-text" data-note-input="notes" maxlength="10000" rows="5">${esc(current.notes || "")}</textarea></label>
+        <label for="profile-note-tags" class="is-wide"><span>${TH("tracker.notes.tags")}</span><input id="profile-note-tags" type="text" data-note-input="tags" maxlength="800" value="${esc((current.tags || []).join(", "))}"></label>
+        ${fields.map((field) => noteFieldControl(field, (current.fields || {})[field.id])).join("")}
+        <button type="button" class="cw-note-fields-link is-wide" data-note-fields><span class="material-symbols-rounded" aria-hidden="true">tune</span><span>${TH(fields.length ? "tracker.fields.manage" : "tracker.fields.addOwn")}</span></button>`;
+    } catch (error) {
+      body.textContent = error?.message || T("common.status.failed");
+    }
+  }
+
+  async function saveTrackerNotes(event) {
+    event.preventDefault();
+    const dialog = $("#profile-note-dialog");
+    const ctx = noteDialogState;
+    if (!dialog || !ctx) return;
+    const value = (name) => dialog.querySelector(`[data-note-input="${name}"]`)?.value || "";
+    const fields = {};
+    for (const field of ctx.fields) {
+      const input = dialog.querySelector(`[data-note-field="${CSS.escape(field.id)}"]`);
+      if (!input) continue;
+      fields[field.id] = field.type === "bool" ? input.checked : input.value;
+    }
+    const save = dialog.querySelector("[data-note-save]");
+    save.disabled = true;
+    try {
+      const status = value("status");
+      await post("/api/tracker/note", {
+        key: ctx.note.key,
+        provider_instance: ctx.instance,
+        title: ctx.note.title,
+        year: ctx.note.year,
+        status,
+        started: value("started"),
+        finished: value("finished"),
+        notes: value("notes"),
+        tags: value("tags").split(",").map((tag) => tag.trim()).filter(Boolean),
+        fields,
+        expected: ctx.expected,
+      });
+      ctx.note.status = status;
+      dialog.close();
+      toast(T("tracker.notes.saved", { title: ctx.note.title || titleOf(ctx.item) }));
+      invalidateLists();
+      await ctx.reload?.();
+    } catch (error) {
+      $("#profile-note-error").textContent = error?.message === "changed_since" ? T("tracker.notes.changedElsewhere") : error?.message || T("common.status.failed");
+    } finally {
+      save.disabled = false;
+    }
+  }
+
+  let noteDeleteTimer = 0;
+  function resetNoteDelete(hide) {
+    const button = $("#profile-note-dialog [data-note-delete]");
+    if (!button) return;
+    window.clearTimeout(noteDeleteTimer);
+    button.classList.remove("is-confirming");
+    button.lastElementChild.textContent = T("common.actions.delete");
+    if (hide !== undefined) button.hidden = !!hide;
+  }
+
+  async function deleteTrackerNotes() {
+    const dialog = $("#profile-note-dialog");
+    const ctx = noteDialogState;
+    const button = dialog?.querySelector("[data-note-delete]");
+    if (!ctx || !button) return;
+    if (!button.classList.contains("is-confirming")) {
+      button.classList.add("is-confirming");
+      button.lastElementChild.textContent = T("tracker.notes.confirmDelete");
+      noteDeleteTimer = window.setTimeout(() => resetNoteDelete(), 4000);
+      return;
+    }
+    resetNoteDelete();
+    button.disabled = true;
+    try {
+      await post("/api/tracker/note", { key: ctx.note.key, provider_instance: ctx.instance, title: ctx.note.title, year: ctx.note.year, status: "", started: "", finished: "", notes: "", tags: [], fields: {}, expected: ctx.expected });
+      ctx.note.status = "";
+      dialog.close();
+      toast(T("tracker.notes.deleted", { title: ctx.note.title || titleOf(ctx.item) }));
+      invalidateLists();
+      await ctx.reload?.();
+    } catch (error) {
+      $("#profile-note-error").textContent = error?.message === "changed_since" ? T("tracker.notes.changedElsewhere") : error?.message || T("common.status.failed");
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  let hubReviews = null;
+  let hubReviewPage = null;
+  const reviewDismissKey = (yearly, instance) => {
+    const auth = window.CW?.AuthState?.read?.();
+    const view = window.CW?.OverviewProfile;
+    return `cw-${yearly ? "wrapped" : "month"}-dismissed:${JSON.stringify([auth?.user?.id || auth?.user?.username || auth?.role || "local", auth?.profileId || "", auth?.isAdmin ? view?.id || "" : "", instance])}`;
+  };
+  const dismissedReview = (yearly, instance) => {
+    try { return window.localStorage?.getItem(reviewDismissKey(yearly, instance)) || ""; } catch { return ""; }
+  };
+  const reviewMonthName = (key) => {
+    const [year, month] = String(key).split("-").map(Number);
+    return year && month ? timelineFormatter({ month: "long", year: "numeric", timeZone: "UTC" })(Date.UTC(year, month - 1, 1) / 1000) : key;
+  };
+  const reviewIcon = (name, cls = "") => `<span class="material-symbols-rounded${cls ? ` ${cls}` : ""}" aria-hidden="true">${esc(name)}</span>`;
+
+  async function loadHubReviews() {
+    if (!$("#profile-review")) return;
+    try {
+      hubReviews = await api("/api/profile/tracker-reviews", { viewCache: false });
+    } catch {
+      hubReviews = null;
+    }
+    renderHubReviews();
+    if (hubReviews?.instance && (hubLinkAction?.month || hubLinkAction?.year)) {
+      const { month, year } = hubLinkAction;
+      hubLinkAction = null;
+      if (year && /^\d{4}$/.test(year)) void openHubReview(true, year);
+      else if (/^\d{4}-\d{2}$/.test(month)) void openHubReview(false, month);
+    }
+  }
+
+  function renderHubReviews() {
+    const host = $("#profile-review");
+    if (!host) return;
+    const data = hubReviews || {};
+    const instance = String(data.instance || "");
+    const month = instance && /^\d{4}-\d{2}$/.test(data.review_month || "") && data.review_month > dismissedReview(false, instance) ? data.review_month : "";
+    const year = instance && /^\d{4}$/.test(data.wrapped?.year || "") && data.wrapped.year > dismissedReview(true, instance) ? data.wrapped.year : "";
+    let html = "";
+    if (year) {
+      const posters = (data.wrapped.posters || []).filter((url) => /^https:\/\/image\.tmdb\.org\/t\/p\//.test(url)).slice(0, 3);
+      html = `<div class="trk-wrapped-banner"><button type="button" class="trk-wrapped-entry" data-hub-wrapped="${esc(year)}"><span class="trk-wrapped-art" aria-hidden="true">${posters.map((url) => `<img src="${esc(url)}" alt="" loading="lazy" decoding="async">`).join("")}</span><span class="trk-wrapped-copy"><small>${TH("tracker.ui.presents")}</small><strong>${TH("tracker.ui.yourYear", { year })} <em>${TH("tracker.ui.wrapped")}</em></strong><span>${TH("tracker.ui.unwrapYear")} ${reviewIcon("arrow_forward")}</span></span>${reviewIcon("celebration", "trk-wrapped-spark")}</button><button type="button" class="trk-month-dismiss" data-hub-wrapped-dismiss="${esc(year)}" title="${TH("tracker.ui.dismissWrapped")}" aria-label="${TH("tracker.ui.dismissWrapped")}">${reviewIcon("close")}</button></div>`;
+    } else if (month) {
+      const recent = (overviewPayload?.widgets?.recent_history?.items || []).map((item) => poster(item, "w342")).filter((src) => src && !src.includes("placeholder")).slice(0, 3);
+      html = `<div class="trk-month-banner"><button type="button" class="trk-month-entry" data-hub-month="${esc(month)}"><span class="trk-month-decoration" aria-hidden="true"></span><span class="trk-month-entry-art" aria-hidden="true">${recent.map((src) => `<img src="${esc(src)}" alt="" loading="lazy" decoding="async">`).join("")}</span><span class="trk-month-entry-copy"><small>${cwMark()}${TH("tracker.ui.monthInReview")}</small><strong>${esc(reviewMonthName(month))}</strong><span>${TH("tracker.ui.exploreMonth")}${reviewIcon("arrow_forward")}</span></span>${reviewIcon("auto_awesome", "trk-month-entry-spark")}</button><button type="button" class="trk-month-dismiss" data-hub-month-dismiss="${esc(month)}" title="${TH("tracker.ui.dismissMonth")}" aria-label="${TH("tracker.ui.dismissMonth")}">${reviewIcon("close")}</button></div>`;
+    }
+    host.hidden = !html;
+    if (host.innerHTML !== html) host.innerHTML = html;
+    const banner = host.querySelector(".trk-month-banner");
+    if (banner) import("/assets/js/tracker-month-themes.js").then((module) => { if (banner.isConnected) module.paintTheme(banner, month, instance, true); }).catch(() => {});
+  }
+
+  function reviewEntries(anchor) {
+    const month = { label: T("tracker.month.open"), icon: "calendar_month", run: () => void openHubReview(false, "") };
+    const year = { label: T("tracker.wrapped.open"), icon: "celebration", run: () => void openHubReview(true, "") };
+    const choices = [cwTracker?.month_review ? month : null, cwTracker?.wrapped ? year : null].filter(Boolean);
+    if (choices.length < 2) return choices;
+    return [{ label: T("tracker.tools.reviews"), icon: "auto_awesome", run: () => window.setTimeout(() => openCardActions(anchor, choices, { title: T("tracker.tools.reviews") }), 0) }];
+  }
+
+  async function openHubReview(yearly, value, button) {
+    const root = $(".cw-profile-shell");
+    const instance = String(hubReviews?.instance || cwTracker?.instance || "");
+    if (!root || !instance) return;
+    if (button) button.disabled = true;
+    try {
+      await providerInstanceLabels.load();
+      const label = providerInstanceLabels.get("CROSSWATCH", instance);
+      const version = encodeURIComponent(hubAssetVersion || window.APP_VERSION || "1");
+      const openMedia = (row) => openMediaItem({ type: row?.type === "movie" ? "movie" : "show", tmdb: String(row?.ids?.tmdb || ""), title: row?.title || "", year: row?.year || "" });
+      const onClose = () => { hubReviewPage = null; };
+      hubReviewPage?.close(false);
+      if (yearly) {
+        const { openWrapped } = await import(`/assets/js/tracker-wrapped.js?v=${version}`);
+        hubReviewPage = openWrapped({ root, instance, label, year: value, openMedia, onClose });
+      } else {
+        const { openMonthReview } = await import(`/assets/js/tracker-month.js?v=${version}`);
+        hubReviewPage = openMonthReview({ root, instance, label, month: value, returnLabel: T("profile.tabs.overview"), openMedia, onClose });
+      }
+    } catch {
+      toast(T(yearly ? "tracker.wrapped.openFailed" : "tracker.month.openFailed"), true);
+    } finally {
+      if (button) button.disabled = false;
+    }
+  }
+
+  function wireHubReviews() {
+    const host = $("#profile-review");
+    if (!host) return;
+    host.addEventListener("click", (event) => {
+      const dismiss = event.target?.closest?.("[data-hub-month-dismiss],[data-hub-wrapped-dismiss]");
+      if (dismiss) {
+        const yearly = dismiss.hasAttribute("data-hub-wrapped-dismiss");
+        try { window.localStorage?.setItem(reviewDismissKey(yearly, hubReviews?.instance || ""), yearly ? dismiss.dataset.hubWrappedDismiss : dismiss.dataset.hubMonthDismiss); } catch {}
+        renderHubReviews();
+        return;
+      }
+      const entry = event.target?.closest?.("[data-hub-month],[data-hub-wrapped]");
+      if (entry) void openHubReview(entry.hasAttribute("data-hub-wrapped"), entry.dataset.hubWrapped || entry.dataset.hubMonth || "", entry);
+    });
+    window.addEventListener("storage", (event) => {
+      if (event.key === null || String(event.key || "").startsWith("cw-month-dismissed:") || String(event.key || "").startsWith("cw-wrapped-dismissed:")) renderHubReviews();
+    });
+    void loadHubReviews();
+  }
+
+  function ensureTrackerFilters(panelEl, key, values, onChange) {
+    if (!panelEl) return;
+    let status = panelEl.querySelector(`#profile-${key}-tracker-status`);
+    let tag = panelEl.querySelector(`#profile-${key}-tracker-tag`);
+    if (!status || !tag) {
+      const rows = panelEl.querySelector(".cw-play-filterpanel");
+      const controls = rows || panelEl.querySelector(".cw-hub-records-controls");
+      if (!controls) return;
+      const field = (name, label, aria) => {
+        const wrap = document.createElement("label");
+        wrap.className = rows ? "cw-play-filterrow" : "cw-hub-field";
+        wrap.dataset.trackerField = name;
+        wrap.hidden = true;
+        wrap.innerHTML = `<span>${cwMark()}${TH(label)}</span><select id="profile-${esc(key)}-tracker-${name}" aria-label="${TH(aria)}"></select>`;
+        wrap.querySelector("select").addEventListener("change", (event) => onChange(name, event.target.value));
+        return wrap;
+      };
+      const statusField = field("status", "tracker.filters.status", "tracker.filters.byStatus");
+      const tagField = field("tag", "tracker.filters.tag", "tracker.filters.byTag");
+      const foot = rows?.querySelector(".cw-play-filterfoot");
+      const last = rows ? null : [...controls.querySelectorAll(":scope > .cw-hub-field")].at(-1);
+      if (foot) foot.before(statusField, tagField);
+      else if (last) last.after(statusField, tagField);
+      else controls.prepend(statusField, tagField);
+      status = statusField.querySelector("select");
+      tag = tagField.querySelector("select");
+    }
+    const tags = [...(cwTracker?.tags || [])];
+    if (values.tag && !tags.includes(values.tag)) tags.push(values.tag);
+    const statusHtml = [["", T("tracker.filters.allStatuses")], ...TRACKER_STATUSES.map(([id, , label]) => [id, T(label)]), ["none", T("tracker.filters.noStatus")]]
+      .map(([id, label]) => `<option value="${esc(id)}">${esc(label)}</option>`).join("");
+    const tagHtml = [`<option value="">${TH("tracker.filters.everyTag")}</option>`, ...tags.map((name) => `<option value="${esc(name)}">${esc(name)}</option>`)].join("");
+    if (status.dataset.signature !== statusHtml) { status.innerHTML = statusHtml; status.dataset.signature = statusHtml; }
+    if (tag.dataset.signature !== tagHtml) { tag.innerHTML = tagHtml; tag.dataset.signature = tagHtml; }
+    status.value = values.status || "";
+    tag.value = values.tag || "";
+    status.closest("label").hidden = !cwTracker;
+    tag.closest("label").hidden = !cwTracker || (!tags.length && !values.tag);
+  }
+
+  function wireTrackerNotes() {
+    const dialog = $("#profile-note-dialog");
+    if (!dialog) return;
+    dialog.querySelector("form")?.addEventListener("submit", (event) => void saveTrackerNotes(event));
+    dialog.querySelectorAll("[data-note-cancel]").forEach((button) => button.addEventListener("click", () => dialog.close()));
+    dialog.querySelector("[data-note-delete]")?.addEventListener("click", () => void deleteTrackerNotes());
+    dialog.addEventListener("close", () => { noteDialogState = null; resetNoteDelete(); });
+    dialog.addEventListener("click", async (event) => {
+      const ctx = noteDialogState;
+      if (!event.target?.closest?.("[data-note-fields]") || !ctx) return;
+      const version = encodeURIComponent(hubAssetVersion || window.APP_VERSION || "1");
+      try {
+        const tools = await import(`/assets/js/hub-tracker-tools.js?v=${version}`);
+        tools.openTrackerFields({ instance: ctx.instance, fields: ctx.fields, toast, onSaved: () => openTrackerNotes(ctx.item, ctx.reload, noteDraft()) });
+      } catch (error) {
+        toast(error?.message || T("common.status.failed"), true);
+      }
+    });
+  }
+
+  async function hydrateRowMeta(host, items) {
+    const meta = window.CW?.Meta;
+    if (!host || typeof meta?.batch !== "function" || !items?.length || host.dataset.view !== "list") return;
+    const token = (host.__cwRowMeta = (host.__cwRowMeta || 0) + 1);
+    try {
+      await meta.batch(items, "row");
+    } catch {
+      return;
+    }
+    if (token !== host.__cwRowMeta) return;
+    const byKey = new Map(items.map((item) => [collectionMetaKey(item), item]).filter(([key]) => key));
+    host.querySelectorAll(".cw-mrow-meta[data-mrow-meta]").forEach((node) => {
+      const item = byKey.get(node.dataset.mrowMeta);
+      const found = item ? meta.peek(item) : null;
+      if (!found) return;
+      const genres = collectionGenreText(item, found);
+      rememberCollectionMeta(item, collectionIsoFmt(collectionReleaseIso(item, found)), genres);
+      const text = [node.dataset.mrowBase, shortGenres(genres)].filter(Boolean).join(" · ");
+      if (node.textContent !== text) node.textContent = text;
+    });
+    saveCollectionMetaCache();
+  }
+
   const timelineImages = accountPage ? null : (() => {
     const MAX_ACTIVE = 6;
     const queue = new Set();
@@ -3372,19 +4457,6 @@
     if (type === "show" || type === "tv") return [yearOf(item), T("common.media.show")].filter(Boolean).join(" · ");
     if (type === "anime") return [yearOf(item), T("common.media.anime")].filter(Boolean).join(" · ");
     return [yearOf(item), T("common.media.movie")].filter(Boolean).join(" · ");
-  }
-
-  const TIMELINE_ID_KEYS = ["tmdb", "imdb", "tvdb", "trakt", "simkl", "anilist", "mal"];
-
-  function timelineIds(item) {
-    const ids = item?.ids && typeof item.ids === "object" ? item.ids : {};
-    const chips = TIMELINE_ID_KEYS
-      .map((name) => [name, name === "tmdb" ? (ids.tmdb || item?.tmdb) : ids[name]])
-      .filter(([, value]) => value != null && value !== "" && typeof value !== "object")
-      .map(([name, value]) => `<span class="cw-tl-id"><b>${esc(name.toUpperCase())}</b>${esc(value)}</span>`)
-      .join("");
-    const key = item?.key ? `<span class="cw-tl-id cw-tl-id--key" title="${esc(item.key)}"><b>KEY</b>${esc(item.key)}</span>` : "";
-    return chips || key ? `<span class="cw-tl-ids">${chips}${key}</span>` : "";
   }
 
   const providerInstanceLabels = (() => {
@@ -3551,6 +4623,7 @@
     $("#profile-origin-sub").textContent = accountName(ref);
     body.textContent = T("editor.origin.looking");
     if (!dialog.open && !window.CW?.MobileUI?.openDialog(dialog)) dialog.showModal();
+    $("#profile-origin-title")?.focus({ preventScroll: true });
     try {
       const [{ renderItemOrigin }, res] = await Promise.all([
         import(`/assets/js/editor/origin.js${hubAssetVersion ? `?v=${encodeURIComponent(hubAssetVersion)}` : ""}`),
@@ -3574,10 +4647,62 @@
     window.setTimeout(() => openCardActions(anchor, refs.map((ref) => ({ label: accountName(ref), icon: "account_circle", run: () => void showOrigin(tab, item, ref) })), { title: T("editor.table.origin") }), 0);
   }
 
+  async function openFixMatch(kind, item, ref, reload) {
+    const feature = ORIGIN_FEATURES[kind];
+    const original = originItem(item);
+    const base = { provider: ref.provider, instance: ref.instance, feature, original };
+    try {
+      const found = await post("/api/profile/fix-match", { ...base, action: "locate" });
+      const reference = { provider: ref.provider, instance: ref.instance, pair_id: "", feature, key: found.key, original: found.item };
+      const request = (action, extra = {}, options = {}) => api("/api/editor/mapping", { ...options, method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...reference, action, ...extra }) });
+      const version = encodeURIComponent(hubAssetVersion || window.APP_VERSION || "1");
+      if (!document.querySelector('link[href*="/assets/css/interactive-sync.css"]')) {
+        const style = document.createElement("link");
+        style.rel = "stylesheet";
+        style.href = `/assets/css/interactive-sync.css?v=${version}`;
+        document.head.append(style);
+      }
+      const { openMappingWorkspace } = await import(`/assets/js/interactive-sync-mapping.js?v=${version}`);
+      const context = await request("catalogs");
+      openMappingWorkspace({
+        rows: [context.row], total: 1, standalone: true, staged: true, direct: true,
+        scope: "shared", scopes: [{ id: "shared", label: T("editor.mapping.everySync") }],
+        mappingApi: {
+          catalogs: async () => context,
+          search: (_row, q, catalog, options) => request("search", { q, catalog }, options),
+          episodes: (edits, options) => request("episodes", { item: edits[0].item }, options),
+          parts: (_row, simklId, options) => request("parts", { simkl_id: simklId }, options),
+          save: async (edits) => {
+            const prepared = await request("prepare", { item: edits[0].item });
+            const result = await post("/api/profile/fix-match", { ...base, action: "save", item: prepared.item });
+            toast(T("profile.fixMatch.saved", { count: Number(result.count) || 1 }));
+            invalidateLists();
+            hubSide()?.refresh();
+            await reload?.();
+            return prepared;
+          },
+        },
+      });
+    } catch (error) {
+      toast(error?.message === "not_found" ? T("profile.fixMatch.notFound") : error?.message || T("common.status.failed"), true);
+    }
+  }
+
+  function fixMatchEntry(kind, item, anchor, reload) {
+    if (!ORIGIN_FEATURES[kind] || kind === "playback" || item?.episodes_watched != null || String(item?.key || "").startsWith("scrobble:") || !canWriteRecords()) return [];
+    const refs = itemAccounts(kind, item);
+    if (!refs.length) return [];
+    const run = () => {
+      if (refs.length === 1) return void openFixMatch(kind, item, refs[0], reload);
+      window.setTimeout(() => openCardActions(anchor, refs.map((ref) => ({ label: accountName(ref), icon: "account_circle", run: () => void openFixMatch(kind, item, ref, reload) })), { title: T("profile.media.fixMatch") }), 0);
+    };
+    return [{ label: T("profile.media.fixMatch"), icon: "compare_arrows", run }];
+  }
+
   const originEntry = (tab, item, anchor) => (originRefs(tab, item).length ? [{ label: T("editor.table.origin"), icon: "alt_route", run: () => openOrigin(tab, item, anchor) }] : []);
 
   let shelfEditorLoad = null;
-  const hubAssetVersion = (() => { try { return new URL(document.currentScript?.src || location.href).searchParams.get("v") || ""; } catch { return ""; } })();
+  const hubAssetVersion = String(window.APP_VERSION || "") || (() => { try { return new URL(document.currentScript?.src || location.href).searchParams.get("v") || ""; } catch { return ""; } })();
 
   async function openShelfEditor(media) {
     shelfEditorLoad ||= window.CW?.ShelfEditor ? Promise.resolve() : new Promise((resolve, reject) => {
@@ -3591,7 +4716,18 @@
     window.CW?.ShelfEditor?.open({ type: media.type === "movie" ? "movie" : "tv", id: media.tmdb, title: media.title, year: media.year || "", ids: { tmdb: media.tmdb }, canEdit: canWriteRecords() });
   }
 
-  function hubCardEntries(kind, item, card, { reload, manage = null, anchor = null } = {}) {
+  function hubCardEntries(kind, item, card, options = {}) {
+    const anchor = options.anchor || card?.querySelector(".cw-card-actions");
+    const entries = hubCardBaseEntries(kind, item, card, options);
+    const fix = anchor ? fixMatchEntry(kind, item, anchor, options.reload) : [];
+    if (fix.length) {
+      const at = entries.findIndex((entry) => entry.danger);
+      entries.splice(at < 0 ? entries.length : at, 0, ...fix);
+    }
+    return withTrackerEntries(entries, item, anchor, options.reload);
+  }
+
+  function hubCardBaseEntries(kind, item, card, { reload, manage = null, anchor = null } = {}) {
     const media = posterItems.get(card?.querySelector("[data-profile-poster-key]")?.dataset.profilePosterKey || "");
     const entries = [{ label: T("profile.cards.viewDetails"), icon: "info", run: () => openCardDetails(card) }];
     const actions = canWriteRecords() && window.CW?.ItemActions?.canWrite?.() ? window.CW.ItemActions : null;
@@ -3614,7 +4750,8 @@
     const fill = (options) => (missing.length ? [{ label: T("profile.cards.addMissing"), icon: "library_add", run: quick({ direct: true, accounts: missing, ...options }) }] : []);
     const origin = anchor ? originEntry(kind, item, anchor) : [];
     const remove = (removeKind, label, target = part) => ({ label: T(label), icon: "delete", danger: true, run: quick({ mode: "remove", removeKind }, target) });
-    if (kind === "history") entries.push(watch, rate, list, ...fill({ action: "history", sameEpoch: dated }), ...(media.type === "show" ? [{ label: T("profile.media.manageWatches"), icon: "history", run: quick({ action: "history", start: "details" }, title) }] : []), ...origin, remove("history", "profile.cards.removeWatches"));
+    if ((kind === "history" || kind === "scrobble") && item.episodes_watched != null) entries.push(list, { label: T("profile.media.manageWatches"), icon: "history", run: quick({ action: "history", start: "details" }, title) });
+    else if (kind === "history") entries.push(watch, rate, list, ...fill({ action: "history", sameEpoch: dated }), ...(media.type === "show" ? [{ label: T("profile.media.manageWatches"), icon: "history", run: quick({ action: "history", start: "details" }, title) }] : []), ...origin, remove("history", "profile.cards.removeWatches"));
     else if (kind === "ratings") entries.push(rate, watch, list, ...fill({ mode: "rate", rating }), ...origin, remove("rating", "profile.cards.removeRating"));
     else if (kind === "watchlist") entries.push(watch, rate, ...fill({ action: "watchlist" }), ...origin, remove("watchlist", "profile.cards.removeWatchlist", title));
     else if (kind === "collection") {
@@ -3648,6 +4785,8 @@
       sort: "recent",
       rating: "",
       search: "",
+      trackerStatus: "",
+      trackerTag: "",
       endpoints: [],
       stats: {},
       counts: {},
@@ -3665,19 +4804,21 @@
       removingLog: false,
     };
     setupResponsivePaging(state, prefs);
-    const STATE_FIELDS = ["source", "type", "provider", "coverage", "missing", "sort", "rating", "search", "page"];
+    const STATE_FIELDS = ["source", "type", "provider", "coverage", "missing", "sort", "rating", "search", "trackerStatus", "trackerTag", "page"];
     let scoresSignature = "";
     const meta = () => cfg.sources[state.source];
     const count = (value) => numberFmt.format(Number(value) || 0);
     const noun = (value) => T(`profile.nouns.${meta().noun}`, { count: Number(value) || 0 });
     const dated = () => state.sort === "recent" || state.sort === "oldest";
-    const selectable = () => !!cfg.selectable && canWriteRecords();
+    const showGroups = () => cfg.key === "history" && state.type === "show";
+    const selectable = () => !!cfg.selectable && canWriteRecords() && !showGroups();
     const selectionKey = (item) => String(item?.key || "");
     const selectionEntry = selectionFields;
+    bulkSelections.set(`profile-${cfg.key}-bulk`, { entries: () => [...state.selected.values()], reload: () => load({ quiet: true }) });
 
     function savePrefs() {
       try {
-        window.localStorage?.setItem(cfg.prefsKey, JSON.stringify({ source: state.source, view: state.view, pageSize: state.desktopPageSize, mobilePageSize: state.mobilePageSize, zoom: state.zoom, showScores: state.showScores, timeline: state.timeline }));
+        window.localStorage?.setItem(cfg.prefsKey, JSON.stringify({ source: state.source, type: state.type, sort: state.sort, trackerStatus: state.trackerStatus, trackerTag: state.trackerTag, view: state.view, pageSize: state.desktopPageSize, mobilePageSize: state.mobilePageSize, zoom: state.zoom, showScores: state.showScores, timeline: state.timeline }));
       } catch {}
     }
 
@@ -3732,30 +4873,71 @@
       return "";
     }
 
-    function pill(item) {
-      const mode = meta().mode;
-      if (mode === "ratings") {
-        return `<span class="cw-collection-pill cw-hist-rating-pill"><span class="material-symbols-rounded" aria-hidden="true">star</span>${esc(item?.rating ?? "—")}</span>`;
-      }
-      const [icon, label] = mode === "route" ? timelineMethod(item) : timelineKind(item);
-      return `<span class="cw-collection-pill cw-collection-pill--type"><span class="material-symbols-rounded" aria-hidden="true">${esc(icon)}</span>${esc(label)}</span>`;
-    }
-
-    const watchDateFmt = timelineFormatter({ day: "numeric", month: "short", year: "numeric" });
-
-    function rewatchPill(item, inline = false) {
-      const watches = Number(item?.watch_count) || 0;
-      if (watches < 2) return "";
-      const dates = (Array.isArray(item.watch_epochs) ? item.watch_epochs : [])
-        .map((value) => watchDateFmt(epochOf(value)))
-        .filter(Boolean);
-      const tip = `${T("profile.page.watchedTimes", {count: Number(watches) || 0})}${dates.length ? `: ${dates.join(", ")}` : ""}`;
-      return `<span class="cw-hist-rewatch${inline ? " cw-hist-rewatch--inline" : ""}" title="${esc(tip)}" aria-label="${esc(tip)}"><span class="material-symbols-rounded" aria-hidden="true">replay</span>×${esc(count(watches))}</span>`;
-    }
-
     function selectBox(key) {
       const checked = state.selected.has(key) ? " checked" : "";
       return `<label class="cw-tl-select" title="${TH("common.selection.select")}"><input type="checkbox" data-timeline-select-item="${esc(key)}"${checked} aria-label="${TH("common.selection.select")}"><span class="material-symbols-rounded" aria-hidden="true">check</span></label>`;
+    }
+
+    const showProgress = new Map();
+    let progressQueue = [];
+    let progressActive = 0;
+    const showTmdb = (item) => (showGroups() && cwTracker && item?.type === "show" ? String(item.tmdb || item.ids?.tmdb || "") : "");
+    const progressKey = (tmdb) => `${cwTracker?.instance || ""}|${tmdb}`;
+    const progressOf = (item) => {
+      const tmdb = showTmdb(item);
+      const data = tmdb ? showProgress.get(progressKey(tmdb)) : null;
+      return data?.available && Number(data.total) > 0 ? data : null;
+    };
+    const progressCode = (pair) => `S${String(pair.season).padStart(2, "0")}E${String(pair.episode).padStart(2, "0")}`;
+
+    function progressNext(data) {
+      if (data.next) return `${T("tracker.ui.nextUp")} ${progressCode(data.next)}`;
+      if (data.completed) return T("tracker.statuses.completed");
+      if (data.next_air?.date) return T("tracker.ui.airs", { date: timelineFormatter({ day: "numeric", month: "short" })(Date.parse(data.next_air.date) / 1000) });
+      return T("tracker.list.upToDate");
+    }
+
+    function progressCell(data) {
+      const pct = Math.min(100, Math.round((Number(data.watched) / Number(data.total)) * 100));
+      return `${mediaRowLabel(T("tracker.ui.progress"))}<strong>${esc(numberFmt.format(Number(data.watched) || 0))}/${esc(numberFmt.format(Number(data.total) || 0))}</strong><span class="cw-play-meter" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="${TH("tracker.list.episodesWatched")}"><i style="width:${pct}%"></i></span>`;
+    }
+
+    function patchShowProgress(tmdb) {
+      const data = showProgress.get(progressKey(tmdb));
+      if (!data?.available || !(Number(data.total) > 0)) return;
+      const pct = Math.min(100, Math.round((Number(data.watched) / Number(data.total)) * 100));
+      q("list")?.querySelectorAll(`[data-show-tmdb="${CSS.escape(tmdb)}"]`).forEach((node) => {
+        const next = node.querySelector("[data-show-next]");
+        if (next) next.textContent = node.matches(".cw-hist-card") ? `${numberFmt.format(Number(data.watched) || 0)}/${numberFmt.format(Number(data.total) || 0)} · ${progressNext(data)}` : progressNext(data);
+        const cell = node.querySelector(":scope > .cw-hist-cell--type");
+        if (!cell) return;
+        cell.classList.add("cw-play-cell--progress");
+        cell.innerHTML = progressCell(data);
+        node.classList.add("has-progress");
+        node.style.setProperty("--cw-mrow-progress", `${pct}%`);
+      });
+    }
+
+    async function pumpShowProgress() {
+      const tmdb = progressQueue.shift();
+      if (!tmdb || !cwTracker) return;
+      progressActive += 1;
+      const key = progressKey(tmdb);
+      try {
+        showProgress.set(key, await api(`/api/tracker/show-progress?${new URLSearchParams({ provider_instance: cwTracker.instance, tmdb })}`, { viewCache: false }));
+      } catch {
+        showProgress.set(key, { available: false });
+      } finally {
+        progressActive -= 1;
+        patchShowProgress(tmdb);
+        if (progressQueue.length) void pumpShowProgress();
+      }
+    }
+
+    function queueShowProgress() {
+      const wanted = [...new Set(state.items.map(showTmdb).filter((tmdb) => tmdb && !showProgress.has(progressKey(tmdb))))];
+      progressQueue = wanted.concat(progressQueue.filter((tmdb) => !wanted.includes(tmdb)));
+      while (progressActive < 3 && progressQueue.length) void pumpShowProgress();
     }
 
     function card(item, timeFmt) {
@@ -3765,15 +4947,17 @@
       const code = timelineCode(item);
       const art = `${timelineArt(item)}
           ${badge(item)}
-          ${rewatchPill(item)}
-          ${epoch ? `<span class="cw-hist-time">${esc(timeFmt(epoch))}</span>` : ""}
+          ${epoch ? `<span class="cw-hist-time">${rewatchStamp(item)}${esc(timeFmt(epoch))}</span>` : ""}
           ${code ? `<span class="cw-hist-episode">${esc(code)}</span>` : ""}`;
+      const tmdb = showTmdb(item);
+      const progress = progressOf(item);
       const info = `<strong class="cw-hist-name">${esc(title)}</strong>
-          <span class="cw-hist-meta">${esc(timelineSubtitle(item))}</span>
+          ${trackerMetaLine(`<span class="cw-hist-meta">${esc([timelineSubtitle(item), showGroupNote(item)].filter(Boolean).join(" · "))}</span>`, item)}
+          ${tmdb ? `<span class="cw-hist-meta cw-show-next" data-show-next>${progress ? esc(`${numberFmt.format(Number(progress.watched) || 0)}/${numberFmt.format(Number(progress.total) || 0)} · ${progressNext(progress)}`) : ""}</span>` : ""}
           ${detail(item)}`;
       const key = selectionKey(item);
       if (key) {
-        return `<article class="cw-hist-card cw-tl-card${state.selected.has(key) ? " is-selected" : ""}" data-timeline-key="${esc(key)}">
+        return `<article class="cw-hist-card cw-tl-card${state.selected.has(key) ? " is-selected" : ""}" data-timeline-key="${esc(key)}"${tmdb ? ` data-show-tmdb="${esc(tmdb)}"` : ""}>
           <button class="cw-hist-art cw-tl-open" type="button" data-profile-poster-key="${esc(posterKey)}" aria-label="Show details for ${esc(title)}">${art}</button>
           ${selectable() ? selectBox(key) : ""}
           <span class="cw-hist-info">${info}</span>
@@ -3785,28 +4969,40 @@
       </button>`;
     }
 
+    function whenLabel() {
+      const mode = meta().mode;
+      return T(mode === "ratings" ? "profile.rows.rated" : mode === "route" ? "profile.rows.scrobbled" : "profile.rows.watched");
+    }
+
     function row(item, timeFmt) {
       const posterKey = storePosterItem(item);
       const epoch = epochOf(item?.sort_epoch);
       const title = titleOf(item);
       const code = timelineCode(item);
       const key = selectionKey(item);
-      const titleCell = `${key && selectable() ? selectBox(key) : ""}<span class="cw-tl-title-stack"><span class="cw-tl-title-line"><strong>${esc(title)}</strong>${code ? `<span class="cw-collection-pill">${esc(code)}</span>` : ""}${rewatchPill(item, true)}</span>${cfg.showIds ? timelineIds(item) : ""}</span>`;
-      const cells = `<span class="cw-hist-cell cw-hist-cell--when"><strong>${esc(timeFmt(epoch) || "—")}</strong><small>${esc(relTime(epoch))}</small></span>
-        <span class="cw-hist-cell cw-hist-cell--type">${pill(item)}</span>
-        <span class="cw-hist-cell cw-hist-cell--where">${detail(item)}</span>`;
-      if (key) {
-        return `<article class="cw-hist-row cw-tl-row${state.selected.has(key) ? " is-selected" : ""}" data-timeline-key="${esc(key)}">
-          <button class="cw-hist-cell cw-hist-cell--art cw-tl-open" type="button" data-profile-poster-key="${esc(posterKey)}" aria-label="Show details for ${esc(title)}">${timelineArt(item)}</button>
+      const mode = meta().mode;
+      const score = mode === "ratings" ? item?.rating : item?.user_rating;
+      const note = showGroupNote(item);
+      const tmdb = showTmdb(item);
+      const progress = progressOf(item);
+      const pct = progress ? Math.min(100, Math.round((Number(progress.watched) / Number(progress.total)) * 100)) : 0;
+      const titleCell = `${key && selectable() ? selectBox(key) : ""}<span class="cw-tl-title-stack"><span class="cw-tl-title-line"><strong>${esc(title)}</strong>${code ? `<span class="cw-collection-pill">${esc(code)}</span>` : ""}${trackerBadges(item)}</span>${mediaRowMeta(item, mode === "route" ? timelineMethod(item)[1] : "")}${note ? `<span class="cw-mrow-note">${esc(note)}</span>` : ""}${tmdb ? `<span class="cw-mrow-note cw-show-next" data-show-next>${progress ? esc(progressNext(progress)) : ""}</span>` : ""}</span>`;
+      const cells = `<span class="cw-hist-cell cw-hist-cell--when">${epoch ? `${mediaRowLabel(whenLabel())}<strong>${rewatchStamp(item)}${esc(timeFmt(epoch))}</strong><small>${esc(relTime(epoch))}</small>` : ""}</span>
+        <span class="cw-hist-cell cw-hist-cell--type${progress ? " cw-play-cell--progress" : ""}">${progress ? progressCell(progress) : score != null ? `${mediaRowLabel(T("profile.rows.rating"))}${mediaRowRating(score)}` : ""}</span>
+        <span class="cw-hist-cell cw-hist-cell--where">${mediaRowLabel(T("profile.rows.on"))}${detail(item)}</span>`;
+      const tag = key ? "article" : "button";
+      const attrs = key
+        ? `class="cw-hist-row cw-tl-row cw-mrow${progress ? " has-progress" : ""}${state.selected.has(key) ? " is-selected" : ""}" data-timeline-key="${esc(key)}"${tmdb ? ` data-show-tmdb="${esc(tmdb)}"` : ""}${progress ? ` style="--cw-mrow-progress:${pct}%"` : ""}`
+        : `class="cw-hist-row cw-mrow" type="button" data-profile-poster-key="${esc(posterKey)}" aria-label="Show details for ${esc(title)}"`;
+      const art = key
+        ? `<button class="cw-hist-cell cw-hist-cell--art cw-tl-open" type="button" data-profile-poster-key="${esc(posterKey)}" aria-label="Show details for ${esc(title)}">${mediaRowPoster(item)}</button>`
+        : `<span class="cw-hist-cell cw-hist-cell--art">${mediaRowPoster(item)}</span>`;
+      return `<${tag} ${attrs}>
+          ${mediaRowBackdrop(item)}
+          ${art}
           <span class="cw-hist-cell cw-hist-cell--title">${titleCell}</span>
           ${cells}
-        </article>`;
-      }
-      return `<button class="cw-hist-row" type="button" data-profile-poster-key="${esc(posterKey)}" aria-label="Show details for ${esc(title)}">
-        <span class="cw-hist-cell cw-hist-cell--art">${timelineArt(item)}</span>
-        <span class="cw-hist-cell cw-hist-cell--title">${titleCell}</span>
-        ${cells}
-      </button>`;
+        </${tag}>`;
     }
 
     function syncSelection() {
@@ -3914,6 +5110,8 @@
       });
       if (meta().scores && state.rating) params.set("rating", state.rating);
       if (meta().coverage && state.missing) params.set("missing", state.missing);
+      if (state.trackerStatus) params.set("tracker_status", state.trackerStatus);
+      if (state.trackerTag) params.set("tracker_tag", state.trackerTag);
       if (state.sort !== "recent") params.set("sort", state.sort);
       return params;
     }
@@ -3940,7 +5138,7 @@
         }
       }
       const grouped = groups.some((group) => group.epoch);
-      const timeFmt = timelineFormatter(grouped ? { hour: "2-digit", minute: "2-digit" } : { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+      const timeFmt = timelineFormatter({ day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
       const render = (item) => (list ? row(item, timeFmt) : card(item, timeFmt));
       if (!grouped) {
         host.innerHTML = `<section class="cw-hist-day"><div class="cw-hist-day-body">${state.items.map(render).join("")}</div></section>`;
@@ -3958,6 +5156,8 @@
       timelineImages.observe(host);
       refreshProviderStrips(host);
       syncSelection();
+      if (list) void hydrateRowMeta(host, state.items);
+      queueShowProgress();
     }
 
     const monthBar = createMonthBar({
@@ -4110,8 +5310,17 @@
       enhanceSortSelect();
     }
 
+    function syncTrackerFilters() {
+      ensureTrackerFilters(panel(), cfg.key, { status: state.trackerStatus, tag: state.trackerTag }, (name, value) => {
+        if (name === "status") state.trackerStatus = value;
+        else state.trackerTag = value;
+        void load({ reset: true });
+      });
+    }
+
     function clearFilters() {
-      Object.assign(state, { type: "all", provider: "", coverage: "all", missing: "", sort: "recent", rating: "" });
+      Object.assign(state, { type: "all", provider: "", coverage: "all", missing: "", sort: "recent", rating: "", trackerStatus: "", trackerTag: "" });
+      syncTrackerFilters();
       syncSelects();
       syncSourceUi();
       void load({ reset: true });
@@ -4241,12 +5450,15 @@
     async function load({ reset = false, month = "", scroll = false, quiet = false } = {}) {
       if (reset) state.page = 1;
       rememberMobileState(cfg.key, state, STATE_FIELDS);
+      savePrefs();
       const seq = ++state.seq;
       const host = q("list");
       const params = baseParams();
       if (month) params.set("month", month);
       const url = `${cfg.endpoint}?${params.toString()}`;
       const snapshot = listSnapshot(`${url}&layout=${state.view}&timeline=${state.timeline}`, data => {
+        noteTracker(data);
+        syncTrackerFilters();
         state.items = Array.isArray(data.items) ? data.items : [];
         state.total = Number(data.total || 0);
         state.endpoints = (Array.isArray(data.endpoints) ? data.endpoints : []).filter((ref) => ref?.provider && ref.count != null);
@@ -4322,6 +5534,9 @@
       if (!sourceKeys.includes(state.source)) state.source = sourceKeys[0];
       if (restored) {
         if (q('search')) q('search').value = state.search;
+        syncSelects();
+      } else if (!state.loaded) {
+        Object.assign(state, rememberedFilters(prefs, (meta().types || []).map(([key]) => key), q("sort")));
         syncSelects();
       }
       const wanted = fromHash ? sourceFromHash() : "";
@@ -4415,6 +5630,7 @@
         const refreshBtn = target?.closest?.("[data-timeline-refresh]");
         if (refreshBtn) {
           if (refreshBtn.disabled) return;
+          showProgress.clear();
           refreshBtn.disabled = true;
           refreshBtn.classList.add("is-spinning");
           void Promise.all([load({ reset: true }), new Promise((done) => setTimeout(done, 450))]).finally(() => {
@@ -4436,6 +5652,7 @@
         const typeBtn = target?.closest?.("[data-timeline-type]");
         if (typeBtn) {
           state.type = typeBtn.dataset.timelineType || "all";
+          if (showGroups()) state.selected.clear();
           void load({ reset: true });
           return;
         }
@@ -4518,7 +5735,7 @@
         noun: "play",
         search: T("profile.history.search"),
         empty: T("profile.history.empty"),
-        types: [["all", "apps", T("profile.types.all")], ["movie", "movie", T("common.media.movies")], ["episode", "play_circle", T("common.media.episodes")]],
+        types: [["all", "apps", T("profile.types.all")], ["movie", "movie", T("common.media.movies")], ["show", "tv", T("common.media.shows")], ["episode", "play_circle", T("common.media.episodes")]],
         tiles: (stats, tile, count) => [
           tile(T("profile.tiles.plays"), T("profile.nouns.title", { count: Number(stats.plays) || 0 }), count(stats.watches ?? stats.plays)),
           ...coverageTiles(stats, tile, count),
@@ -4534,7 +5751,7 @@
         noun: "scrobble",
         search: T("profile.scrobble.search"),
         empty: T("profile.scrobble.empty"),
-        types: [["all", "apps", T("profile.types.all")], ["movie", "movie", T("common.media.movies")], ["episode", "play_circle", T("common.media.episodes")]],
+        types: [["all", "apps", T("profile.types.all")], ["movie", "movie", T("common.media.movies")], ["show", "tv", T("common.media.shows")], ["episode", "play_circle", T("common.media.episodes")]],
         tiles: (stats, tile, count) => [
           tile(T("profile.history.sourceScrobbles"), T("profile.tiles.recordedLive"), count(stats.plays)),
           tile(T("common.media.movies"), T("dashboard.activity.scrobbled"), count(stats.movies)),
@@ -4581,7 +5798,6 @@
     prefsKey: "cw.profile.watchlist",
     aliases: {},
     selectable: true,
-    showIds: true,
     sources: {
       watchlist: {
         mode: "coverage",
@@ -4647,17 +5863,18 @@
       summary: {},
       accounts: [],
       selected: new Map(),
-      filters: { provider: "", type: "", progress: "", age: "", sort: "last_updated", search: "" },
+      filters: { provider: "", type: "", progress: "", age: "", sort: "last_updated", search: "", trackerStatus: "", trackerTag: "" },
       syncedAt: 0,
       failed: false,
     };
     setupResponsivePaging(state, prefs);
     const count = (value) => numberFmt.format(Number(value) || 0);
-    const selects = () => ({ provider: q("provider"), progress: q("progress"), age: q("age"), sort: q("sort") });
+    bulkSelections.set("profile-playback-bulk", { entries: () => [...state.selected.values()], reload: () => load({ background: true }) });
+    const selects = () => ({ provider: q("provider"), progress: q("progress"), age: q("age"), sort: q("sort"), trackerStatus: q("tracker-status"), trackerTag: q("tracker-tag") });
 
     function savePrefs() {
       try {
-        window.localStorage?.setItem("cw.profile.playback", JSON.stringify({ view: state.view, pageSize: state.desktopPageSize, mobilePageSize: state.mobilePageSize, timeline: state.timeline, zoom: state.zoom }));
+        window.localStorage?.setItem("cw.profile.playback", JSON.stringify({ type: state.filters.type, sort: state.filters.sort, trackerStatus: state.filters.trackerStatus, trackerTag: state.filters.trackerTag, view: state.view, pageSize: state.desktopPageSize, mobilePageSize: state.mobilePageSize, timeline: state.timeline, zoom: state.zoom }));
       } catch {}
     }
 
@@ -4797,7 +6014,7 @@
         ${selectBox(key)}
         <span class="cw-hist-info">
           <strong class="cw-hist-name">${esc(title)}</strong>
-          <span class="cw-play-meta"><span class="cw-hist-meta">${esc(subtitleFor(item))}</span>${rating}</span>
+          <span class="cw-play-meta"><span class="cw-hist-meta">${esc(subtitleFor(item))}</span>${rating}${trackerBadges(item)}</span>
           <span class="cw-play-progress"><strong>${pct == null ? TH("profile.playback.unknownWatched") : TH("profile.playback.percentWatched", { percent: `${Math.round(pct)}%` })}</strong><span>${esc(pausedLabel(item))}</span></span>
           <span class="cw-play-foot"><span class="cw-hist-providers">${providerChips(item)}</span>${actions(item, key)}</span>
         </span>
@@ -4809,12 +6026,14 @@
       const title = titleFor(item);
       const pct = progressOf(item);
       const code = codeFor(item);
-      return `<article class="cw-hist-row cw-play-row${state.selected.has(key) ? " is-selected" : ""}" data-playback-key="${esc(key)}">
-        <button class="cw-hist-cell cw-hist-cell--art cw-play-open" type="button" data-profile-poster-key="${esc(storePosterItem(item))}" aria-label="Show details for ${esc(title)}">${timelineArt(item)}</button>
-        <span class="cw-hist-cell cw-hist-cell--title">${selectBox(key)}<strong>${esc(title)}</strong>${code ? `<span class="cw-collection-pill">${esc(code)}</span>` : ""}</span>
-        <span class="cw-hist-cell cw-hist-cell--when"><strong>${esc(remainingOf(item) || "—")}</strong><small>${esc(pausedLabel(item))}</small></span>
-        <span class="cw-hist-cell cw-hist-cell--type cw-play-cell--progress"><span class="cw-play-meter"><i style="width:${pct ?? 0}%"></i></span><strong>${pct == null ? TH("common.status.unknown") : `${Math.round(pct)}%`}</strong></span>
-        <span class="cw-hist-cell cw-hist-cell--where"><span class="cw-play-foot"><span class="cw-hist-providers">${providerChips(item)}</span>${actions(item, key)}</span></span>
+      const width = Math.round(pct ?? 0);
+      return `<article class="cw-hist-row cw-play-row cw-mrow${pct != null ? " has-progress" : ""}${state.selected.has(key) ? " is-selected" : ""}" data-playback-key="${esc(key)}" style="--cw-mrow-progress:${width}%">
+        ${mediaRowBackdrop(item)}
+        <button class="cw-hist-cell cw-hist-cell--art cw-play-open" type="button" data-profile-poster-key="${esc(storePosterItem(item))}" aria-label="Show details for ${esc(title)}">${mediaRowPoster(item)}</button>
+        <span class="cw-hist-cell cw-hist-cell--title">${selectBox(key)}<span class="cw-tl-title-stack"><span class="cw-tl-title-line"><strong>${esc(title)}</strong>${code ? `<span class="cw-collection-pill">${esc(code)}</span>` : ""}${trackerBadges(item)}</span>${mediaRowMeta(item)}</span></span>
+        <span class="cw-hist-cell cw-hist-cell--when">${mediaRowLabel(T("profile.rows.timeLeft"))}<strong>${esc(remainingOf(item) || "—")}</strong><small>${esc(pausedLabel(item))}</small></span>
+        <span class="cw-hist-cell cw-hist-cell--type cw-play-cell--progress">${mediaRowLabel(T("profile.rows.progress"))}<strong>${pct == null ? TH("common.status.unknown") : `${width}%`}</strong><span class="cw-play-meter" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${width}" aria-label="${TH("profile.rows.progress")}"><i style="width:${width}%"></i></span></span>
+        <span class="cw-hist-cell cw-hist-cell--where">${mediaRowLabel(T("profile.rows.on"))}<span class="cw-play-foot"><span class="cw-hist-providers">${providerChips(item)}</span>${actions(item, key)}</span></span>
       </article>`;
     }
 
@@ -4867,6 +6086,7 @@
       timelineImages.observe(host);
       refreshProviderStrips(host);
       syncSelection();
+      if (list) void hydrateRowMeta(host, state.items);
     }
 
     function syncActionUI() {
@@ -5127,6 +6347,8 @@
       if (state.filters.type) params.set("media_type", state.filters.type);
       if (state.filters.age) params.set("age", state.filters.age);
       if (state.filters.search) params.set("search", state.filters.search);
+      if (state.filters.trackerStatus) params.set("tracker_status", state.filters.trackerStatus);
+      if (state.filters.trackerTag) params.set("tracker_tag", state.filters.trackerTag);
       params.set("sort", state.filters.sort || "last_updated");
       if (state.filters.progress) {
         const [min, max] = state.filters.progress.split(":");
@@ -5143,6 +6365,7 @@
     async function load({ force = false, scroll = false, month = "", background = false } = {}) {
       rememberMobileState('playback', state.filters, Object.keys(state.filters));
       rememberMobileState('playback-page', state, ['page']);
+      savePrefs();
       const revision = state.revision;
       clearTimeout(state.loadingTimer);
       const seq = ++state.seq;
@@ -5150,6 +6373,13 @@
       renderSync();
       const host = q("list");
       const snapshot = listSnapshot(`/api/playback_progress/items?${query({month})}&layout=${state.view}&timeline=${state.timeline}`, data => {
+        noteTracker(data);
+        ensureTrackerFilters(panel(), "playback", { status: state.filters.trackerStatus, tag: state.filters.trackerTag }, (name, value) => {
+          state.filters[name === "status" ? "trackerStatus" : "trackerTag"] = value;
+          syncFilterChrome();
+          state.page = 1;
+          void load();
+        });
         state.items = Array.isArray(data.items) ? data.items : [];
         if (Array.isArray(data.providers)) state.providers = data.providers;
         state.errors = Array.isArray(data.errors) ? data.errors : [];
@@ -5214,10 +6444,10 @@
       }
     }
 
-    const FILTER_DEFAULTS = { provider: "", progress: "", age: "", sort: "last_updated" };
+    const FILTER_DEFAULTS = { provider: "", progress: "", age: "", sort: "last_updated", trackerStatus: "", trackerTag: "" };
 
     function activeFilterCount() {
-      return Object.entries(FILTER_DEFAULTS).filter(([key, fallback]) => (state.filters[key] || "") !== fallback).length;
+      return Object.entries(FILTER_DEFAULTS).filter(([key, fallback]) => (cwTracker || !key.startsWith("tracker")) && (state.filters[key] || "") !== fallback).length;
     }
 
     function syncFilterChrome() {
@@ -5449,6 +6679,7 @@
       settingsProfiles = [];
       list.innerHTML = `<div class="cw-tl-dialog-note">${TH("profile.playback.loadingProfiles")}</div>`;
       if (!window.CW?.MobileUI?.openDialog(dialog)) dialog.showModal();
+      document.getElementById("profile-playback-providers-title")?.focus({ preventScroll: true });
       const data = await request("/api/playback_progress/settings");
       if (!dialog.open) return;
       if (data.ok === false) {
@@ -5535,6 +6766,11 @@
         for (const [key, control] of Object.entries({...selects(), search:q('search')})) if (control) control.value = state.filters[key];
         enhanceSelects();
         syncFilterChrome();
+      } else if (!state.loaded) {
+        Object.assign(state.filters, rememberedFilters(prefs, ["", "movie", "episode", "anime_episode"], q("sort")));
+        if (q("sort")) q("sort").value = state.filters.sort;
+        enhanceSelects();
+        syncFilterChrome();
       }
       renderSync();
       if (!state.busy && (!state.loaded || state.loadedRevision !== state.revision || state.loading.length || Date.now() - state.syncedAt >= HUB_REFRESH_MS)) void load({background:state.loaded});
@@ -5550,6 +6786,7 @@
         }
         entries.splice(entries.at(-1).danger ? entries.length - 1 : entries.length, 0, ...originEntry("playback", item, anchor));
       }
+      withTrackerEntries(entries, item, anchor, () => load({ background: true }));
       openCardActions(anchor, entries, {title:titleFor(item),subtitle:item.season != null && item.episode != null ? `S${String(item.season).padStart(2,"0")} · E${String(item.episode).padStart(2,"0")}` : ""});
     }
 
@@ -6247,10 +7484,19 @@
     });
   }
 
+  function mediaTracker() {
+    return cwTracker ? {
+      instance: cwTracker.instance,
+      canWrite: canWriteRecords(),
+      setStatus: (note, status) => setTrackerStatus({ cw_note: note, title: note.title }, status, refreshActiveHub),
+      editNotes: (note, done) => openTrackerNotes({ cw_note: note, title: note.title }, async () => { await refreshActiveHub(); await done(); }),
+    } : null;
+  }
+
   function openMediaItem(item, view = item?.detail_view) {
     const modal = window.CW?.ProfileMediaModal;
     if (item && modal?.canOpen?.(item)) {
-      void modal.open(item, { view });
+      void modal.open(item, { view, cw: mediaTracker() });
       return true;
     }
     const open = window.CW?.WatchlistPreview?.openPreviewDrawer || window.openPreviewDrawer;
@@ -6264,7 +7510,8 @@
   function wirePosterOverlay() {
     const openFromTarget = (target, event) => {
       if (target?.closest?.(".cw-card-actions,[data-collection-resize],[data-provider-overflow],[data-collection-actions]")) return false;
-      const btn = target?.closest?.("[data-profile-poster-key]");
+      const row = target?.closest?.(".cw-mrow");
+      const btn = target?.closest?.("[data-profile-poster-key]") || (row && !target.closest("button,a,input,label,select") ? row.querySelector("[data-profile-poster-key]") : null);
       if (!btn) return false;
       if (!hubSide()?.pick(btn) && !openMediaItem(posterItems.get(btn.dataset.profilePosterKey || ""))) return false;
       event?.preventDefault?.();
@@ -6347,7 +7594,7 @@
 
   function wirePreferences() {
     $("#profile-timezone-search")?.addEventListener("input", () => renderTimezoneOptions());
-    const inputs = [$("#profile-pref-playing-card"), $("#profile-pref-quick-add"), $("#profile-pref-timezone"), $("#profile-pref-time-format"), $("#profile-media-card")].filter(Boolean);
+    const inputs = [$("#profile-pref-playing-card"), $("#profile-pref-quick-add"), $("#profile-pref-timezone"), $("#profile-pref-time-format"), $("#profile-media-card"), $("#profile-pref-theme")].filter(Boolean);
     for (const input of inputs) {
       const isTimezone = input.id === "profile-pref-timezone";
       input.addEventListener(isTimezone ? "blur" : "change", async () => {
@@ -6366,12 +7613,22 @@
                 timezone: $("#profile-pref-timezone")?.value || "auto",
                 time_format: $("#profile-pref-time-format")?.value || "auto",
                 media_card: $("#profile-media-card")?.value || "full",
+                theme: $("#profile-pref-theme") ? $("#profile-pref-theme").value : (profile?.preferences?.theme || ""),
               },
             }),
           });
           renderProfile(data);
           toast(T("profile.settings.saved"));
           if (input.id === "profile-pref-timezone" || input.id === "profile-pref-time-format") refreshTimeDisplays();
+          if (input.id === "profile-pref-theme") {
+            if (input.value) {
+              document.documentElement.dataset.cwUserTheme = input.value;
+              window.CWTheme?.apply?.(input.value, { persist: true });
+            } else {
+              delete document.documentElement.dataset.cwUserTheme;
+              void window.CWTheme?.sync?.({ force: true });
+            }
+          }
         } catch (e) {
           renderPreferences(profile);
           toast(e.message || T("profile.settings.saveFailed"), true);
@@ -6443,6 +7700,7 @@
 
   function wireMobileRecordTools() {
     const narrow = window.matchMedia("(max-width:760px)");
+    const tabCountFmt = new Intl.NumberFormat((window.CW?.I18n || window.__cwI18n)?.locale || "en", { notation: "compact", maximumFractionDigits: 1 });
     const typeSelector = "[data-timeline-type],[data-playback-type],[data-collection-type]";
     document.querySelectorAll(".cw-hub-records.cw-profile-panel").forEach((panel) => {
       const toolbar = panel.querySelector(".cw-hub-records-toolbar");
@@ -6455,11 +7713,20 @@
       const source = document.createElement("select");
       source.setAttribute("aria-label", T("profile.filters.historySource"));
       source.dataset.cwNativeSelect = "true";
-      sources.forEach((button) => source.add(new Option(button.textContent.trim(), button.dataset.timelineSource)));
+      sources.forEach((button) => source.add(new Option(button.getAttribute("aria-label") || button.textContent.trim(), button.dataset.timelineSource)));
       if (sources.length) line.append(source);
       const total = document.createElement("span");
-      line.append(total);
       toolbar.before(line);
+      panel.addEventListener("click", (event) => {
+        if (!panel.querySelector(".has-selection")) return;
+        const item = event.target?.closest?.(".cw-hist-row,.cw-hist-card,.cw-collection-row,.cw-collection-card");
+        if (!item || event.target.closest("input,label,.cw-card-actions,[data-ia-chip],[data-provider-overflow],a")) return;
+        const box = item.querySelector(".cw-tl-select input");
+        if (!box) return;
+        event.preventDefault();
+        event.stopPropagation();
+        box.click();
+      }, true);
       const tools = panel.querySelector(".cw-hub-tools") || panel;
       const chips = document.createElement("div");
       chips.className = "cw-hub-mobile-active";
@@ -6470,7 +7737,7 @@
       trigger.className = "cw-hub-mobile-filter";
       trigger.setAttribute("aria-label", T("profile.filters.trigger"));
       trigger.setAttribute("aria-haspopup", "dialog");
-      trigger.innerHTML = '<span class="material-symbols-rounded" aria-hidden="true">tune</span><span hidden></span>';
+      trigger.innerHTML = '<span class="material-symbols-rounded" aria-hidden="true">filter_list</span><span hidden></span>';
       toolbar.append(trigger);
       const pop = document.createElement("div");
       pop.className = "cw-hub-filterpop";
@@ -6481,7 +7748,7 @@
       toolbar.after(pop);
       const tail = document.createElement("div");
       tail.className = "cw-hub-records-tail";
-      panel.querySelectorAll(".cw-hub-records-controls > .cw-hub-records-views, .cw-hub-records-controls > [data-timeline-refresh], .cw-hub-records-controls > [data-collection-refresh], .cw-hub-records-controls > [data-playback-open-settings], .cw-hub-records-controls > [data-playback-retry]").forEach((node) => tail.append(node));
+      panel.querySelectorAll(".cw-hub-records-controls > .cw-hub-records-views, .cw-hub-records-controls > [data-timeline-refresh], .cw-hub-records-controls > [data-collection-refresh], .cw-hub-records-controls > [data-playback-open-settings], .cw-hub-records-controls > [data-hub-accounts], .cw-hub-records-controls > [data-playback-retry]").forEach((node) => tail.append(node));
       const end = toolbar.querySelector(".cw-hub-records-end");
       if (end) end.before(tail);
       else toolbar.append(tail);
@@ -6508,7 +7775,7 @@
       dialog.id = `profile-${key}-mobile-tools`;
       dialog.setAttribute("aria-labelledby", `${dialog.id}-title`);
       trigger.setAttribute("aria-controls", dialog.id);
-      dialog.innerHTML = `<header><h2 id="${dialog.id}-title">${TH("profile.filters.title")}</h2><button type="button" aria-label="${TH("profile.filters.close")}"><span class="material-symbols-rounded" aria-hidden="true">close</span></button></header><div class="cw-hub-mobile-sheet-body"></div><footer><button type="button" class="cw-btn">${TH("common.status.done")}</button></footer>`;
+      dialog.innerHTML = `<header><span class="cw-hub-sheet-icon" aria-hidden="true"><span class="material-symbols-rounded">filter_list</span></span><h2 id="${dialog.id}-title">${TH("common.labels.filters")}</h2><button type="button" aria-label="${TH("profile.filters.close")}"><span class="material-symbols-rounded" aria-hidden="true">close</span></button></header><div class="cw-hub-mobile-sheet-body"></div><footer><button type="button" class="cw-btn" data-sheet-clear>${TH("tracker.filters.clear")}</button><button type="button" class="cw-btn primary" data-sheet-done>${TH("common.status.done")}</button></footer>`;
       panel.append(dialog);
       const body = dialog.querySelector(".cw-hub-mobile-sheet-body");
       const moved = [];
@@ -6517,10 +7784,15 @@
       let signature = "";
       const holder = () => (mode === "desktop" ? pop : body);
       const defaults = { coverage: "all", sort: { collection: "collected_at", playback: "last_updated" }[key] || "recent", shelf: "synced" };
+      const hiddenIn = (node, root) => {
+        for (let current = node; current && current !== root; current = current.parentElement) if (current.hidden) return true;
+        return false;
+      };
       const selectedFilters = () => {
         const entries = [];
-        holder().querySelectorAll("select").forEach((select) => {
-          if (select.closest("[hidden]")) return;
+        const root = holder();
+        root.querySelectorAll("select").forEach((select) => {
+          if (hiddenIn(select, root)) return;
           const field = select.id.replace(`profile-${key}-`, "");
           const fallback = defaults[field] || "";
           if (!select.value || select.value === fallback) return;
@@ -6538,13 +7810,26 @@
       };
       const sync = () => {
         if (!mode) return;
-        panel.querySelectorAll(".cw-hub-field:not([hidden]):has(> select[hidden])").forEach((field) => { field.hidden = true; });
-        panel.querySelectorAll(".cw-hub-field[hidden]:has(> select:not([hidden]))").forEach((field) => { field.hidden = false; });
+        panel.querySelectorAll(".cw-hub-field:not([hidden],[data-tracker-field]):has(> select[hidden])").forEach((field) => { field.hidden = true; });
+        panel.querySelectorAll(".cw-hub-field[hidden]:not([data-tracker-field]):has(> select:not([hidden]))").forEach((field) => { field.hidden = false; });
         if (dialog.open && !panel.classList.contains("active")) dialog.close();
         const stats = [...metrics?.querySelectorAll(".cw-hub-records-stat") || []];
         const stat = key === "collection" ? stats.at(-1) : stats[0];
         const text = stat ? `${stat.querySelector("strong")?.textContent || "0"} ${stat.querySelector("span")?.textContent.toLowerCase() || "items"}` : "";
         if (total.textContent !== text) total.textContent = text;
+        const tab = document.querySelector(`[data-profile-tab="${key}"]`);
+        const amount = Number(String(stat?.querySelector("strong")?.textContent || "").replace(/[^\d]/g, "")) || 0;
+        let tabCount = tab?.querySelector(".cw-tab-count");
+        if (tab && amount && !tabCount) {
+          tabCount = document.createElement("span");
+          tabCount.className = "cw-tab-count";
+          tab.append(tabCount);
+        }
+        if (tabCount) {
+          const value = amount ? tabCountFmt.format(amount) : "";
+          if (tabCount.textContent !== value) tabCount.textContent = value;
+          tabCount.hidden = !value;
+        }
         source.value = panel.dataset.source || sources[0]?.dataset.timelineSource || "";
         const coverage = holder().querySelector(".cw-hub-records-filters");
         if (coverage && coverage.hidden !== (panel.dataset.coverage !== "on")) coverage.hidden = panel.dataset.coverage !== "on";
@@ -6577,6 +7862,7 @@
           }
           chips.hidden = !chips.childElementCount;
           clearAll.disabled = !entries.length;
+          dialog.querySelector("[data-sheet-clear]").disabled = !entries.length;
           const badge = trigger.lastElementChild;
           badge.textContent = String(entries.length);
           badge.hidden = !entries.length;
@@ -6605,7 +7891,8 @@
         document.documentElement.classList.add("cw-hub-sheet-open");
       });
       dialog.querySelector("header button").addEventListener("click", close);
-      dialog.querySelector("footer button").addEventListener("click", close);
+      dialog.querySelector("[data-sheet-done]").addEventListener("click", close);
+      dialog.querySelector("[data-sheet-clear]").addEventListener("click", () => { recordTools.get(key)?.(); sync(); });
       dialog.addEventListener("close", () => {
         window.CW?.IconSelect?.closeAll?.();
         document.documentElement.classList.remove("cw-hub-sheet-open");
@@ -6615,7 +7902,7 @@
           const rect = dialog.getBoundingClientRect();
           if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) close();
         }
-        if (event.target.closest("[data-timeline-toggle],[data-playback-timeline],[data-collection-timeline],[data-timeline-view],[data-playback-view],[data-collection-view],[data-playback-open-settings]")) close();
+        if (event.target.closest("[data-timeline-toggle],[data-playback-timeline],[data-collection-timeline],[data-timeline-view],[data-playback-view],[data-collection-view],[data-playback-open-settings],[data-hub-accounts]")) close();
       });
       source.addEventListener("change", () => sources.find((button) => button.dataset.timelineSource === source.value)?.click());
       panel.addEventListener("change", sync);
@@ -6653,12 +7940,12 @@
         panel.classList.toggle("has-mobile-tools", enabled);
         panel.classList.toggle("has-desktop-tools", !enabled);
         if (enabled) {
-          trigger.firstElementChild.textContent = "tune";
+          trigger.firstElementChild.textContent = "filter_list";
           trigger.setAttribute("aria-label", T("profile.filters.trigger"));
           trigger.setAttribute("aria-haspopup", "dialog");
           trigger.setAttribute("aria-controls", dialog.id);
           trigger.removeAttribute("aria-expanded");
-          toolbar.append(trigger);
+          (panel.querySelector(".cw-hub-records-search") || toolbar).append(trigger);
           tools.after(chips);
           foot.remove();
           popActions.remove();
@@ -6712,6 +7999,679 @@
     void sync();
   }
 
+  function createHistoryPage() {
+    const feed = $("#my-history-feed");
+    const rail = $("#my-history-rail");
+    const sentinel = $("#my-history-more");
+    const newest = $("#my-history-newest");
+    const updating = $("#my-history-updating");
+    const journalRoot = $("#my-history .cw-journal");
+    const state = { type: "all", search: "", jumped: false, busy: 0, busyTimer: 0, page: 0, pageCount: 1, items: new Map(), months: {}, seq: 0, loading: false, period: "week", anchor: "", journal: null, journalSeq: 0, journalCache: new Map(), peekKey: null, periodTouch: false, lastDay: "", lastMonth: "", lastGroup: null, groups: new WeakMap(), dayItems: new Map(), milestones: new Map() };
+    const timeFmt = timelineFormatter({ day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+    const clockFmt = timelineFormatter({ hour: "2-digit", minute: "2-digit" });
+    const calendarDate = (day) => new Date(`${day}T12:00:00Z`);
+    const dayLabel = (day, options) => profileDateTime.format(calendarDate(day), { timeZone: "UTC", ...options });
+    const plays = (value) => T("profile.nouns.play", { count: Number(value) || 0 });
+    const days = (value) => T("profile.journal.days", { count: Number(value) || 0 });
+    const reduced = () => window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    const icon = (name) => `<span class="material-symbols-rounded" aria-hidden="true">${esc(name)}</span>`;
+    const rowItem = (node) => state.items.get(node?.closest?.("[data-timeline-key]")?.dataset.timelineKey || "");
+    const refKey = (ref) => `${String(ref.provider || "").toUpperCase()}:${ref.instance || "default"}`;
+    const today = () => profileDateTime.dayKey(Math.floor(Date.now() / 1000));
+
+    function row(item, index, nested = false) {
+      const posterKey = storePosterItem(item);
+      const epoch = epochOf(item?.sort_epoch);
+      const title = titleOf(item);
+      const code = timelineCode(item);
+      const key = String(item?.key || "");
+      const score = item?.user_rating;
+      const note = showGroupNote(item);
+      const actionable = canWriteRecords() && !!window.CW?.ItemActions && String(item?.type || "") !== "show";
+      return `<article class="cw-hist-row cw-tl-row cw-mrow${!nested && index >= 8 ? " is-deferred" : ""}" data-timeline-key="${esc(key)}" style="--cw-journal-i:${Math.min(index, 8)}">
+          ${mediaRowBackdrop(item)}
+          <button class="cw-hist-cell cw-hist-cell--art cw-tl-open" type="button" data-profile-poster-key="${esc(posterKey)}" aria-label="Show details for ${esc(title)}">${mediaRowPoster(item)}</button>
+          <span class="cw-hist-cell cw-hist-cell--title"><span class="cw-tl-title-stack"><span class="cw-tl-title-line"><strong>${esc(title)}</strong>${code ? `<span class="cw-collection-pill">${esc(code)}</span>` : ""}${trackerBadges(item)}</span>${mediaRowMeta(item)}${note ? `<span class="cw-mrow-note">${esc(note)}</span>` : ""}</span></span>
+          <span class="cw-hist-cell cw-hist-cell--when">${epoch ? `${mediaRowLabel(T("profile.rows.watched"))}<strong>${rewatchStamp(item)}${esc(timeFmt(epoch))}</strong><small>${esc(relTime(epoch))}</small>` : ""}</span>
+          <span class="cw-hist-cell cw-hist-cell--type">${score != null ? `${mediaRowLabel(T("profile.rows.rating"))}${mediaRowRating(score)}` : ""}</span>
+          <span class="cw-hist-cell cw-hist-cell--where">${mediaRowLabel(T("profile.rows.on"))}${timelineCoverage(item, false, actionable)}</span>
+        </article>`;
+    }
+
+    function episodeRange(items) {
+      const ordered = [...items].sort((a, b) => (Number(a.season) - Number(b.season)) || (Number(a.episode) - Number(b.episode)));
+      const first = ordered[0];
+      const last = ordered[ordered.length - 1];
+      const from = timelineCode(first);
+      const to = timelineCode(last);
+      if (!from || !to) return "";
+      return Number(first.season) === Number(last.season) ? `${from}–E${timelinePad(last.episode)}` : `${from}–${to}`;
+    }
+
+    function bingeCoverage(items) {
+      const sets = items.filter((item) => item.coverage_comparable !== false).map((item) => new Set(timelineEndpoints(item.present).map(refKey)));
+      const refs = new Map();
+      items.forEach((item) => [...timelineEndpoints(item.present), ...timelineEndpoints(item.missing)].forEach((ref) => refs.set(refKey(ref), ref)));
+      const entries = [...refs.entries()].map(([key, ref]) => timelineChipEntry(ref, sets.length && sets.every((set) => set.has(key)) ? "present" : "missing"));
+      return providerChipStrip(entries, "cw-hist-provider");
+    }
+
+    function binge(group) {
+      const items = group.items;
+      const lead = items[0];
+      const title = titleOf(lead);
+      const posterKey = storePosterItem(lead);
+      const epochs = items.map((item) => epochOf(item.sort_epoch)).filter(Boolean);
+      const latest = Math.max(...epochs);
+      const earliest = Math.min(...epochs);
+      const range = episodeRange(items);
+      const span = earliest && latest && earliest !== latest ? `${clockFmt(earliest)}–${clockFmt(latest)}` : "";
+      const toggle = T(group.open ? "profile.journal.hideEpisodes" : "profile.journal.showEpisodes");
+      return `<article class="cw-hist-row cw-mrow cw-journal-binge${group.index >= 8 ? " is-deferred" : ""}" data-binge style="--cw-journal-i:${Math.min(group.index, 8)}">
+          ${mediaRowBackdrop(lead)}
+          <button class="cw-hist-cell cw-hist-cell--art cw-tl-open cw-journal-stack" type="button" data-profile-poster-key="${esc(posterKey)}" aria-label="Show details for ${esc(title)}">${mediaRowPoster(lead)}</button>
+          <span class="cw-hist-cell cw-hist-cell--title"><span class="cw-tl-title-stack"><span class="cw-tl-title-line"><strong>${esc(title)}</strong>${range ? `<span class="cw-collection-pill">${esc(range)}</span>` : ""}</span><span class="cw-mrow-meta">${esc([T("profile.journal.bingeCount", { count: items.length }), span].filter(Boolean).join(" · "))}</span></span></span>
+          <span class="cw-hist-cell cw-hist-cell--when">${mediaRowLabel(T("profile.rows.watched"))}<strong>${esc(timeFmt(latest))}</strong><small>${esc(relTime(latest))}</small></span>
+          <span class="cw-hist-cell cw-hist-cell--type"></span>
+          <span class="cw-hist-cell cw-hist-cell--where">${mediaRowLabel(T("profile.rows.on"))}<span class="cw-hist-coverage"><span class="cw-hist-providers">${bingeCoverage(items)}</span><button type="button" class="cw-card-actions cw-journal-binge-toggle" data-binge-toggle aria-expanded="${group.open}" aria-label="${esc(toggle)}" title="${esc(toggle)}">${icon("expand_more")}</button></span></span>
+        </article>
+        <div class="cw-journal-binge-items"${group.open ? "" : " hidden"}>${items.map((item, index) => row(item, index, true)).join("")}</div>`;
+    }
+
+    function paintGroup(group) {
+      timelineImages.release(group.node);
+      group.node.classList.toggle("is-binge", group.items.length > 1);
+      group.node.classList.toggle("is-open", !!group.open);
+      group.node.innerHTML = group.items.length > 1 ? binge(group) : row(group.items[0], group.index);
+    }
+
+    function monthNode(month) {
+      const node = document.createElement("section");
+      node.className = "cw-journal-month";
+      node.dataset.journalSection = month;
+      const total = state.months[month];
+      node.innerHTML = `<div class="cw-journal-month-head"><h2>${esc(month ? dayLabel(`${month}-01`, { month: "long", year: "numeric" }) : T("profile.records.noDate"))}</h2>${total ? `<span>${esc(plays(total))}</span>` : ""}</div>`;
+      return node;
+    }
+
+    function dayNode(day) {
+      const node = document.createElement("div");
+      node.className = "cw-journal-day";
+      node.dataset.journalDay = day;
+      node.innerHTML = `<div class="cw-journal-date">${day ? `<small>${esc(dayLabel(day, { weekday: "short" }))}</small><strong>${esc(dayLabel(day, { day: "numeric" }))}</strong>` : icon("event_busy")}<span data-journal-day-count></span></div><div class="cw-journal-items"></div>`;
+      placeMilestones(node);
+      return node;
+    }
+
+    function milestoneText(entry) {
+      if (entry.kind === "first") return ["flag", T("profile.journal.milestoneFirst")];
+      if (entry.kind === "first_anime") return ["animation", T("profile.journal.milestoneFirstAnime")];
+      if (entry.kind === "streak") return ["local_fire_department", T("profile.journal.milestoneStreak", { days: days(entry.count) })];
+      return ["celebration", T("profile.journal.milestonePlays", { count: numberFmt.format(Number(entry.count) || 0) })];
+    }
+
+    function placeMilestones(node) {
+      const list = node.querySelector(".cw-journal-items");
+      if (!list) return;
+      list.querySelectorAll(":scope > .cw-journal-milestone").forEach((marker) => marker.remove());
+      const entries = state.milestones.get(node.dataset.journalDay) || [];
+      list.insertAdjacentHTML("afterbegin", entries.map((entry) => {
+        const [mark, text] = milestoneText(entry);
+        return `<div class="cw-journal-milestone" data-kind="${esc(entry.kind)}">${icon(mark)}<span>${esc(text)}</span></div>`;
+      }).join(""));
+    }
+
+    function append(items) {
+      const groups = new Set();
+      const touched = new Set();
+      items.forEach((item) => {
+        const key = String(item?.key || "");
+        if (!key || state.items.has(key)) return;
+        const index = state.items.size;
+        state.items.set(key, item);
+        const epoch = epochOf(item?.sort_epoch);
+        const day = epoch ? timelineDayKey(epoch) : "";
+        const month = day.slice(0, 7);
+        if (!feed.lastElementChild || state.lastMonth !== month) {
+          feed.append(monthNode(month));
+          state.lastMonth = month;
+          state.lastDay = null;
+        }
+        const section = feed.lastElementChild;
+        if (state.lastDay !== day) {
+          section.append(dayNode(day));
+          state.lastDay = day;
+          state.lastGroup = null;
+        }
+        const target = section.lastElementChild;
+        if (!state.dayItems.has(day)) state.dayItems.set(day, []);
+        state.dayItems.get(day).push(item);
+        const show = String(item?.type || "") === "episode" ? String(showTmdbId(item) || item.series_title || titleOf(item)) : "";
+        let group = state.lastGroup;
+        if (!show || !group || group.show !== show) {
+          const node = document.createElement("div");
+          node.className = "cw-journal-group";
+          target.querySelector(".cw-journal-items").append(node);
+          group = { show, items: [], node, index, open: false };
+          state.groups.set(node, group);
+          state.lastGroup = group;
+        }
+        group.items.push(item);
+        groups.add(group);
+        touched.add(target);
+      });
+      groups.forEach(paintGroup);
+      touched.forEach((node) => {
+        node.querySelector("[data-journal-day-count]").textContent = plays((state.dayItems.get(node.dataset.journalDay) || []).length);
+      });
+      timelineImages.observe(feed);
+      refreshProviderStrips(feed);
+      void hydrateRowMeta(feed, items);
+    }
+
+    function filterParams() {
+      const params = new URLSearchParams({ source: "synced", type: state.type, search: state.search });
+      const tracker = pickedTracker();
+      if (tracker) params.set("tracker_instance", tracker);
+      return params;
+    }
+
+    async function loadPage({ month = "" } = {}) {
+      if (state.loading || state.page >= state.pageCount) return false;
+      state.loading = true;
+      const seq = state.seq;
+      const params = filterParams();
+      params.set("page", String(state.page + 1));
+      params.set("page_size", "48");
+      if (month) params.set("month", month);
+      const url = `/api/profile/history?${params}`;
+      const first = !state.items.size;
+      const snapshot = first && !month ? listSnapshot(url, (data) => applyPage(data, true), feed) : null;
+      if (first && !snapshot?.restored) feed.innerHTML = `<div class="cw-journal-items">${skeleton("collectionRow", 5)}</div>`;
+      try {
+        const data = await busy(api(url, { viewCache: false }));
+        if (seq !== state.seq || (snapshot && !snapshot.current())) return false;
+        if (snapshot) snapshot.update(data);
+        else applyPage(data, first);
+        return true;
+      } catch (error) {
+        if (seq !== state.seq) return false;
+        if (snapshot?.restored) return false;
+        if (!state.items.size) feed.innerHTML = empty(error.message || T("profile.history.empty"), "error");
+        else toast(error.message || T("common.status.failed"), true);
+        state.pageCount = state.page;
+        return false;
+      } finally {
+        if (seq === state.seq) {
+          state.loading = false;
+          sentinel.hidden = state.page >= state.pageCount;
+        }
+      }
+    }
+
+    function applyPage(data, first) {
+      noteTracker(data);
+      if (first) {
+        clearFeed();
+        renderTypeCounts(data.counts || {});
+        state.months = Object.fromEntries((Array.isArray(data.months) ? data.months : []).map((entry) => [entry.month, Number(entry.count) || 0]));
+      }
+      state.page = Number(data.page) || state.page + 1;
+      state.pageCount = Number(data.page_count) || 1;
+      const items = Array.isArray(data.items) ? data.items : [];
+      if (!state.items.size && !items.length) feed.innerHTML = empty(T("profile.history.empty"), "history");
+      else append(items);
+      sentinel.hidden = state.page >= state.pageCount;
+    }
+
+    function renderTypeCounts(counts) {
+      document.querySelectorAll("[data-my-history-type]").forEach((button) => {
+        const type = button.dataset.myHistoryType;
+        const value = Number(counts[type]);
+        const label = button.querySelector("[data-my-history-count]");
+        if (counts[type] != null && label) label.textContent = numberFmt.format(value || 0);
+        button.hidden = type !== "all" && type !== state.type && counts[type] != null && !value;
+      });
+    }
+
+    function resetFeed() {
+      state.seq += 1;
+      state.loading = false;
+      state.page = 0;
+      state.pageCount = 1;
+      clearFeed();
+    }
+
+    function clearFeed() {
+      state.items.clear();
+      state.dayItems.clear();
+      state.lastDay = "";
+      state.lastMonth = "";
+      state.lastGroup = null;
+      timelineImages.release(feed);
+      feed.replaceChildren();
+    }
+
+    function busy(promise) {
+      state.busy += 1;
+      if (state.busy === 1) state.busyTimer = setTimeout(() => { if (updating) updating.hidden = false; }, 400);
+      return promise.finally(() => {
+        state.busy -= 1;
+        if (state.busy) return;
+        clearTimeout(state.busyTimer);
+        if (updating) updating.hidden = true;
+      });
+    }
+
+    function updateTop() {
+      const show = state.jumped || window.scrollY > window.innerHeight * 1.5;
+      const label = newest.querySelector("[data-my-history-top-label]");
+      if (label) label.textContent = T(state.jumped ? "profile.journal.backToNewest" : "profile.journal.backToTop");
+      if (newest.hidden === !show) return;
+      newest.hidden = !show;
+    }
+
+    async function reload({ month = "" } = {}) {
+      resetFeed();
+      state.jumped = !!month;
+      updateTop();
+      journalRoot?.classList.remove("is-still");
+      await loadPage({ month });
+      fillViewport();
+    }
+
+    function fillViewport() {
+      requestAnimationFrame(() => {
+        if (sentinel.hidden || state.loading) return;
+        if (sentinel.getBoundingClientRect().top < window.innerHeight + 600) void loadPage().then((ok) => ok && fillViewport());
+      });
+    }
+
+    function flash(node) {
+      node.scrollIntoView({ block: "start", behavior: reduced() ? "auto" : "smooth" });
+      node.classList.remove("is-flash");
+      void node.offsetWidth;
+      node.classList.add("is-flash");
+      setTimeout(() => node.classList.remove("is-flash"), 1400);
+    }
+
+    async function jumpTo(day) {
+      const find = () => feed.querySelector(`[data-journal-day="${CSS.escape(day)}"]`);
+      let node = find();
+      if (!node) {
+        await reload({ month: day.slice(0, 7) });
+        for (let tries = 0; !find() && tries < 8 && state.page < state.pageCount && state.lastDay && state.lastDay >= day; tries += 1) {
+          if (!(await loadPage())) break;
+        }
+        node = find();
+      }
+      if (node) flash(node);
+    }
+
+    function journalParams() {
+      const params = filterParams();
+      params.set("display_tz", profileDateTime.timeZone());
+      params.set("period", state.period);
+      if (state.anchor) params.set("anchor", state.anchor);
+      return params;
+    }
+
+    async function loadJournal({ animate = true, fresh = false, motion = "" } = {}) {
+      const seq = ++state.journalSeq;
+      const query = journalParams().toString();
+      if (fresh) state.journalCache.clear();
+      const cached = state.journalCache.get(query);
+      if (cached) return applyJournal(cached, animate, motion);
+      const url = `/api/profile/history/journal?${query}`;
+      let painted = false;
+      const snapshot = !state.anchor && state.period === "week" ? listSnapshot(url, (data) => {
+        applyJournal(data, painted ? false : animate, painted ? "" : motion);
+        painted = true;
+      }, rail) : null;
+      if (!snapshot?.restored) {
+        if (!state.journal) rail.innerHTML = `<section class="cw-journal-card is-loading"><p>${esc(T("common.status.loading"))}</p></section>`;
+        rail.querySelector(".cw-journal-period")?.classList.add("is-busy");
+      }
+      try {
+        const data = await busy(api(url, { viewCache: false }));
+        if (seq !== state.journalSeq || (snapshot && !snapshot.current())) return;
+        state.journalCache.set(query, data);
+        if (snapshot) snapshot.update(data);
+        else applyJournal(data, animate, motion);
+      } catch {
+        if (seq !== state.journalSeq || snapshot?.restored) return;
+        rail.innerHTML = `<section class="cw-journal-card is-loading"><p>${esc(T("profile.journal.unavailable"))}</p></section>`;
+      }
+    }
+
+    function applyJournal(data, animate, motion) {
+      state.journal = data;
+      state.anchor = String(data.period?.anchor || state.anchor);
+      state.milestones = new Map();
+      (Array.isArray(data.milestones) ? data.milestones : []).forEach((entry) => {
+        if (!state.milestones.has(entry.day)) state.milestones.set(entry.day, []);
+        state.milestones.get(entry.day).push(entry);
+      });
+      feed.querySelectorAll(".cw-journal-day").forEach(placeMilestones);
+      renderRail(animate, motion);
+    }
+
+    function navButton(value, label, name, motion) {
+      return `<button class="cw-journal-nav" type="button" data-period-anchor="${esc(value || "")}" data-period-motion="${motion}" aria-label="${esc(label)}" title="${esc(label)}"${value ? "" : " disabled"}>${icon(name)}</button>`;
+    }
+
+    function periodTitle(period) {
+      if (period.kind === "year") return { title: period.start.slice(0, 4), sub: "" };
+      if (period.kind === "month") return { title: dayLabel(period.start, { month: "long", year: "numeric" }), sub: "" };
+      const sameYear = period.start.slice(0, 4) === period.end.slice(0, 4);
+      const range = `${dayLabel(period.start, { day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }) })} – ${dayLabel(period.end, { day: "numeric", month: "short", year: "numeric" })}`;
+      return period.end === period.today ? { title: T("profile.journal.periodLastWeek"), sub: range } : { title: range, sub: "" };
+    }
+
+    function bucketLabel(period, key) {
+      if (period.kind === "year") return dayLabel(`${key}-01`, { month: "long", year: "numeric" });
+      return dayLabel(key, { weekday: "short", day: "numeric", month: "short" });
+    }
+
+    function periodChange(period) {
+      const before = Number(period.previous_plays) || 0;
+      if (!before) return "";
+      const change = Math.round(((Number(period.plays) - before) / before) * 100);
+      const tip = T("profile.journal.periodCompare", { plays: plays(before) });
+      const name = change > 0 ? "arrow_upward" : change < 0 ? "arrow_downward" : "remove";
+      return `<span class="cw-journal-change" title="${esc(tip)}" aria-label="${esc(tip)}">${icon(name)}${esc(`${numberFmt.format(Math.abs(change))}%`)}</span>`;
+    }
+
+    function bucketCover(bucket) {
+      const lead = bucket.items?.[0];
+      return lead ? `<img class="cw-journal-cell-art" src="${esc(poster(lead, "w342"))}" alt="" decoding="async" loading="lazy" onerror="this.remove()">` : "";
+    }
+
+    function bucketButton(period, bucket, index, peak, body, extra = "") {
+      const count = Number(bucket.count) || 0;
+      const future = period.kind === "year" ? `${bucket.key}-01` > period.today : bucket.key > period.today;
+      const tone = `${count ? "" : " is-empty"}${future ? " is-future" : ""}${!future && bucket.key === (period.kind === "year" ? period.today.slice(0, 7) : period.today) ? " is-today" : ""}`;
+      const style = `--cw-journal-i:${index};--cw-journal-fill:${count ? Math.max(0.06, count / peak).toFixed(3) : 0}`;
+      const label = `${bucketLabel(period, bucket.key)} · ${plays(count)}`;
+      if (future || (!count && period.kind !== "year")) return `<span class="cw-journal-cell${tone}" style="${style}" aria-hidden="true">${body}</span>`;
+      const action = period.kind === "year" ? `data-period-open="${esc(bucket.key)}-01" aria-label="${esc(`${label} · ${T("profile.journal.periodOpenMonth", { month: dayLabel(`${bucket.key}-01`, { month: "long" }) })}`)}"` : `data-journal-jump="${esc(bucket.key)}" aria-label="${esc(label)}"`;
+      return `<button class="cw-journal-cell${tone}" type="button" style="${style}" data-period-bucket="${esc(bucket.key)}" ${action}${extra}>${body}</button>`;
+    }
+
+    function periodChart(period) {
+      const buckets = Array.isArray(period.buckets) ? period.buckets : [];
+      const peak = Math.max(1, ...buckets.map((bucket) => Number(bucket.count) || 0));
+      const range = T("profile.journal.periodSummary", { start: dayLabel(period.start, { day: "numeric", month: "short" }), end: dayLabel(period.end, { day: "numeric", month: "short", year: "numeric" }) });
+      if (period.kind === "month") {
+        const lead = (new Date(`${period.start}T12:00:00Z`).getUTCDay() + 6) % 7;
+        const weekdays = Array.from({ length: 7 }, (_, index) => `<span>${esc(dayLabel(`2024-01-0${index + 1}`, { weekday: "narrow" }))}</span>`).join("");
+        const cells = buckets.map((bucket, index) => bucketButton(period, bucket, index, peak, `${bucketCover(bucket)}<i>${Number(bucket.key.slice(8))}</i>${bucket.count ? `<b>${esc(numberFmt.format(bucket.count))}</b>` : ""}`)).join("");
+        return `<div class="cw-journal-chart cw-journal-chart--month" role="group" aria-label="${esc(range)}"><div class="cw-journal-weekdays" aria-hidden="true">${weekdays}</div><div class="cw-journal-calendar">${'<span class="cw-journal-cell is-pad" aria-hidden="true"></span>'.repeat(lead)}${cells}</div></div>`;
+      }
+      const bars = buckets.map((bucket, index) => {
+        const name = period.kind === "year" ? dayLabel(`${bucket.key}-01`, { month: "narrow" }) : dayLabel(bucket.key, { weekday: "narrow" });
+        const sub = period.kind === "week" ? `<small>${Number(bucket.key.slice(8))}</small>` : "";
+        return bucketButton(period, bucket, index, peak, `<b>${bucket.count ? esc(numberFmt.format(bucket.count)) : ""}</b><span class="cw-journal-bar"><span></span></span><i>${esc(name)}</i>${sub}`);
+      }).join("");
+      return `<div class="cw-journal-chart cw-journal-chart--${period.kind}" role="group" aria-label="${esc(range)}">${bars}</div>`;
+    }
+
+    function peekBucket(period, key) {
+      const buckets = Array.isArray(period.buckets) ? period.buckets : [];
+      return buckets.find((bucket) => bucket.key === key) || [...buckets].reverse().find((bucket) => Number(bucket.count) > 0) || null;
+    }
+
+    function peekMarkup(period, bucket) {
+      if (!bucket) return `<p class="cw-journal-peek-empty">${esc(T("profile.journal.periodEmpty"))}</p>`;
+      const items = Array.isArray(bucket.items) ? bucket.items : [];
+      const covers = items.map((item, index) => {
+        const tip = `${titleOf(item)}${Number(item.plays) > 1 ? ` · ${plays(item.plays)}` : ""}`;
+        const day = epochOf(item.sort_epoch) ? profileDateTime.dayKey(epochOf(item.sort_epoch)) : "";
+        return `<button class="cw-journal-peek-cover" type="button" style="--cw-journal-i:${index};--cw-journal-n:${items.length}"${day ? ` data-journal-jump="${esc(day)}"` : ""} title="${esc(tip)}" aria-label="${esc(tip)}"><img src="${esc(poster(item, "w342"))}" alt="" decoding="async" onerror="this.onerror=null;this.src='/assets/img/placeholder_poster.svg?v=2'">${Number(item.plays) > 1 ? `<b>×${esc(numberFmt.format(item.plays))}</b>` : ""}</button>`;
+      }).join("");
+      const more = Number(bucket.more) > 0 ? `<span class="cw-journal-peek-more">${esc(T("profile.journal.periodMore", { count: numberFmt.format(bucket.more) }))}</span>` : "";
+      return `<p class="cw-journal-peek-label"><strong>${esc(bucketLabel(period, bucket.key))}</strong><span>${esc(plays(bucket.count))}</span></p><div class="cw-journal-peek-covers">${covers}${more}</div>`;
+    }
+
+    function showPeek(key) {
+      const period = state.journal?.period;
+      const peek = rail.querySelector(".cw-journal-peek");
+      if (!period || !peek || key === state.peekKey) return;
+      state.peekKey = key;
+      rail.querySelectorAll("[data-period-bucket].is-peek").forEach((node) => node.classList.remove("is-peek"));
+      if (key) rail.querySelector(`[data-period-bucket="${CSS.escape(key)}"]`)?.classList.add("is-peek");
+      peek.innerHTML = peekMarkup(period, peekBucket(period, key));
+      peek.classList.remove("is-in");
+      void peek.offsetWidth;
+      peek.classList.add("is-in");
+    }
+
+    function fact(iconName, label, value, day = "") {
+      const body = `${icon(iconName)}<span><small>${esc(label)}</small><strong>${esc(value)}</strong></span>`;
+      return `<li>${day ? `<button type="button" data-journal-jump="${esc(day)}">${body}</button>` : `<span>${body}</span>`}</li>`;
+    }
+
+    function periodCard(period, motion) {
+      const head = periodTitle(period);
+      const tabs = ["week", "month", "year"].map((kind) => {
+        const on = kind === period.kind;
+        return `<button type="button" data-period-kind="${kind}" aria-pressed="${on}"${on ? ' class="active"' : ""}>${esc(T(`profile.journal.period${kind[0].toUpperCase()}${kind.slice(1)}`))}</button>`;
+      }).join("");
+      return `<section class="cw-journal-card cw-journal-period${motion ? ` is-${motion}` : ""}" data-period="${esc(period.kind)}" aria-label="${esc(T("profile.journal.summary"))}">
+          <div class="cw-journal-period-switch" role="group" aria-label="${esc(T("profile.journal.period"))}">${tabs}</div>
+          <div class="cw-journal-card-head"><span class="cw-journal-period-title"><strong>${esc(head.title)}</strong>${head.sub ? `<small>${esc(head.sub)}</small>` : ""}</span><span>${navButton(period.previous, T("profile.journal.periodEarlier"), "chevron_left", "back")}${navButton(period.next, T("profile.journal.periodLater"), "chevron_right", "forward")}</span></div>
+          <dl class="cw-journal-stats"><div><dt>${esc(T("profile.journal.plays"))}${periodChange(period)}</dt><dd>${esc(numberFmt.format(Number(period.plays) || 0))}</dd></div><div><dt>${esc(T("profile.journal.titles"))}</dt><dd>${esc(numberFmt.format(Number(period.titles) || 0))}</dd></div><div><dt>${esc(T("profile.journal.activeDays"))}</dt><dd>${esc(numberFmt.format(Number(period.active_days) || 0))}</dd></div></dl>
+          ${periodChart(period)}
+          <div class="cw-journal-peek" aria-live="polite"></div>
+        </section>`;
+    }
+
+    function renderRail(animate, motion = "") {
+      const data = state.journal;
+      if (!data?.period) return;
+      const best = data.best_day;
+      state.peekKey = null;
+      rail.classList.toggle("is-new", !!animate);
+      rail.innerHTML = `${periodCard(data.period, reduced() ? "" : motion)}
+        <section class="cw-journal-card cw-journal-facts"><ul>
+          ${fact("local_fire_department", T("profile.journal.currentStreak"), days(data.current_streak))}
+          ${fact("trending_up", T("profile.journal.longestStreak"), days(data.longest_streak))}
+          ${best ? fact("emoji_events", T("profile.journal.bestDay"), `${dayLabel(best.day, { day: "numeric", month: "short" })} · ${plays(best.count)}`, best.day) : ""}
+          ${fact("movie", T("profile.journal.movies"), numberFmt.format(Number(data.movies) || 0))}
+          ${fact("play_circle", T("profile.journal.episodes"), numberFmt.format(Number(data.episodes) || 0))}
+        </ul></section>`;
+      showPeek("");
+    }
+
+    function openRowActions(node) {
+      const card = node.closest("[data-timeline-key]");
+      const item = rowItem(node);
+      if (!item) return;
+      const reload = async () => {
+        invalidateLists();
+        await Promise.all([reloadQuiet(), loadJournal({ animate: false, fresh: true })]);
+      };
+      openCardActions(node, hubCardEntries("history", item, card, { reload, anchor: node }), { title: titleOf(item), subtitle: timelineCode(item) });
+    }
+
+    function openChip(node) {
+      const actions = canWriteRecords() ? window.CW?.ItemActions : null;
+      const card = node.closest("[data-timeline-key]");
+      const item = rowItem(node);
+      if (!actions || !item) return;
+      const [provider, ...instance] = String(node.dataset.iaRef || "").split(":");
+      void actions.openMenu({
+        anchor: node.hidden ? node.closest(".cw-provider-strip")?.querySelector("[data-provider-overflow]") || node : node,
+        feature: "history",
+        item: { ...selectionFields(item), tmdb: item.tmdb },
+        refs: { present: timelineEndpoints(item.present), missing: timelineEndpoints(item.missing) },
+        focus: node.dataset.iaRef ? { provider, instance: instance.join(":") || "default" } : null,
+        rating: item.rating,
+        epoch: epochOf(item.sort_epoch),
+        scope: () => [card],
+        onChanged: async () => {
+          invalidateLists();
+          await Promise.all([reloadQuiet(), loadJournal({ animate: false, fresh: true })]);
+        },
+        openDetails: () => openCardDetails(card),
+      });
+    }
+
+    function toggleBinge(button) {
+      const node = button.closest(".cw-journal-group");
+      const list = node?.querySelector(".cw-journal-binge-items");
+      if (!list) return;
+      const open = list.hidden;
+      list.hidden = !open;
+      node.classList.toggle("is-open", open);
+      const label = T(open ? "profile.journal.hideEpisodes" : "profile.journal.showEpisodes");
+      button.setAttribute("aria-expanded", String(open));
+      button.setAttribute("aria-label", label);
+      button.title = label;
+      const group = state.groups.get(node);
+      if (group) group.open = open;
+      if (open) {
+        timelineImages.observe(list);
+        refreshProviderStrips(list);
+      }
+    }
+
+    async function reloadQuiet() {
+      const top = window.scrollY;
+      const pages = Math.max(1, state.page);
+      journalRoot?.classList.add("is-still");
+      resetFeed();
+      for (let page = 0; page < pages; page += 1) if (!(await loadPage())) break;
+      window.scrollTo({ top });
+    }
+
+    function fitRail() {
+      const top = Math.min(76, window.innerHeight - rail.offsetHeight - 16);
+      rail.style.setProperty("--cw-journal-rail-top", `${top}px`);
+    }
+
+    function refilter() {
+      void reload();
+      void loadJournal({ animate: false, fresh: true });
+    }
+
+    function wire() {
+      let searchTimer = 0;
+      if (typeof ResizeObserver === "function") new ResizeObserver(fitRail).observe(rail);
+      window.addEventListener("resize", fitRail);
+      $("#my-history-search")?.addEventListener("input", (event) => {
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(() => {
+          const value = event.target.value.trim();
+          if (value === state.search) return;
+          state.search = value;
+          refilter();
+        }, 300);
+      });
+      document.querySelectorAll("[data-my-history-type]").forEach((button) => button.addEventListener("click", () => {
+        const type = button.dataset.myHistoryType;
+        if (type === state.type) return;
+        state.type = type;
+        document.querySelectorAll("[data-my-history-type]").forEach((node) => {
+          const on = node === button;
+          node.classList.toggle("active", on);
+          node.setAttribute("aria-pressed", String(on));
+        });
+        refilter();
+      }));
+      newest.addEventListener("click", () => {
+        if (state.jumped) void reload();
+        window.scrollTo({ top: 0, behavior: reduced() ? "auto" : "smooth" });
+      });
+      let topFrame = 0;
+      window.addEventListener("scroll", () => {
+        if (topFrame) return;
+        topFrame = requestAnimationFrame(() => {
+          topFrame = 0;
+          updateTop();
+        });
+      }, { passive: true });
+      rail.addEventListener("click", (event) => {
+        const kind = event.target.closest("[data-period-kind]");
+        if (kind) {
+          if (kind.dataset.periodKind === state.period) return;
+          state.period = kind.dataset.periodKind;
+          state.anchor = state.period === "week" ? "" : state.anchor;
+          return void loadJournal({ motion: "switch" });
+        }
+        const step = event.target.closest("[data-period-anchor]");
+        if (step) {
+          if (step.disabled) return;
+          state.anchor = step.dataset.periodAnchor;
+          return void loadJournal({ animate: false, motion: step.dataset.periodMotion });
+        }
+        const cell = event.target.closest("[data-period-bucket]");
+        if (cell && state.periodTouch && state.peekKey !== cell.dataset.periodBucket) return showPeek(cell.dataset.periodBucket);
+        const open = event.target.closest("[data-period-open]");
+        if (open) {
+          state.period = "month";
+          state.anchor = open.dataset.periodOpen;
+          return void loadJournal({ motion: "switch" });
+        }
+        const jump = event.target.closest("[data-journal-jump]");
+        if (jump) void jumpTo(jump.dataset.journalJump);
+      });
+      rail.addEventListener("pointerdown", (event) => {
+        state.periodTouch = event.pointerType === "touch";
+      });
+      rail.addEventListener("pointerover", (event) => {
+        if (event.pointerType === "touch") return;
+        const cell = event.target.closest?.("[data-period-bucket]");
+        if (cell) showPeek(cell.dataset.periodBucket);
+      });
+      rail.addEventListener("focusin", (event) => {
+        const cell = event.target.closest?.("[data-period-bucket]");
+        if (cell?.matches(":focus-visible")) showPeek(cell.dataset.periodBucket);
+      });
+      feed.addEventListener("click", (event) => {
+        const toggle = event.target.closest("[data-binge-toggle]");
+        if (toggle) {
+          event.preventDefault();
+          event.stopPropagation();
+          return toggleBinge(toggle);
+        }
+        const details = event.target.closest("[data-hub-details]");
+        if (details) {
+          event.preventDefault();
+          event.stopPropagation();
+          return openRowActions(details);
+        }
+        const chip = event.target.closest("[data-ia-chip]");
+        if (chip) {
+          event.preventDefault();
+          event.stopPropagation();
+          openChip(chip);
+        }
+      }, true);
+      if (typeof IntersectionObserver === "function") {
+        new IntersectionObserver((entries) => {
+          if (entries.some((entry) => entry.isIntersecting) && !state.loading) void loadPage().then((ok) => ok && fillViewport());
+        }, { rootMargin: "600px 0px" }).observe(sentinel);
+      }
+    }
+
+    return {
+      async init() {
+        wire();
+        await Promise.all([reload(), loadJournal()]);
+      },
+    };
+  }
+
+  async function initHistoryPage() {
+    await resolveViewAs();
+    void providerInstanceLabels.load();
+    void loadOriginAccounts().catch(() => {});
+    wirePosterOverlay();
+    wireTrackerNotes();
+    await createHistoryPage().init();
+  }
+
   async function initAccount() {
     wireSettingsNav();
     renderAccountSummary();
@@ -6729,6 +8689,7 @@
 
   async function init() {
     if (accountPage) return initAccount();
+    if (historyPage) return initHistoryPage();
     const refreshView = url => {
       const parsed = new URL(url, location.origin);
       const host = cachedViewHost(url);
@@ -6762,6 +8723,7 @@
       },
       posterItem: (key) => posterItems.get(key) || null,
       rowHtml: sideRowHtml,
+      chip: (ref, role, options) => timelineProviderChip(ref, role, options),
       itemAccounts,
       relTime,
       dateTime: timelineFormatter({ day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }),
@@ -6794,6 +8756,9 @@
     wireHubSummary();
     wireHubPullRefresh();
     wirePosterOverlay();
+    wireTrackerNotes();
+    wireAccounts();
+    wireHubReviews();
     wireProfileActivity();
     void openUpgradeNotice();
     if (nowTimer) clearInterval(nowTimer);

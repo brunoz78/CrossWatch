@@ -9,7 +9,7 @@
   const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const ORIGINS = { settings: ["settings/sync", T("sync.review.origin.sync")], playlists: ["playlists", T("sync.review.origin.playlists")] };
   const origin = () => {
-    if (session?.tracker_import) return [session.report ? `tracker?instance=${encodeURIComponent(session.pair.target_instance || "default")}` : "tracker", T("sync.review.origin.tracker")];
+    if (session?.tracker_import) return [`tracker?view=history&instance=${encodeURIComponent(session.pair.target_instance || "default")}`, T("navigation.tabs.hub")];
     try { return ORIGINS[sessionStorage.getItem("cw.interactive_sync.origin")] || ORIGINS.settings; } catch { return ORIGINS.settings; }
   };
   const labels = { add: T("sync.review.op.add"), remove: T("sync.review.op.remove"), update: T("sync.review.op.update"), tag_dropped: T("sync.review.op.markDropped"), rewatch_reset: T("sync.review.op.markUnwatched"), hide_continue_watching: T("sync.review.op.hideContinue"), unresolved: T("sync.review.needsAttention"), blocked: T("sync.review.blocked"), conflict: T("sync.review.conflict"), skipped: T("sync.review.skipped"), not_in_library: T("sync.review.notInLibrary") };
@@ -17,6 +17,7 @@
   let feature = "", result = "", query = "", mappingDirty = false, mappingWorkspace = null;
   let pageData = { items: [], total: 0 }, pageLoading = false, pageRequest = 0, pageController = null, searchTimer = null;
   let progressTimer = null, progressReceived = Date.now(), pollFailures = 0;
+  const excluding = new Set();
   let downloadOpen = false, downloadScope = "all", downloadFormat = "csv", downloading = false, noticesExpanded = null;
   const PAGE_SIZE = 75;
   const css = document.createElement("link");
@@ -30,6 +31,7 @@
     if (!response.ok || data.ok === false) {
       const error = new Error(data.detail || data.error || T("sync.review.requestFailed"));
       error.status = response.status;
+      error.data = data;
       throw error;
     }
     return data;
@@ -88,6 +90,19 @@
   const number = value => Number(value || 0).toLocaleString((window.CW?.I18n || window.__cwI18n)?.locale);
   const noticeSubject = n => n.provider ? `${n.provider}${n.side ? ` (${n.side})` : ""}` : n.route || "";
   const noticeReason = n => { const reason = String(n.reason || n.event || T("sync.review.providerNotice")); return reason.includes(" ") ? reason : reason.replaceAll("_", " ").replaceAll(":", ": "); };
+  function guardsHTML(guards, report) {
+    const list = Array.isArray(guards) ? guards : [];
+    const SG = window.CW?.SyncGuards;
+    if (!list.length || !SG) return "";
+    const items = list.map(g => {
+      const titles = SG.titles(g);
+      const more = SG.more(g);
+      const setting = SG.setting(g);
+      return `<div class="is-guard"><p><strong>${esc(SG.text(g))}</strong>${setting ? ` ${esc(setting)}` : ""}</p>${titles.length ? `<ul>${titles.map(t => `<li>${esc(t)}</li>`).join("")}</ul>${more ? `<p>${esc(more)}</p>` : ""}` : ""}</div>`;
+    }).join("");
+    const action = report ? `<button class="is-btn is-small" data-action="guard-events">${TH("sync.guards.openEvents")}</button>` : "";
+    return `<section class="is-notices is-guards" role="status" aria-label="${TH("sync.guards.title")}"><h2>${TH("sync.guards.title")}</h2><p>${TH(report ? "sync.guards.introReport" : "sync.guards.introReview")}</p>${items}${action}</section>`;
+  }
   function noticesHTML(failedPlan, partialReady) {
     const notices = session?.notices || [];
     if (!notices.length) return "";
@@ -134,7 +149,7 @@
     const determinate = p.percent != null && p.total > 0;
     const detailsOpen = host.querySelector(".is-progress-details")?.open;
     const recent = (p.recent || []).slice().reverse();
-    const clock = row => esc(new Date(row.at * 1000).toLocaleTimeString((window.CW?.I18n || window.__cwI18n)?.locale));
+    const clock = row => esc((window.CW?.I18n || window.__cwI18n)?.date?.(row.at, { timeStyle: "medium" }));
     return `<section class="is-run-progress" aria-label="${TH("sync.review.progressLabel")}">
       <div class="is-progress-top"><div><div class="is-eyebrow">${applying ? T("sync.review.applying") : T("sync.review.preparingCaps")}</div><h2>${esc(p.label || T("sync.review.checking"))}</h2></div><span class="is-live"><i></i><span data-progress-connection>${TH("sync.review.connected")}</span></span></div>
       <ol class="is-progress-stages">${stages.map(([key, label], i) => `<li class="${i === index ? "current" : i < index ? "finished" : ""}" ${i === index ? 'aria-current="step"' : ""}><span>${i < index ? '<span class="material-symbols-rounded" aria-hidden="true">check</span>' : i + 1}</span>${label}</li>`).join("")}</ol>
@@ -285,7 +300,7 @@
     const ts = row.previous_attempt?.ts;
     if (row.reason_origin !== "previous_attempt" || typeof ts !== "number") return "";
     const date = new Date(ts * 1000);
-    return Number.isFinite(date.getTime()) ? `<small>${TH("sync.review.previousAttempt", {time: date.toLocaleString((window.CW?.I18n || window.__cwI18n)?.locale)})}</small>` : "";
+    return Number.isFinite(date.getTime()) ? `<small>${TH("sync.review.previousAttempt", {time: (window.CW?.I18n || window.__cwI18n)?.date?.(date)})}</small>` : "";
   }
   function reasonDetailsHTML(row) {
     const message = row.explanation || row.reason || "";
@@ -324,7 +339,7 @@
     const changes = totals.added + totals.updated + totals.removed;
     const columns = [["added", T("sync.review.added")], ["updated", T("sync.review.updated")], ["removed", T("sync.review.removed")], ["skipped", T("sync.review.skipped")], ["unresolved", T("sync.review.unresolved")], ["blocked", T("sync.review.blocked")], ["errors", T("sync.review.errors")]];
     const cells = row => columns.map(([key]) => `<td>${row[key] == null ? "—" : number(row[key])}</td>`).join("");
-    const date = value => value ? esc(new Date(value).toLocaleString((window.CW?.I18n || window.__cwI18n)?.locale)) : "—";
+    const date = value => value ? esc((window.CW?.I18n || window.__cwI18n)?.date?.(new Date(value))) : "—";
     return `<section class="is-report" aria-label="${TH("sync.review.completionReport")}">
       <div class="is-report-outcome ${esc(report.outcome)}" role="status"><span class="material-symbols-rounded" aria-hidden="true">${icon}</span><div><h2>${heading}</h2><p>${description}</p></div><span class="is-report-duration">${duration(report.duration_seconds)}</span></div>
       <div class="is-metrics is-report-metrics">${columns.slice(0, 4).map(([key, label]) => `<div><strong>${number(totals[key])}</strong><span>${label}</span></div>`).join("")}</div>
@@ -335,7 +350,8 @@
       ${report.accepted_unverified ? `<p>${TH("sync.review.unverified", {count: Number(report.accepted_unverified || 0)})}</p>` : ""}
       <section class="is-report-section"><h2>${TH("sync.review.byFeature")}</h2><p>${TH("sync.review.byFeatureHint")}</p><div class="is-table-wrap"><table class="is-table is-report-table"><thead><tr><th scope="col">${TH("sync.review.featureDestination")}</th>${columns.map(([, label]) => `<th scope="col">${label}</th>`).join("")}</tr></thead><tbody>${report.features.map(row => `<tr class="is-report-feature"><th scope="row">${esc(row.feature.charAt(0).toUpperCase() + row.feature.slice(1))}</th>${cells(row)}</tr>${row.destinations.map(dst => `<tr><th scope="row" class="is-report-destination">${esc(endpoint(dst.provider, dst.instance))}</th>${cells(dst)}</tr>`).join("")}`).join("") || `<tr><td colspan="8">${TH("sync.review.noFeatureResults")}</td></tr>`}</tbody></table></div></section>
       ${report.manual_excluded ? `<section class="is-report-section" aria-label="${TH("sync.review.manualExclusions")}"><h2>${TH("sync.review.manualExclusions")}</h2><p>${TH("sync.review.manualExcluded", {count: Number(report.manual_excluded || 0)})}</p><dl class="is-report-facts">${report.features.filter(row => row.manual_excluded).map(row => `<div><dt>${esc(row.feature.charAt(0).toUpperCase() + row.feature.slice(1))}</dt><dd>${TH("sync.review.excludedCount", {count: Number(row.manual_excluded || 0)})}</dd></div>`).join("")}</dl></section>` : ""}
-      <section class="is-report-section is-report-attention"><h2>${TH("sync.review.attention")}</h2><div class="is-report-checks">${[[T("sync.review.unresolvedItems"), totals.unresolved], [T("sync.review.providerErrors"), totals.errors], [T("sync.review.blockedRules"), totals.blocked], [T("sync.review.notReached"), report.not_reached]].map(([label, n]) => `<div class="${n ? "needs-attention" : ""}"><span>${label}</span><strong>${number(n)}</strong></div>`).join("")}</div>${report.not_reached ? `<p>${TH("sync.review.notReachedHint")}</p>` : ""}${report.incomplete_note ? `<p class="is-report-warning">${esc(report.incomplete_note)}</p>` : ""}${report.outcome !== "success" ? `<p>${TH(report.issue_count ? "sync.review.reviewBelow" : "sync.review.noItemDetails")} ${TH("sync.review.startNew")}</p>` : ""}</section>
+      <section class="is-report-section is-report-attention"><h2>${TH("sync.review.attention")}</h2><div class="is-report-checks">${[[T("sync.review.unresolvedItems"), totals.unresolved], [T("sync.review.providerErrors"), totals.errors], [T("sync.review.blockedRules"), totals.blocked], [T("sync.guards.metric"), report.guarded], [T("sync.review.notReached"), report.not_reached]].map(([label, n]) => `<div class="${n ? "needs-attention" : ""}"><span>${label}</span><strong>${number(n)}</strong></div>`).join("")}</div>${report.not_reached ? `<p>${TH("sync.review.notReachedHint")}</p>` : ""}${report.incomplete_note ? `<p class="is-report-warning">${esc(report.incomplete_note)}</p>` : ""}${report.outcome !== "success" ? `<p>${TH(report.issue_count ? "sync.review.reviewBelow" : "sync.review.noItemDetails")} ${TH("sync.review.startNew")}</p>` : ""}</section>
+      ${guardsHTML(report.guards, true)}
       ${(report.notices || []).length ? `<details class="is-notices" open><summary>${TH("sync.review.executionNotices", {count: report.notices.length})}</summary>${report.notices.map(n => `<p><strong>${esc([n.feature, noticeSubject(n)].filter(Boolean).join(" · "))}</strong> ${esc(n.reason)}${n.detail ? ` ${esc(n.detail)}` : ""}${n.occurrences > 1 ? ` ${TH("sync.review.occurrences", {count: Number(n.occurrences)})}` : ""}</p>`).join("")}${report.notice_overflow ? `<p>${TH("sync.review.moreInEvents")}</p>` : ""}</details>` : ""}
       ${(report.review_notices || []).length ? `<details class="is-notices"><summary>${TH("sync.review.previewNotices", {count: report.review_notices.length})}</summary>${report.review_notices.map(n => `<p>${esc([n.feature, noticeSubject(n)].filter(Boolean).join(" / "))} · ${esc(n.reason)}${n.detail ? ` · ${esc(n.detail)}` : ""}</p>`).join("")}</details>` : ""}
       ${reportIssuesHTML()}
@@ -382,13 +398,14 @@
       ${statusMappingHTML(session?.status_mappings)}
       ${partialReady ? `<section class="is-notices" role="alert"><h2>${TH("sync.review.someFailed")}</h2><p>${TH("sync.review.partialReady", {features: session.failed_features.join(", ")})}</p></section>` : ""}
       ${failedPlan ? `<section class="is-notices" role="alert" aria-label="${TH("sync.review.incompletePlanLabel")}"><h2>${TH("sync.review.partialTitle")}</h2><p>${failedFeatures.length ? TH("sync.review.planningFailedFor", {features: failedFeatures.join(", ")}) : TH("sync.review.collectedBefore")} ${TH("sync.review.notComplete")}</p><p>${TH("sync.review.applyDisabled")}</p>${(session.notices || []).length ? "" : "<p>" + TH("sync.review.noFailureNotice") + "</p>"}</section>` : ""}
-      ${done ? `<div class="is-metrics">${[[T("sync.review.added"), summary.added], [T("sync.review.updated"), summary.updated], [T("sync.review.removed"), summary.removed], [T("sync.review.unresolved"), summary.unresolved], [T("sync.review.errors"), summary.errors], [T("sync.review.changedSince"), summary.not_applied]].map(([label, n]) => `<div><strong>${Number(n || 0)}</strong><span>${label}</span></div>`).join("")}</div>` : `<div class="is-metrics"><div><strong>${count}</strong><span>${failedPlan ? T("sync.review.partialProposals") : T("sync.review.proposedChanges")}</span></div><div><strong>${selectedCount}</strong><span>${TH("sync.review.selected")}</span></div><div><strong>${session?.counts?.conflicts || 0}</strong><span>${failedPlan ? T("sync.review.conflictsSoFar") : T("sync.review.conflictsToReview")}</span></div><div><strong>${failedPlan && !session?.counts?.attention ? T("sync.review.unknown") : session?.counts?.attention || 0}</strong><span>${failedPlan ? T("sync.review.checksIncomplete") : T("sync.review.needAttention")}</span></div></div>`}
+      ${done ? `<div class="is-metrics">${[[T("sync.review.added"), summary.added], [T("sync.review.updated"), summary.updated], [T("sync.review.removed"), summary.removed], [T("sync.review.unresolved"), summary.unresolved], [T("sync.review.errors"), summary.errors], [T("sync.review.changedSince"), summary.not_applied]].map(([label, n]) => `<div><strong>${Number(n || 0)}</strong><span>${label}</span></div>`).join("")}</div>` : `<div class="is-metrics"><div><strong>${count}</strong><span>${failedPlan ? T("sync.review.partialProposals") : T("sync.review.proposedChanges")}</span></div><div><strong>${selectedCount}</strong><span>${TH("sync.review.selected")}</span></div><div><strong>${session?.counts?.conflicts || 0}</strong><span>${failedPlan ? T("sync.review.conflictsSoFar") : T("sync.review.conflictsToReview")}</span></div><div><strong>${failedPlan && !session?.counts?.attention ? T("sync.review.unknown") : session?.counts?.attention || 0}</strong><span>${failedPlan ? T("sync.review.checksIncomplete") : T("sync.review.needAttention")}</span></div>${(session?.guards || []).length ? `<div><strong>${number(session.guards.length)}</strong><span>${TH("sync.guards.metric")}</span></div>` : ""}</div>`}
+      ${done ? "" : guardsHTML(session?.guards, false)}
       ${noticesHTML(failedPlan, partialReady)}
       <div class="is-toolbar"><label class="is-search"><span class="material-symbols-rounded" aria-hidden="true">search</span><input data-filter="query" type="search" maxlength="256" placeholder="${TH("sync.review.searchTitles")}" aria-label="${TH("sync.review.searchProposed")}" value="${esc(query)}"></label><label>${TH("sync.review.feature")}<select data-filter="feature"><option value="">${TH("sync.review.allFeatures")}</option>${(session?.features || []).map(f => `<option value="${esc(f)}" ${feature === f ? "selected" : ""}>${esc(f.charAt(0).toUpperCase() + f.slice(1))}</option>`).join("")}</select></label><label>${TH("sync.review.result")}<select data-filter="result"><option value="">${TH("sync.review.allResults")}</option>${Object.entries(labels).map(([k, v]) => `<option value="${k}" ${result === k ? "selected" : ""}>${v}</option>`).join("")}</select></label></div>
       <div class="is-list-actions"><span>${pageLoading ? T("sync.review.loadingPage") : TH("sync.review.matching", {count: Number(pageData.total || 0)})}</span>${hiddenCount ? `<button class="is-link" data-action="toggle-library" title="${TH("sync.review.notInLibraryHint")}">${result === "not_in_library" ? T("sync.review.backToProposed") : TH("sync.review.hiddenNotInLibrary", {count: hiddenCount})}</button>` : ""}${session?.tracker_import ? "" : `<button class="is-btn is-small" data-action="map-selected" ${locked || !selectedCount ? "disabled" : ""} title="${TH("sync.review.editCheckedHint")}">${TH("sync.review.editSelected")}</button>`}<div class="is-header-actions"><button class="is-btn is-small is-primary" data-action="select" title="${TH("sync.review.selectAllHint")}" ${locked || !selectableCount || filteredSelected === selectableCount ? "disabled" : ""}><span class="material-symbols-rounded" aria-hidden="true">select_all</span>${TH(feature || result || query ? "sync.review.selectAllFiltered" : "sync.review.selectAll")}</button><button class="is-btn is-small" data-action="deselect" title="${TH("sync.review.deselectAllHint")}" ${locked || !filteredSelected ? "disabled" : ""}>${TH(feature || result || query ? "sync.review.deselectAllFiltered" : "sync.review.deselectAll")}</button></div></div>
       <div class="is-table-wrap" aria-busy="${pageLoading}"><table class="is-table"><thead><tr><th scope="col"><input type="checkbox" data-select-all aria-label="${TH("sync.review.selectAllMatching")}" title="${TH("sync.review.selectToggleHint")}" ${selectableCount > 0 && filteredSelected === selectableCount ? "checked" : ""} ${locked || !selectableCount ? "disabled" : ""}></th><th scope="col">${TH("sync.review.item")}</th><th scope="col">${TH("sync.review.feature")}</th><th scope="col">${TH("sync.review.proposedChange")}</th><th scope="col">${TH("sync.review.review")}</th></tr></thead><tbody>${rows.map(row => {
         if (row.result === "conflict") return `<tr class="is-conflict"><td><span class="material-symbols-rounded" aria-hidden="true">compare_arrows</span></td><td><strong>${esc(title(row.left))}</strong><small>${row.left?._cw_status_mapping ? T("sync.review.titleStatus") : esc(row.key)}</small></td><td>${esc(row.feature)}</td><td><span class="is-badge conflict">${TH("sync.review.conflict")}</span><small>${esc(row.source)}: ${esc(value(row.left, row.feature))} · ${esc(row.target)}: ${esc(value(row.right, row.feature))}</small></td><td><label class="is-sr-label" for="choice-${row.id}">${TH("sync.review.useValueFrom")}</label><select id="choice-${row.id}" data-choice="${row.id}" ${locked ? "disabled" : ""}>${row.left?._cw_status_mapping ? `<option value="" ${!row.winner ? "selected" : ""}>${TH("sync.review.leaveUnchanged")}</option>` : ""}${[row.source, row.target].map(p => `<option value="${esc(p)}" ${p === row.winner ? "selected" : ""}>${TH("sync.review.useProvider", {provider: p})}</option>`).join("")}</select></td></tr>`;
-        return `<tr><td><input type="checkbox" data-select="${row.id}" aria-label="${TH("sync.review.selectItem", {title: title(row.item)})}" ${row.selected ? "checked" : ""} ${locked || !row.selectable ? "disabled" : ""}></td><td><strong>${esc(title(row.item))}</strong><small>${esc(row.item.type || "")} ${esc(row.item.year || "")} · ${esc(row.key)}</small>${reasonDetailsHTML(row)}</td><td>${esc(row.feature)}</td><td><span class="is-badge ${esc(row.result)}">${row.reason_origin === "previous_attempt" ? T("sync.review.previousFailure") : labels[row.result] || esc(row.result)}</span><span class="is-destination">${esc(endpoint(row.provider, row.instance))}</span>${row.destination_label ? `<small>${esc(row.destination_label)}</small>` : ""}<small>${esc(value(row.before, row.feature))} → ${row.operation === "remove" ? T("sync.review.removed") : row.operation === "tag_dropped" ? T("sync.review.status.dropped") : row.operation === "rewatch_reset" ? T("sync.review.unwatchedReset") : row.operation === "hide_continue_watching" ? T("sync.review.hiddenContinue") :esc(value(row.item, row.feature))}</small></td><td>${!session?.tracker_import && ["add", "update"].includes(row.operation) && row.feature !== "playlists" && !row.item?._cw_status_mapping ? `<button class="is-btn is-small" data-map="${row.id}" ${locked ? "disabled" : ""}>${TH("sync.review.mapping")}</button>` : "—"}</td></tr>`;
+        return `<tr><td><input type="checkbox" data-select="${row.id}" aria-label="${TH("sync.review.selectItem", {title: title(row.item)})}" ${row.selected ? "checked" : ""} ${locked || !row.selectable ? "disabled" : ""}></td><td><strong>${esc(title(row.item))}</strong><small>${esc(row.item.type || "")} ${esc(row.item.year || "")} · ${esc(row.key)}</small>${reasonDetailsHTML(row)}</td><td>${esc(row.feature)}</td><td><span class="is-badge ${esc(row.result)}">${row.reason_origin === "previous_attempt" ? T("sync.review.previousFailure") : labels[row.result] || esc(row.result)}</span><span class="is-destination">${esc(endpoint(row.provider, row.instance))}</span>${row.destination_label ? `<small>${esc(row.destination_label)}</small>` : ""}<small>${esc(value(row.before, row.feature))} → ${row.operation === "remove" ? T("sync.review.removed") : row.operation === "tag_dropped" ? T("sync.review.status.dropped") : row.operation === "rewatch_reset" ? T("sync.review.unwatchedReset") : row.operation === "hide_continue_watching" ? T("sync.review.hiddenContinue") :esc(value(row.item, row.feature))}</small></td><td>${!session?.tracker_import && ["add", "update"].includes(row.operation) && row.feature !== "playlists" && !row.item?._cw_status_mapping ? `<button class="is-btn is-small" data-map="${row.id}" ${locked ? "disabled" : ""}>${TH("sync.review.mapping")}</button>` : row.feature === "playlists" && row.operation === "add" && exclusionEntry(row.item) ? `<button class="is-btn is-small" data-exclude="${row.id}" title="${TH("sync.review.excludeHint", {title: title(row.item)})}" ${locked || excluding.has(row.id) ? "disabled" : ""}>${TH("sync.review.exclude")}</button>` : "—"}</td></tr>`;
       }).join("") || `<tr><td colspan="5"><div class="is-empty"><span class="material-symbols-rounded" aria-hidden="true">${pending() ? "sync" : failedPlan ? "warning" : "done_all"}</span><strong>${pending() ? T("sync.review.readingProviders") : failedPlan ? (count || session?.counts?.conflicts ? T("sync.review.noPartialMatch") : T("sync.review.noPartial")) : count || session?.counts?.conflicts ? T("sync.review.noItemsMatch") : T("sync.review.noChanges")}</strong><p>${pending() ? T("sync.review.rulesChecked") : T("sync.review.refreshAfter")}</p></div></td></tr>`}</tbody></table></div>
       <div class="is-pagination"><button class="is-btn is-small" data-action="first" ${pageLoading || page === 0 ? "disabled" : ""}>${TH("sync.review.first")}</button><button class="is-btn is-small" aria-label="${TH("sync.review.previousPage")}" data-action="prev" ${pageLoading || page === 0 ? "disabled" : ""}><span class="material-symbols-rounded" aria-hidden="true">chevron_left</span><span>${TH("sync.review.previous")}</span></button><label>${TH("sync.review.page")} <input data-page type="number" min="1" max="${pages}" value="${page + 1}" aria-label="${TH("sync.review.pageNumber")}" ${pageLoading ? "disabled" : ""}> ${TH("sync.review.ofPages", {pages})}</label><button class="is-btn is-small" aria-label="${TH("sync.review.nextPage")}" data-action="next" ${pageLoading || page + 1 >= pages ? "disabled" : ""}><span>${TH("sync.review.next")}</span><span class="material-symbols-rounded" aria-hidden="true">chevron_right</span></button><button class="is-btn is-small" data-action="last" ${pageLoading || page + 1 >= pages ? "disabled" : ""}>${TH("sync.review.last")}</button></div>
       <footer class="is-footer"><div><strong>${done ? T("sync.review.opFinished") : failedPlan ? T("sync.review.incompletePlan") : dryRun ? T("sync.review.dryRunOn") : TH("sync.review.changesSelected", {count: selectedCount})}</strong><small>${done ? T("sync.review.resultsInEvents") : failedPlan ? T("sync.review.applyNeedsComplete") : dryRun ? T("sync.review.dryRunHint") : session?.tracker_import ? T("sync.review.importOnly") : T("sync.review.mappingsSaved")}</small></div><div class="is-footer-actions">${closeButtonHTML()}${done ? `<a class="is-btn is-primary" href="#${origin()[0]}">${TH("sync.review.backTo", {name: origin()[1]})}</a>` : `<button class="is-btn is-primary" data-action="apply" ${locked || !selectedCount ? "disabled" : ""}><span class="material-symbols-rounded" aria-hidden="true">check</span>${TH("sync.review.applySelected", {count: selectedCount})}</button>`}</div></footer>
@@ -462,6 +479,29 @@
       });
     } catch (error) { mappingWorkspace = null; showError(error); }
   }
+  function exclusionEntry(item) {
+    const type = String(item?.type || "").toLowerCase();
+    const part = ["season", "episode"].includes(type);
+    const ids = part ? item?.show_ids : item?.ids;
+    if (!ids || !(ids.tmdb || ids.imdb)) return null;
+    return { type: part ? "show" : type, ids: { tmdb: ids.tmdb, imdb: ids.imdb }, title: part ? item.series_title || "" : item.title || "", year: part ? null : item.year };
+  }
+  async function exclude(row) {
+    const entry = row && exclusionEntry(row.item);
+    if (!entry || excluding.has(row.id)) return;
+    excluding.add(row.id);
+    try {
+      await json("/api/playlists/exclusions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items: [entry] }) });
+      window.cxToast?.(T("sync.review.excludedToast", {title: title(row.item)}));
+      await action("refresh", { reread: false });
+    } catch (error) {
+      const button = host.querySelector(`[data-exclude="${CSS.escape(String(row.id))}"]`);
+      if (button) button.disabled = false;
+      showError(error.data?.error === "exclusions_full" ? new Error(T("playlists.exclusions.full", {max: error.data.max})) : error);
+    } finally {
+      excluding.delete(row.id);
+    }
+  }
   host?.addEventListener("change", event => {
     const el = event.target;
     if (el.dataset.download === "scope") downloadScope = el.value;
@@ -496,11 +536,16 @@
     const button = event.target.closest("button");
     if (!button || button.disabled) return;
     if (button.dataset.map) return mapping(pageData.items.find(row => row.id === button.dataset.map));
+    if (button.dataset.exclude) { button.disabled = true; return exclude(pageData.items.find(row => row.id === button.dataset.exclude)); }
     const name = button.dataset.action;
     if (name === "toggle-download") {
       downloadOpen = !downloadOpen;
       render();
       host.querySelector(downloadOpen ? '[data-download="scope"]' : '[data-action="toggle-download"]')?.focus();
+      return;
+    }
+    if (name === "guard-events") {
+      window.openEvents?.({ runId: session?.report?.run_id, domain: "sync", mode: "raw", eventType: "guard_triggered", visibility: "all" });
       return;
     }
     if (name === "toggle-notices") {
