@@ -508,5 +508,6 @@
  "cw-tool-foot-start cw-mw-status {0}",
  "Explain this CrossWatch Analyzer finding: {0}.{1}{2} Why is this happening and how do I fix it?",
  "tracker?view=history&instance={0}",
- "url(\"{0}&kind=backdrop&size=w780\"), url(\"{1}&size=w185{2}\")"
+ "url(\"{0}&kind=backdrop&size=w780\"), url(\"{1}&size=w185{2}\")",
+ "/hub?fix-match=1"
 ]
