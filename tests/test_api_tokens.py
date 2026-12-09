@@ -415,8 +415,10 @@ def test_monitor_allowlist_is_get_only_and_explicit() -> None:
         "/api/run/summary",
         "/api/run/unresolved",
         "/api/pairs",
+        "/api/pairs/last-runs",
         "/api/snapshots/list",
         "/api/events/recent",
+        "/api/events/titles",
         "/api/events/groups/12/events",
     ):
         assert monitor_api_allowed(monitor, path, "GET") is True, path

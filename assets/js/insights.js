@@ -39,7 +39,7 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
   const savePrefs = p => { try { localStorage.setItem(PREF_KEY, JSON.stringify(p || {})); } catch {} };
   const rowTs = row => { const ts = new Date(row?.finished_at || row?.started_at || 0).getTime(); return Number.isFinite(ts) ? ts : null; };
   const totalsFor = (feat, row) => { const f = row?.features?.[feat] || {}; const a = f.added | 0, r = f.removed | 0, u = f.updated | 0; return { a, r, u, sum: a + r + u }; };
-  const fmtWhen = row => { const dt = new Date(row?.finished_at || row?.started_at || 0); if (!Number.isFinite(+dt)) return "—"; return `${String(dt.getDate()).padStart(2,"0")}-${String(dt.getMonth()+1).padStart(2,"0")}-${String(dt.getFullYear()).slice(-2)} ${String(dt.getHours()).padStart(2,"0")}:${String(dt.getMinutes()).padStart(2,"0")}`; };
+  const fmtWhen = row => { const dt = new Date(row?.finished_at || row?.started_at || 0); if (!Number.isFinite(+dt)) return "—"; const options = { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" }; return w.CW?.ProfileDateTime?.format?.(dt, options) ?? dt.toLocaleString((w.CW?.I18n || w.__cwI18n)?.locale, options); };
   const fmtDur = v => { if (v == null) return "—"; const n = parseFloat(String(v).replace(/[^\d.]/g, "")); return Number.isFinite(n) ? `${n.toFixed(1)}s` : "—"; };
   const asNum = (v, fb = 0) => Number.isFinite(+v) ? +v : fb;
   const tickUrl = url => `${url}${url.includes("?") ? "&" : "?"}_ts=${Date.now()}`;
@@ -279,7 +279,7 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
     const items = els.map(el => ({ el, tile: el.closest?.("#stat-providers .tile") })).filter(item => item.tile);
     items.forEach(item => item.el.style.setProperty("--ins-font-scale", "1"));
     items.forEach(item => { item.tw = item.tile.getBoundingClientRect().width; item.nw = item.el.getBoundingClientRect().width; });
-    items.forEach(item => { if (item.tw && item.nw) item.el.style.setProperty("--ins-font-scale", String(Math.min(1, item.tw * .78 / item.nw).toFixed(3))); });
+    items.forEach(item => { if (item.tw && item.nw) item.el.style.setProperty("--ins-font-scale", String(Math.min(1, item.tw * (item.tile.parentElement?.classList.contains("is-compact") ? .66 : .78) / item.nw).toFixed(3))); });
   }
   function fitProviderMSEs(els) {
     const width = node => node.scrollWidth || node.getBoundingClientRect().width;
@@ -295,14 +295,15 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
       item.mw = width(item.row);
       item.ok = !!(item.tw && item.mw);
     }
-    const wrapped = items.filter(item => item.ok && item.digits.length > 2 && item.mw > item.tw - 8);
+    const wrapped = items.filter(item => item.ok && item.digits.length > 2 && item.mw > item.tw - 8 && !item.tile.parentElement?.classList.contains("is-compact"));
     wrapped.forEach(item => item.el.classList.add("is-wrap"));
     wrapped.forEach(item => { item.mw = width(item.row); });
     for (const item of items) {
       if (!item.ok) continue;
       const maxDigits = item.digits.length ? Math.max(...item.digits) : 0, totalDigits = item.digits.reduce((a, n) => a + n, 0);
       let minScale = .84;
-      if (item.el.classList.contains("is-wrap")) minScale = .96;
+      if (item.tile.parentElement?.classList.contains("is-compact")) minScale = .7;
+      else if (item.el.classList.contains("is-wrap")) minScale = .96;
       else if (maxDigits <= 1 && totalDigits <= 3) minScale = .97;
       else if (maxDigits <= 2 && totalDigits <= 5) minScale = .93;
       else if (maxDigits <= 3 && totalDigits <= 8) minScale = .89;
@@ -478,6 +479,7 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
 
     host.hidden = false;
     host.style.setProperty("--prov-cols", Math.max(1, Math.min(keys.length, 4)));
+    host.classList.toggle("is-compact", keys.length > 8);
     const seen = new Set();
 
     for (const key of keys) {

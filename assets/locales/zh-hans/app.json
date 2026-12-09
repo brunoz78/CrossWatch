@@ -15,6 +15,8 @@
       "tools": "工具"
     },
     "settingsMenu": {
+      "configuration": "配置",
+      "system": "系统",
       "overview": "设置总览",
       "connections": "连接",
       "pairs": "同步配对",
@@ -24,15 +26,19 @@
       "maintenance": "维护"
     },
     "toolsMenu": {
-      "activity": "活动",
-      "data": "数据",
-      "backup": "备份"
+      "monitoring": "监控",
+      "dataManagement": "数据管理",
+      "matching": "比对",
+      "system": "系统"
     },
     "pages": {
       "analyzer": "分析器",
       "events": "事件",
       "importExport": "导入 / 导出",
       "maintenance": "维护工具",
+      "fixMatch": "修正错误的比对",
+      "titleMappings": "标题映射",
+      "animeMappings": "动画映射",
       "logs": "日志",
       "editor": "编辑器",
       "backups": "备份与还原",
@@ -685,6 +691,10 @@
         "quickAdd": "快速添加按钮",
         "quickAddHint": "显示一个快捷方式，用来手动添加你看过的内容。",
         "intro": "选择媒体的显示方式。",
+        "historyRows": "最近观看记录",
+        "ratingsRows": "最新评分",
+        "scrobbleRows": "最近的播放记录上报",
+        "widgetRowsHint": "此小组件在主页显示的项目数。默认跟随应用设置。",
         "mediaDetailsHint": "选择在主页和媒体中心显示完整或精简卡片。",
         "themeHint": "保存在你的账户中，在每台设备上都生效。",
         "themeDefault": "默认"
@@ -697,6 +707,11 @@
       "timeFormatHint": "选择 12 小时制或 24 小时制。",
       "time12": "12 小时制（下午 6:30）",
       "time24": "24 小时制（18:30）",
+      "dateFormat": "日期格式",
+      "dateFormatHint": "选择日、月、年的显示顺序。",
+      "dateDmy": "日在前（31/12/2026）",
+      "dateMdy": "月在前（12/31/2026）",
+      "dateYmd": "年在前（2026-12-31）",
       "dateTime": "语言、日期与时间",
       "timezoneMatches_one": "{{count}} 个符合的时区",
       "timezoneMatches_other": "{{count}} 个符合的时区",
@@ -907,6 +922,23 @@
       "nextSync": "下次同步 {{time}}",
       "nextSyncDue": "下次同步即将到期",
       "waitingNextRun": "等待下一次运行",
+      "played": "已播放",
+      "playingValue": "正在播放 {{progress}}%",
+      "playedValue": "已播放 {{progress}}%",
+      "watchedValue": "已观看 {{progress}}%",
+      "nothingYet": "尚未同步或观看任何内容",
+      "change": {
+        "watched": "已观看",
+        "unwatched": "未观看",
+        "rated": "评分 {{rating}}",
+        "rating": "评分",
+        "ratingRemoved": "已移除评分",
+        "watchlist": "已加入待看清单",
+        "watchlistRemoved": "已从待看清单移除",
+        "collection": "已加入收藏",
+        "collectionRemoved": "已从收藏移除",
+        "progress": "进度"
+      },
       "status": {
         "failed": "失败",
         "inProgress": "进行中",
@@ -952,7 +984,12 @@
     },
     "selection": {
       "firstResults": "已选取前 {{count}} 个结果",
-      "selectAllFailed": "无法选取所有结果"
+      "copyTo": "复制到…",
+      "selectAllResults": "全选 {{count}} 项",
+      "selectFirst": "选择前 {{count}} 项",
+      "selectAllFailed": "无法选取所有结果",
+      "markReviewed": "标记为已审阅",
+      "undoReview": "撤销审阅"
     },
     "shelf": {
       "lentOut": "已借出",
@@ -978,7 +1015,8 @@
       "on": "在 {{name}} 上",
       "notOn": "不在 {{name}} 上",
       "playedOn": "在 {{name}} 上播放",
-      "sentTo": "已发送到 {{name}}"
+      "sentTo": "已发送到 {{name}}",
+      "reviewed": "不在 {{name}} · 已审阅"
     },
     "coverage": {
       "onOne": "在 1 个服务上",
@@ -1617,6 +1655,7 @@
       "accounts": "账号",
       "attention": "需要注意",
       "missingOn": "{{name}} 上缺少",
+      "copyMissing": "修复 {{name}} 上缺少的内容",
       "namesMore": "{{names}} 以及另外 {{count}} 个",
       "differences": "差异",
       "notWatchedOn": "{{names}} 上未观看",
@@ -1651,7 +1690,21 @@
     "fixMatch": {
       "saved_one": "已修正 {{count}} 条记录的匹配",
       "saved_other": "已修正 {{count}} 条记录的匹配",
-      "notFound": "此账户没有该标题的记录。"
+      "notFound": "此账户没有该标题的记录。",
+      "leftCopy": "已修正的标题已从本次复制中移除。请从 Hub 再次复制。",
+      "onlyPair": "仅 {{pair}} 同步",
+      "noteShared": "与 {{name}} 的每个同步都会从下次同步起使用此修正。",
+      "noteTarget": "在 {{name}} 上选择正确的标题。本次复制会添加它，发送到 {{name}} 的同步也会使用它。",
+      "targetScope": "本次复制以及发送到 {{name}} 的同步",
+      "alsoEpisodes": "如果季不变，本次复制会对此剧的其他集（{{count}}）使用相同的更改，并同样保存。",
+      "savedTarget": "已为本次复制修正，并为 {{pairs}} 保存。",
+      "savedCopyOnly": "已为本次复制修正。没有同步会把此标题发送到 {{name}}，因此未保存规则。",
+      "notePair": "仅 {{pair}} 同步使用此修正。其他同步保持不变。",
+      "pickIntro": "找到比对错误的标题，然后在下一个画面中修正。",
+      "search": "搜索标题",
+      "typeToSearch": "至少输入 2 个字符进行搜索。",
+      "noResults": "未找到标题。",
+      "searching": "正在搜索..."
     },
     "accounts": {
       "button": "选择账户",
@@ -1698,6 +1751,15 @@
       "periodMore": "另外 {{count}} 个",
       "periodEmpty": "此时间段内没有观看记录",
       "periodOpenMonth": "打开{{month}}"
+    },
+    "review": {
+      "mark": "将 {{names}} 上的缺失标记为已审阅",
+      "unmark": "重新提示 {{names}} 上的缺失",
+      "filter": "已审阅为缺失",
+      "done_one": "已将 {{count}} 个标题标记为已审阅",
+      "done_other": "已将 {{count}} 个标题标记为已审阅",
+      "undone_one": "已重新将 {{count}} 个标题提示为缺失",
+      "undone_other": "已重新将 {{count}} 个标题提示为缺失"
     }
   },
   "auth": {

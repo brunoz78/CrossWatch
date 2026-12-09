@@ -711,6 +711,15 @@ class Dispatcher:
             self._filter_log_state.discard((ev.server_uuid, ev.session_key))
         return True
 
+    def _remember_failed_ids(self, sk: str, ev: ScrobbleEvent) -> None:
+        self._failed_ids[sk] = dict(ev.ids)
+        self._failed_ids.move_to_end(sk)
+        if len(self._failed_ids) > 1024:
+            expired, _ = self._failed_ids.popitem(last=False)
+            self._last_action.pop(expired, None)
+            self._last_progress.pop(expired, None)
+            self._debounce.pop(f"{expired}|pause", None)
+
     def _should_send(self, ev: ScrobbleEvent, cfg: dict[str, Any], sk: str) -> bool:
         last_a = self._last_action.get(sk)
         last_p = self._last_progress.get(sk, -1)
@@ -877,6 +886,7 @@ class Dispatcher:
                     continue
                 self._inflight.add(id(s))
             delivered = False
+            refresh = False
             try:
                 log_delivery = bool(getattr(s, "log_delivery", True))
                 try:
@@ -901,13 +911,7 @@ class Dispatcher:
 
                         record_playback(ev, cfg, delivery="failed", reason=str(result.get("error") or "unknown"))
                         failed = True
-                        self._failed_ids[sk] = dict(ev.ids)
-                        self._failed_ids.move_to_end(sk)
-                        if len(self._failed_ids) > 1024:
-                            expired, _ = self._failed_ids.popitem(last=False)
-                            self._last_action.pop(expired, None)
-                            self._last_progress.pop(expired, None)
-                            self._debounce.pop(f"{expired}|pause", None)
+                        self._remember_failed_ids(sk, ev)
                         if result.get("retryable", not result.get("skipped")):
                             self._failed_sink(sk, pending[1] if newer and pending else ev)
                         elif newer:
@@ -922,7 +926,15 @@ class Dispatcher:
                                  f"user={mask_account(ev.account)} sess={ev.session_key} "
                                  f"reason={result.get('error') or 'unknown'}", "ERROR")
                         continue
-                    self._failed_ids.pop(sk, None)
+                    if isinstance(result, dict) and result.get("skipped") and result.get("retryable") is False:
+                        from cw_platform.event_archive.playback_recorder import UNWRITTEN_SKIPS
+
+                        if str(result.get("reason") or "").strip().lower() in UNWRITTEN_SKIPS:
+                            self._remember_failed_ids(sk, ev)
+                        else:
+                            self._failed_ids.pop(sk, None)
+                    else:
+                        self._failed_ids.pop(sk, None)
                     if isinstance(result, dict) and result.get("ignored") is True:
                         self._last_action.pop(sk, None)
                         self._last_progress.pop(sk, None)
@@ -933,6 +945,7 @@ class Dispatcher:
                         self._retry_after.pop(sk, None)
                         self._pending.pop(sk, None)
                     sent = True
+                    refresh = not (isinstance(result, dict) and result.get("skipped"))
                     skipped = isinstance(result, dict) and (bool(result.get("skipped")) or result.get("log_status") == "skipped")
                     if skipped and str((ev.raw or {}).get("_cw_playback_action") or ev.action) == "stop":
                         from cw_platform.event_archive.playback_recorder import UNWRITTEN_SKIPS, record_playback
@@ -956,6 +969,10 @@ class Dispatcher:
                             f"user={mask_account(ev.account)} p={ev.progress} sess={ev.session_key}"
                             + (f" reason={reason}{details}" if reason else ""),
                         )
+                if refresh:
+                    from cw_platform.event_archive.playback_recorder import mark_progress_stale
+
+                    mark_progress_stale(ev, cfg)
             finally:
                 with self._dispatch_lock:
                     self._inflight.discard(id(s))

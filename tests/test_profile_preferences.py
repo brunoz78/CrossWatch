@@ -27,9 +27,40 @@ def test_theme_preference_is_saved_per_account_and_seeded_on_the_page():
 
 def test_preferences_default_and_invalid_values():
     defaults = clean_user_preferences(None)
-    assert defaults["timezone"] == defaults["time_format"] == "auto"
-    assert clean_user_preferences({"timezone": "../invalid", "time_format": "invalid"}) == defaults
+    assert defaults["timezone"] == defaults["time_format"] == defaults["date_format"] == "auto"
+    assert clean_user_preferences({"timezone": "../invalid", "time_format": "invalid", "date_format": "dd-mm"}) == defaults
+    assert [clean_user_preferences({"date_format": value})["date_format"] for value in ("dmy", "mdy", "ymd")] == ["dmy", "mdy", "ymd"]
     assert clean_user_preferences({"timezone": "Asia/Kathmandu", "time_format": "12h"})["timezone"] == "Asia/Kathmandu"
+
+
+def test_widget_display_preferences_default_to_the_app_setting_and_drop_bad_values():
+    defaults = clean_user_preferences(None)
+    assert defaults["history_display"] == defaults["ratings_display"] == defaults["scrobble_display"] == "auto"
+    prefs = clean_user_preferences({"history_display": "COUNT:4", "ratings_display": "hours:72", "scrobble_display": "count:9"})
+    assert (prefs["history_display"], prefs["ratings_display"], prefs["scrobble_display"]) == ("count:4", "hours:72", "auto")
+
+
+def test_widget_display_preference_saves_through_the_profile_api(monkeypatch):
+    from tests.test_app_auth_api import _request, _json_body
+
+    raw = {"username": "Alice", "preferences": clean_user_preferences({"date_format": "dmy"})}
+    cfg = {"app_auth": {"users": {"alice": raw}}}
+    monkeypatch.setattr(profileAPI, "_profile_write", lambda request, mutate: (cfg, mutate(cfg, cfg["app_auth"], "alice", raw, {"username": "Alice"}, "")))
+    monkeypatch.setattr(profileAPI, "_audit", lambda *args, **kwargs: None)
+    response = profileAPI.api_profile_update(_request("/api/profile"), {"preferences": {"history_display": "count:5", "scrobble_display": "bad"}})
+    prefs = _json_body(response)["user"]["preferences"]
+    assert (prefs["history_display"], prefs["ratings_display"], prefs["scrobble_display"], prefs["date_format"]) == ("count:5", "auto", "auto", "dmy")
+
+
+def test_widget_display_defaults_are_three_and_bad_values_fall_back():
+    from cw_platform import config_base
+
+    defaults = config_base.DEFAULT_CFG["ui"]
+    assert defaults["recent_history_display"] == defaults["latest_ratings_display"] == defaults["recent_activity_display"] == "count:3"
+    cfg = {"ui": {"recent_history_display": "count:9", "latest_ratings_display": "hours:48"}}
+    config_base._normalize_ui(cfg)
+    assert (cfg["ui"]["recent_history_display"], cfg["ui"]["latest_ratings_display"]) == ("count:5", "hours:48")
+    assert "recent_history_limit" not in cfg["ui"] and "latest_ratings_limit" not in cfg["ui"]
 
 
 @pytest.mark.parametrize("name", ["utc", "europe/amsterdam", "Europe/AMSTERDAM", "../UTC"])
@@ -67,7 +98,7 @@ def test_utc_history_reuses_cached_months(monkeypatch):
 
 
 def test_preferences_survive_config_roundtrip(monkeypatch, tmp_path):
-    prefs = {"playing_card": False, "quick_add": False, "timezone": "Europe/Amsterdam", "time_format": "24h", "language": "nl"}
+    prefs = {"playing_card": False, "quick_add": False, "timezone": "Europe/Amsterdam", "time_format": "24h", "date_format": "dmy", "language": "nl", "history_display": "count:5", "ratings_display": "hours:48", "scrobble_display": "auto"}
     admin = _roundtrip_app_auth_root(monkeypatch, tmp_path, {"preferences": prefs})
     assert admin["preferences"] == prefs
     managed_path = tmp_path / "managed"
@@ -82,7 +113,7 @@ def test_partial_preference_update_preserves_other_settings_and_users(monkeypatc
 
     cfg = _auth_cfg()
     password = cfg["app_auth"]["password"]
-    raw = {"username": "Alice", "password": password, "preferences": clean_user_preferences({"quick_add": False, "time_format": "12h"})}
+    raw = {"username": "Alice", "password": password, "preferences": clean_user_preferences({"quick_add": False, "time_format": "12h", "date_format": "ymd"})}
     other = {"username": "Bob", "password": password, "preferences": clean_user_preferences(None)}
     cfg["app_auth"]["users"] = {"alice": raw, "bob": other}
     monkeypatch.setattr(config_base, "CONFIG", tmp_path)
@@ -93,7 +124,7 @@ def test_partial_preference_update_preserves_other_settings_and_users(monkeypatc
     monkeypatch.setattr(profileAPI, "_audit", lambda *args, **kwargs: None)
     result = profileAPI.api_profile_update(_request("/api/profile"), {"preferences": {"timezone": "Europe/Amsterdam"}})
     prefs = _json_body(result)["user"]["preferences"]
-    assert prefs == {"playing_card": True, "quick_add": False, "timezone": "Europe/Amsterdam", "time_format": "12h", "language": "en"}
+    assert prefs == {"playing_card": True, "quick_add": False, "timezone": "Europe/Amsterdam", "time_format": "12h", "date_format": "ymd", "language": "en", "history_display": "auto", "ratings_display": "auto", "scrobble_display": "auto"}
     saved = config_base.load_config()["app_auth"]["users"]
     assert saved["alice"]["preferences"] == prefs
     assert saved["bob"] == before
@@ -166,10 +197,10 @@ def test_media_card_preference_persists_and_seeds_pages(monkeypatch, tmp_path, a
 def test_pages_carry_the_user_clock_and_timezone():
     from ui_frontend import _seed_media_card_style
 
-    html = _seed_media_card_style('<html lang="en">', {"preferences": {"timezone": "Europe/Amsterdam", "time_format": "24h"}})
-    assert 'data-cw-timezone="Europe/Amsterdam" data-cw-time-format="24h"' in html
-    html = _seed_media_card_style('<html lang="en">', {"preferences": {"timezone": "Nowhere/<x>", "time_format": "25h"}})
-    assert 'data-cw-timezone="auto" data-cw-time-format="auto"' in html
+    html = _seed_media_card_style('<html lang="en">', {"preferences": {"timezone": "Europe/Amsterdam", "time_format": "24h", "date_format": "dmy"}})
+    assert 'data-cw-timezone="Europe/Amsterdam" data-cw-time-format="24h" data-cw-date-format="dmy"' in html
+    html = _seed_media_card_style('<html lang="en">', {"preferences": {"timezone": "Nowhere/<x>", "time_format": "25h", "date_format": "<b>"}})
+    assert 'data-cw-timezone="auto" data-cw-time-format="auto" data-cw-date-format="auto"' in html
     assert "data-cw-time-format" not in _seed_media_card_style('<html lang="en">', None)
 
 

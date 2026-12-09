@@ -1056,6 +1056,25 @@ def test_global_unsafe_api_origin_gate_rejects_wrong_referer(monkeypatch) -> Non
     assert crosswatch._unsafe_api_origin_blocked(cfg, good, token) is False
 
 
+def test_global_origin_gate_rejects_cross_site_get_with_server_override() -> None:
+    import crosswatch
+    from api import appAuthAPI as auth
+
+    cfg = _auth_cfg()
+    token, _exp = auth._issue_session(cfg, _request("/api/app-auth/login"))
+    cookie = {"cookie": f"{auth.COOKIE_NAME}={token}"}
+
+    def get(query: bytes, site: str, headers: dict[str, str] | None = None) -> Request:
+        request = _request("/api/jellyfin/users", method="GET", headers={**cookie, **(headers or {})}, sec_fetch_site=site)
+        request.scope["query_string"] = query
+        return request
+
+    assert crosswatch._unsafe_api_origin_blocked(cfg, get(b"server=http://evil.example", "cross-site"), token) is True
+    assert crosswatch._unsafe_api_origin_blocked(cfg, get(b"server=http://evil.example", "cross-site", {"referer": "http://evil.example/x"}), token) is True
+    assert crosswatch._unsafe_api_origin_blocked(cfg, get(b"server=http://jf.local", "same-origin", {"referer": "http://testserver/settings"}), token) is False
+    assert crosswatch._unsafe_api_origin_blocked(cfg, get(b"instance=default", "cross-site"), token) is False
+
+
 def test_fastapi_docs_are_disabled() -> None:
     import crosswatch
 
@@ -1101,9 +1120,13 @@ def test_non_admin_permissions_gate_feature_reads() -> None:
     assert crosswatch._non_admin_permission_allowed(user, "/api/state/wall") is True
     assert crosswatch._non_admin_permission_allowed(user, "/api/activity/recent") is True
     assert crosswatch._non_admin_permission_allowed(user, "/api/events/feed") is True
+    assert crosswatch._non_admin_permission_allowed(user, "/api/events/titles") is True
+    assert crosswatch._non_admin_permission_allowed({"permissions": {"dashboard": False}}, "/api/events/titles") is False
     assert crosswatch._non_admin_permission_allowed(user, "/api/watch/currently_watching") is True
     assert crosswatch._non_admin_permission_allowed(user, "/api/status") is True
     assert crosswatch._non_admin_permission_allowed(user, "/api/pairs") is True
+    assert crosswatch._non_admin_permission_allowed(user, "/api/pairs/last-runs") is True
+    assert crosswatch._non_admin_permission_allowed({"permissions": {"dashboard": False, "pairs": False}}, "/api/pairs/last-runs") is False
     assert crosswatch._non_admin_permission_allowed(user, "/api/playback_progress/items") is True
     assert crosswatch._non_admin_permission_allowed(user, "/api/metadata/bulk", "POST") is True
     assert crosswatch._non_admin_permission_allowed(user, "/api/watchlist") is False

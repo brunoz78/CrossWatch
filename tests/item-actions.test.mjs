@@ -102,6 +102,8 @@ test("media servers fall back to the preview and live match", async () => {
   assert.deepEqual(calls.map((call) => call.url), ["/api/editor/send", "/api/editor/send/preview", "/api/editor/send"]);
   assert.equal(calls[2].body.preview_id, "abc");
   assert.equal(calls[2].body.direct, undefined);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[1].body.only)), [ref]);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[2].body.only)), [ref]);
 });
 
 test("watchlist removal goes through the same send path as the other features", async () => {
@@ -474,4 +476,13 @@ test("removing from Quick add can be undone for watchlist and ratings, never for
   assert.equal((await undo("ratings")).offered, false);
   const history = await undo("history");
   assert.deepEqual([history.offered, history.sent], [false, []]);
+});
+
+test("the account menu leaves the account name out of the copy line", async () => {
+  const { actions, created } = load([{ providers: [paired] }, { providers: [paired] }]);
+  const item = { type: "movie", title: "Michael", ids: { tmdb: "1" } };
+  await actions.openMenu({ anchor: anchor(), feature: "history", item, epoch: 1700000000, focus: paired, refs: { present: [], missing: [paired] } });
+  const html = created.map((node) => node.innerHTML || "").join("");
+  assert.match(html, /<span>Copy the watch of Nov 14, 2023<\/span>/);
+  assert.doesNotMatch(html, / to TRAKT/);
 });

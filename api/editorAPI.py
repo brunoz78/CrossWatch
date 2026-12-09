@@ -25,6 +25,7 @@ from cw_platform.history_dates import adapter_flag, feature_flag, is_unknown_wat
 from cw_platform.orchestrator._applier import apply_add
 from cw_platform.orchestrator._blackbox import clear_keys as clear_blackbox_keys
 from cw_platform.orchestrator._history_rewatches import config_with_history_rewatches, history_rewatch_supported
+from cw_platform.orchestrator._pairs_utils import _DECLARED_TYPE_ALIASES, declared_types_for
 from cw_platform.orchestrator._unresolved import clear_unresolved_all_scopes
 from cw_platform.orchestrator._snapshots import module_checkpoint
 from cw_platform.orchestrator._state_store import StateStore
@@ -43,7 +44,7 @@ from cw_platform.provider_instances import (
 from services import playlists as playlist_svc
 from services.editor_mapping import MappingRequest as EditorMappingRequest, BlockRequest
 from services.editor_origin import OriginRequest
-from services.mapping_transfer import RuleIdentity
+from services.mapping_transfer import RuleBatch, RuleIdentity
 from services.episode_groups import GroupRequest
 from services.episode_alignment import AlignmentRequest, ApplyRequest
 
@@ -108,7 +109,7 @@ def api_saved_mappings(request: Request, q: str = Query(default="", max_length=2
                        provider: str = "", instance: str = "", feature: str = "",
                        pair_id: str = "", entry_type: Literal["mapping", "block"] = "mapping",
                        offset: int = Query(default=0, ge=0), limit: int = Query(default=50, ge=1, le=100),
-                       user_profile: str = Query(default="", max_length=64)):
+                       user_profile: str = Query(default="", max_length=64), rules_only: bool = False):
     from cw_platform.access_policy import profile_instances_map, profile_allows_instance, user_can_access_pair
     from cw_platform.provider_instances import normalize_overview_scope
     from services.saved_mappings import saved_corrections, saved_blocks
@@ -137,6 +138,9 @@ def api_saved_mappings(request: Request, q: str = Query(default="", max_length=2
             and (not instance or row["instance"] == instance) and (not feature or row["feature"] == feature)
             and (not query or query in json.dumps(row, ensure_ascii=False).casefold())]
     rows.sort(key=lambda row: (-(row["saved_at"] or 0), row["provider"], row["instance"], row["feature"], row["key"]))
+    if rules_only:
+        return dict(ok=True, total=len(rows), rules=[dict(provider=row["provider"], instance=row["instance"], pair_id=row["pair_id"],
+                                                          feature=row["feature"], key=row["key"], entry_type=entry_type) for row in rows])
     page = rows[offset:offset + limit]
     if entry_type == "block":
         from services.saved_mappings import mapping_details
@@ -160,6 +164,12 @@ def api_delete_mapping(payload: RuleIdentity, request: Request):
     return delete_rule(request, payload)
 
 
+@router.post("/mappings/delete-many")
+def api_delete_mappings(payload: RuleBatch, request: Request):
+    from services.mapping_transfer import delete_rules
+    return delete_rules(request, payload)
+
+
 @router.get("/mappings/export")
 def api_export_mappings(request: Request, provider: str = "", instance: str = "", feature: str = "",
                         pair_id: str = "", user_profile: str = Query(default="", max_length=64)):
@@ -181,7 +191,7 @@ async def api_import_mappings(request: Request, file: UploadFile = File(...)):
     try:
         bundle = RuleBundle.model_validate_json(content)
     except ValidationError:
-        raise HTTPException(400, "Invalid mapping file. Use a Mappings & blocks JSON export (version 1, 2 or 3).") from None
+        raise HTTPException(400, "Invalid mapping file. Use a Title mappings JSON export (version 1, 2 or 3).") from None
     return import_rules(request, bundle)
 
 
@@ -246,9 +256,12 @@ def _provider_instance_label(cfg: Mapping[str, Any], provider: str, instance: An
     friendly = sanitize_instance_label(block.get("label") if isinstance(block, Mapping) else "")
     return friendly or ("Default" if inst == "default" else inst)
 
-def _load_current_state_features(features: set[str] | list[str] | tuple[str, ...]) -> dict[str, Any]:
+def _load_current_state_features(
+    features: set[str] | list[str] | tuple[str, ...],
+    scope: tuple[str, str] | None = None,
+) -> dict[str, Any]:
     try:
-        raw = StateStore(_STATE_BASE).load_state_features(features)
+        raw = StateStore(_STATE_BASE).load_state_features(features, scope=scope)
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to read state: {e}")
     return raw if isinstance(raw, dict) else {}
@@ -597,28 +610,32 @@ def _policy_stats(pol: dict[str, Any]) -> dict[str, int]:
                     acount += len(items)
     return {"providers": pcount, "blocks": bcount, "adds": acount}
 
+def _provider_configured(cfg: Mapping[str, Any], name: str) -> bool:
+    try:
+        ops = load_sync_ops(name)
+    except Exception:
+        return False
+    if not ops or not hasattr(ops, "is_configured"):
+        return False
+    try:
+        instances = list_instance_ids(cfg, name) or ["default"]
+    except Exception:
+        instances = ["default"]
+    for inst in instances:
+        try:
+            if ops.is_configured(build_provider_config_view(cfg, name, inst)):
+                return True
+        except Exception:
+            continue
+    return False
+
+
 def _always_listed_providers() -> list[str]:
-    out: list[str] = []
     try:
         cfg = load_config() or {}
     except Exception:
-        return out
-    for name in ("CROSSWATCH",):
-        ops = load_sync_ops(name)
-        if not ops or not hasattr(ops, "is_configured"):
-            continue
-        try:
-            instances = list_instance_ids(cfg, name) or ["default"]
-        except Exception:
-            instances = ["default"]
-        for inst in instances:
-            try:
-                if ops.is_configured(build_provider_config_view(cfg, name, inst)):
-                    out.append(name)
-                    break
-            except Exception:
-                continue
-    return out
+        return []
+    return [name for name in ("CROSSWATCH",) if _provider_configured(cfg, name)]
 
 
 def _state_providers(raw: dict[str, Any]) -> list[str]:
@@ -995,6 +1012,7 @@ def api_editor_state_providers(request: Request = cast(Request, None)) -> dict[s
         if name.lower() not in known:
             providers.append(name)
             known.add(name.lower())
+    providers = [name for name in providers if _provider_configured(cfg, str(name).strip().upper())]
     providers = _filter_provider_names_for_request(cfg, request, providers)
     return {"providers": providers}
 
@@ -1051,11 +1069,12 @@ def api_editor_get_state(
     from services.episode_groups import editor_badges, editor_group_index
     cfg = load_config() or {}
     if src in ("state", "current"):
-        raw_state = _load_current_state_features({k})
         raw_policy = _load_policy()
-        providers = _union_providers(raw_state, raw_policy)
-        providers = _filter_provider_names_for_request(cfg, request, providers)
-        chosen = (provider or "").strip() or (providers[0] if providers else "")
+        chosen = (provider or "").strip()
+        raw_state = None if chosen else _load_current_state_features({k})
+        if raw_state is not None:
+            providers = _filter_provider_names_for_request(cfg, request, [name for name in _union_providers(raw_state, raw_policy) if _provider_configured(cfg, str(name).strip().upper())])
+            chosen = providers[0] if providers else ""
         if not chosen:
             return {
                 "kind": k,
@@ -1078,6 +1097,8 @@ def api_editor_get_state(
             from cw_platform.pair_scope import pair_feature_scope
             from cw_platform.local_db import state as sqlite_state
             raw_state = sqlite_state.load_pair_state(_STATE_BASE, pair_feature_scope(cfg, pair, k, cfg["pairs"].index(pair) + 1), {k})
+        elif raw_state is None:
+            raw_state = _load_current_state_features({k}, (chosen, inst))
         items = _load_state_items(k, chosen, inst, raw_state=raw_state)
         inherited: dict[str, Any] = {}
         if pair_id:
@@ -1138,11 +1159,12 @@ def api_editor_get_state(
                 editor_group_index(cfg, request, raw_policy, k, pair_id), [(chosen, inst)]),
         }
     if src in ("manual", "manual-overrides", "policy", "overrides"):
-        raw_state = _load_current_state_features({k})
         raw_policy = _load_policy()
-        providers = _union_providers(raw_state, raw_policy)
-        providers = _filter_provider_names_for_request(cfg, request, providers)
-        chosen = (provider or "").strip() or (providers[0] if providers else "")
+        chosen = (provider or "").strip()
+        raw_state = None if chosen else _load_current_state_features({k})
+        if raw_state is not None:
+            providers = _filter_provider_names_for_request(cfg, request, [name for name in _union_providers(raw_state, raw_policy) if _provider_configured(cfg, str(name).strip().upper())])
+            chosen = providers[0] if providers else ""
         if not chosen:
             return {
                 "kind": k,
@@ -1160,6 +1182,8 @@ def api_editor_get_state(
         inst = _instance_for_request(cfg, request, chosen, provider_instance)
         _require_instance_scope(cfg, request, chosen, inst)
         pair = require_mapping_pair(cfg, request, pair_id, chosen, inst, k)
+        if raw_state is None:
+            raw_state = _load_current_state_features({k}, (chosen, inst))
         pol_adds, pol_blocks = _load_policy_manual(k, chosen, inst, raw_policy=raw_policy, pair_id=pair_id)
         if not pair_id and not pol_adds and not pol_blocks and raw_state:
             pol_adds, pol_blocks = _load_state_manual(k, chosen, inst, raw_state=raw_state)
@@ -1673,6 +1697,9 @@ def api_editor_history_notes(
     return {"ok": True, "provider": prov, "instance": inst, "keeps_one_play": keeps_one_play}
 
 
+SEND_MISSING_MAX = 1000
+
+
 def _normalize_send_item(raw: Any, feature: str, *, operation: str = "add") -> dict[str, Any] | None:
     if not isinstance(raw, Mapping):
         return None
@@ -1765,7 +1792,63 @@ def _items_confirmed_by_send(feature: Kind, items: list[dict[str, Any]], result:
     confirmed = int(result.get("confirmed", result.get("count", 0)) or 0)
     if confirmed <= 0:
         return []
-    return items[: min(confirmed, len(items))]
+    unresolved = {str(k) for k in result.get("unresolved_keys") or [] if k}
+    left = [item for item in items if not unresolved & _send_item_keys(feature, item)]
+    return left if confirmed >= len(left) else []
+
+
+def _send_item_keys(feature: Kind, item: Mapping[str, Any]) -> set[str]:
+    event = str(item.get("_cw_event_key") or "")
+    keys = {event, _editor_item_key(feature, event, item)}
+    try:
+        keys.add(canonical_key(item) or "")
+    except Exception:
+        pass
+    return {key for key in keys if key}
+
+
+SEND_ISSUES_MAX = 50
+
+
+def _unsupported_type_items(feature: Kind, ops: Any, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    allowed = declared_types_for(ops, "ratings") if feature == "ratings" and ops else None
+    if allowed is None:
+        return []
+    out: list[dict[str, Any]] = []
+    for item in items:
+        kind = str(item.get("type") or "").strip().lower()
+        if _DECLARED_TYPE_ALIASES.get(kind, kind) not in allowed:
+            out.append(item)
+    return out
+
+
+def _send_issue(item: Mapping[str, Any], status: str, reason: str = "") -> dict[str, Any]:
+    out: dict[str, Any] = {"status": status, "reason": reason}
+    for field in ("type", "title", "year", "season", "episode", "series_title", "show_title"):
+        if item.get(field) not in (None, ""):
+            out[field] = item.get(field)
+    return out
+
+
+def _send_issues(feature: Kind, items: list[dict[str, Any]], result: Mapping[str, Any], excluded: list[tuple[Any, Any]]) -> list[dict[str, Any]]:
+    raw_details = result.get("failure_details")
+    details: Mapping[str, Any] = raw_details if isinstance(raw_details, Mapping) else {}
+    unresolved = {str(k) for k in result.get("unresolved_keys") or [] if k}
+    skipped = {str(k) for k in result.get("skipped_keys") or [] if k}
+    issues = [_send_issue(item, "excluded", str(reason or "")) for item, reason in excluded if isinstance(item, Mapping)]
+    if not (details or unresolved or skipped):
+        return issues[:SEND_ISSUES_MAX]
+    for item in items:
+        if len(issues) >= SEND_ISSUES_MAX:
+            break
+        keys = _send_item_keys(feature, item)
+        failure = next((details[key] for key in keys if isinstance(details.get(key), Mapping)), None)
+        if failure is not None or keys & unresolved:
+            failure = failure or {}
+            issues.append(_send_issue(item, "unresolved", str(failure.get("hint") or failure.get("reason") or "")))
+        elif keys & skipped:
+            issues.append(_send_issue(item, "skipped"))
+    return issues
 
 
 def _merge_sent_items_into_state(
@@ -1780,7 +1863,7 @@ def _merge_sent_items_into_state(
         return
     store = _state_store()
     inst = normalize_instance_id(instance)
-    state = store.load_state_features({feature}) or {}
+    state = store.load_state_features({feature}, scope=(provider, inst)) or {}
     current = dict(_load_state_items(feature, provider, inst, raw_state=state))
     if replace_bases:
         current = {k: v for k, v in current.items() if base_key_from_history_event(k) not in replace_bases}
@@ -1918,6 +2001,69 @@ def remember_sent_items(
         pass
 
 
+@router.post("/send/missing")
+def api_editor_send_missing(payload: dict[str, Any] = Body(...), request: Request = cast(Request, None)) -> dict[str, Any]:
+    from services.copy_review import cleaned_episode_ids, possible_duplicates
+    from services.editor_removal import presence_and_records, present_on_account
+
+    feature = _normalize_kind(str(payload.get("kind") or "watchlist"))
+    review = payload.get("review") is True
+    raw_items = payload.get("items")
+    if not isinstance(raw_items, list) or not raw_items:
+        raise HTTPException(status_code=400, detail="No items selected")
+    if len(raw_items) > SEND_MISSING_MAX:
+        raise HTTPException(status_code=400, detail=f"Check at most {SEND_MISSING_MAX} items at once")
+    selected_targets = payload.get("providers") or []
+    if not isinstance(selected_targets, list) or not selected_targets:
+        raise HTTPException(status_code=400, detail="No target providers selected")
+    indexed = [(index, item) for index, item in ((index, _normalize_send_item(raw, feature)) for index, raw in enumerate(raw_items)) if item is not None]
+    valid = {index for index, _ in indexed}
+    invalid = [index for index in range(len(raw_items)) if index not in valid]
+    cleaned = cleaned_episode_ids([item for _, item in indexed]) if review else {}
+    cfg = load_config() or {}
+    allowed = {
+        (str(it.get("provider") or "").upper(), normalize_instance_id(it.get("instance") or "default"))
+        for it in _filter_targets_for_request(cfg, request, _editor_send_targets(cfg, feature))
+    }
+    results: list[dict[str, Any]] = []
+    for target_raw in selected_targets:
+        if not isinstance(target_raw, Mapping):
+            continue
+        provider = str(target_raw.get("provider") or "").strip().upper()
+        instance = normalize_instance_id(target_raw.get("instance") or "default")
+        if (provider, instance) not in allowed:
+            results.append({"provider": provider, "instance": instance, "ok": False, "error": "provider_not_allowed"})
+            continue
+        items = [item for _, item in indexed]
+        try:
+            if review:
+                flags, records = presence_and_records(cfg, feature, provider, instance, items)
+            else:
+                flags, records = present_on_account(cfg, feature, provider, instance, items), {}
+        except Exception:
+            _emit_editor_operation("live_check_failed", dst=provider, instance=instance, feature=feature, count=len(indexed))
+            results.append({"provider": provider, "instance": instance, "ok": False, "error": "live_check_failed"})
+            continue
+        missing = [index for (index, _), found in zip(indexed, flags) if not found]
+        row: dict[str, Any] = {"provider": provider, "instance": instance, "ok": True, "missing": missing, "present": len(indexed) - len(missing)}
+        if review:
+            open_at = [at for at, found in enumerate(flags) if not found]
+            duplicates: dict[int, dict[str, Any]] = {}
+            if feature == "history":
+                try:
+                    duplicates = possible_duplicates(items, open_at, records)
+                except Exception:
+                    duplicates = {}
+            row["cleaned"] = {str(indexed[at][0]): keys for at, keys in cleaned.items() if not flags[at]}
+            row["duplicates"] = {str(indexed[at][0]): found for at, found in duplicates.items()}
+            row["invalid"] = invalid
+            if feature == "ratings":
+                wrong = {id(item) for item in _unsupported_type_items(feature, load_sync_ops(provider), items)}
+                row["unsupported"] = [index for index, item in indexed if id(item) in wrong]
+        results.append(row)
+    return {"ok": bool(results) and all(row["ok"] for row in results), "kind": feature, "checked": len(indexed), "results": results}
+
+
 @router.post("/send")
 def api_editor_send(payload: dict[str, Any] = Body(...), request: Request = cast(Request, None)) -> dict[str, Any]:
     operation = payload.get("operation", "add")
@@ -1982,20 +2128,28 @@ def api_editor_send(payload: dict[str, Any] = Body(...), request: Request = cast
 
         eligible_items, unknown_skipped = split_unknown_dates(feature, ops, items, event_mode=rewatch,
             emit=_emit, provider=provider, instance=instance)
+        wrong_type = _unsupported_type_items(feature, ops, eligible_items)
+        if wrong_type:
+            wrong_ids = {id(item) for item in wrong_type}
+            eligible_items = [item for item in eligible_items if id(item) not in wrong_ids]
+            unknown_skipped = [*unknown_skipped, *((item, "unsupported_type") for item in wrong_type)]
         if not eligible_items:
             results.append({"provider": provider, "instance": instance, "ok": True,
                             "result": {"attempted": 0, "confirmed": 0, "skipped": len(unknown_skipped)},
-                            "excluded": [{"item": item, "reason": reason} for item, reason in unknown_skipped]})
+                            "excluded": [{"item": item, "reason": reason} for item, reason in unknown_skipped],
+                            "issues": _send_issues(feature, [], {}, list(unknown_skipped))})
             totals["skipped"] += len(unknown_skipped)
             continue
 
         cfg_view = build_provider_config_view(cfg, provider, instance)
-        rejected = [item for item in items if not rating_supported(provider, item.get("rating"), cfg_view)] if feature == "ratings" else []
-        if len(rejected) == len(items):
+        rejected = [item for item in eligible_items if not rating_supported(provider, item.get("rating"), cfg_view)] if feature == "ratings" else []
+        if len(rejected) == len(eligible_items):
             results.append({"provider": provider, "instance": instance, "ok": False, "error": "unsupported_rating",
                             "rating_scale": rating_scale(provider, cfg_view), "rejected": rejected,
-                            "result": {"errors": len(rejected), "confirmed": 0}})
+                            "result": {"errors": len(rejected), "confirmed": 0, "skipped": len(unknown_skipped)},
+                            **({"issues": _send_issues(feature, [], {}, list(unknown_skipped))} if unknown_skipped else {})})
             totals["errors"] += len(rejected)
+            totals["skipped"] += len(unknown_skipped)
             continue
         if rewatch:
             if not history_rewatch_supported(provider, ops, "write"):
@@ -2005,7 +2159,7 @@ def api_editor_send(payload: dict[str, Any] = Body(...), request: Request = cast
             cfg_view = config_with_history_rewatches(cfg_view, True)
         send_items = [_rewatch_send_item(item) for item in eligible_items] if rewatch else eligible_items
         if rejected:
-            send_items = [item for item in items if rating_supported(provider, item.get("rating"), cfg_view)]
+            send_items = [item for item in eligible_items if rating_supported(provider, item.get("rating"), cfg_view)]
         if provider == "PLEX" and feature == "history":
             from copy import deepcopy
 
@@ -2042,6 +2196,9 @@ def api_editor_send(payload: dict[str, Any] = Body(...), request: Request = cast
         entry = {"provider": provider, "instance": instance, "ok": bool(res.get("ok", True)), "result": res}
         if unknown_skipped:
             entry["excluded"] = [{"item": item, "reason": reason} for item, reason in unknown_skipped]
+        issues = _send_issues(feature, send_items, res, list(unknown_skipped))
+        if issues:
+            entry["issues"] = issues
         if rejected:
             entry.update(error="unsupported_rating", rejected=rejected, rating_scale=rating_scale(provider, cfg_view))
         results.append(entry)

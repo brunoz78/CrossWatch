@@ -29,7 +29,7 @@
   const versions = new Map();
   const seasonEpisodes = new Map();
   const prefs = readPrefs();
-  const state = { open: prefs.open !== false, syncOpen: prefs.sync !== false, tab: "", playsOpen: false, seasonsOpen: false, dwell: 0, seq: 0, html: "" };
+  const state = { open: prefs.open !== false, syncOpen: prefs.sync !== false, closed: new Set(Array.isArray(prefs.closed) ? prefs.closed : []), tab: "", playsOpen: false, seasonsOpen: false, dwell: 0, seq: 0, html: "" };
   let deps = null;
   let host = null;
 
@@ -43,7 +43,7 @@
   }
 
   function saveOpen() {
-    try { window.localStorage?.setItem(PREFS_KEY, JSON.stringify({ open: state.open, sync: state.syncOpen })); } catch {}
+    try { window.localStorage?.setItem(PREFS_KEY, JSON.stringify({ open: state.open, sync: state.syncOpen, closed: [...state.closed] })); } catch {}
   }
 
   const visible = () => !!host && tabs.has(state.tab) && state.open && wide.matches;
@@ -218,6 +218,10 @@
 
   function section(title, body, extra = "") {
     return body ? `<section class="cw-side-section"><h3><span>${esc(title)}</span>${extra}</h3>${body}</section>` : "";
+  }
+
+  function foldable(id, title, body) {
+    return body ? `<details class="cw-side-section cw-side-sync" data-side-fold="${id}"${state.closed.has(id) ? "" : " open"}><summary><h3><span>${esc(title)}</span>${icon("expand_more")}</h3></summary><div class="cw-side-sync-body">${body}</div></details>` : "";
   }
 
   function sub(title, body) {
@@ -402,7 +406,9 @@
       if (!ep) return "";
       const air = airDay(ep.air_date);
       const future = !!air && air.getTime() > Date.now();
-      const day = air ? air.toLocaleDateString((window.CW?.I18n || window.__cwI18n)?.locale, { year: "numeric", month: "short", day: "numeric" }) : "";
+      const airOptions = { timeZone: "UTC", year: "numeric", month: "short", day: "numeric" };
+      const airUtc = air ? new Date(Date.UTC(air.getFullYear(), air.getMonth(), air.getDate())) : null;
+      const day = airUtc ? (window.CW?.ProfileDateTime?.format?.(airUtc, airOptions) ?? airUtc.toLocaleDateString((window.CW?.I18n || window.__cwI18n)?.locale, airOptions)) : "";
       const label = TH(index ? "tracker.detail.nextEpisode" : future ? "tracker.detail.upcomingEpisode" : next.started ? "profile.overview.continueWatching" : "tracker.detail.startWatching");
       const facts = [day ? (future ? T("tracker.detail.airs", { date: day }) : day) : "", Number(ep.runtime) > 0 ? T("tracker.detail.runtime", { count: Number(ep.runtime) }) : ""].filter(Boolean).join(" · ");
       const art = `/art/tmdb/tv/${encodeURIComponent(now.item.tmdb)}?fallback=2&kind=still&season=${encodeURIComponent(pos.season)}&episode=${encodeURIComponent(pos.episode)}&size=w300`;
@@ -411,9 +417,31 @@
     return cards ? `<div class="trk-episode-previews">${cards}</div>` : "";
   }
 
+  function airedThrough(detail) {
+    if (!detail || !("last_episode_to_air" in detail)) return null;
+    const now = new Date();
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    const upcoming = detail.next_episode_to_air;
+    const day = String(upcoming?.air_date || "").slice(0, 10);
+    const found = [detail.last_episode_to_air, day && day <= today ? upcoming : null]
+      .filter((row) => row && row.season_number != null && row.episode_number != null)
+      .map((row) => [Number(row.season_number), Number(row.episode_number)]);
+    const regular = found.filter(([season]) => season > 0).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    return regular.length ? regular[regular.length - 1] : found.length ? null : [0, 0];
+  }
+
+  function airedCount(season, count, limit) {
+    if (!limit || season < limit[0]) return count;
+    return season === limit[0] ? Math.min(count, limit[1]) : 0;
+  }
+
   function seasons(now, data) {
     if (isMovie(now.item)) return "";
-    const list = seasonRows(now).sort((a, b) => Number(b.season) - Number(a.season));
+    const limit = airedThrough(now.meta?.detail);
+    const list = seasonRows(now)
+      .map((row) => ({ ...row, episode_count: airedCount(Number(row.season), Number(row.episode_count), limit) }))
+      .filter((row) => row.episode_count > 0)
+      .sort((a, b) => Number(b.season) - Number(a.season));
     if (!list.length) return "";
     const sizes = new Map(list.map((row) => [Number(row.season), Number(row.episode_count)]));
     const counts = new Map();
@@ -499,8 +527,9 @@
 
   function attentionRow(row) {
     const inner = `<span class="cw-side-card-logo">${icon(row.icon)}</span><span class="cw-side-card-name"><span>${esc(row.label)}</span></span>`;
+    const tool = row.copy ? `<button type="button" class="cw-side-icon cw-side-row-tool" data-side-copy="${esc(row.value)}" title="${esc(row.copy)}" aria-label="${esc(row.copy)}">${icon("build")}</button>` : "";
     return row.filter
-      ? `<li class="cw-side-attention"><button type="button" class="cw-side-card" data-side-filter="${esc(row.filter)}" data-side-value="${esc(row.value)}" aria-pressed="${!!row.active}">${inner}<b>${num(row.count)}</b></button></li>`
+      ? `<li class="cw-side-attention${tool ? " has-tool" : ""}"><button type="button" class="cw-side-card" data-side-filter="${esc(row.filter)}" data-side-value="${esc(row.value)}" aria-pressed="${!!row.active}">${inner}<b>${num(row.count)}</b></button>${tool}</li>`
       : `<li class="cw-side-attention"><span class="cw-side-card">${inner}</span></li>`;
   }
 
@@ -510,21 +539,23 @@
     const model = tabs.get(state.tab)?.model?.() || {};
     const accounts = model.accounts || [];
     const rows = accounts.map(accountRow).join("");
-    const missing = accounts.length > 1 ? accounts.filter((row) => row.missing != null && Number(row.missing) > 0).map((row) => ({ icon: "cloud_off", label: T("profile.side.missingOn", { name: row.label }), count: row.missing, filter: "missing", value: row.missingValue, active: row.missingActive })) : [];
+    const tab = tabs.get(state.tab);
+    const copy = !!tab?.canCopy?.() && deps.canWrite();
+    const missing = accounts.length > 1 ? accounts.filter((row) => row.missing != null && Number(row.missing) > 0).map((row) => ({ icon: "cloud_off", label: T("profile.side.missingOn", { name: row.label }), count: row.missing, filter: "missing", value: row.missingValue, active: row.missingActive, copy: copy ? T("profile.side.copyMissing", { name: row.label }) : "" })) : [];
     const attention = [...(model.attention || []), ...missing].filter((row) => !row.filter || Number(row.count) > 0).map(attentionRow).join("");
     const activity = deps.activityHtml(feature());
     const scope = feature();
     const gear = scope && deps.canWrite() ? `<button type="button" class="cw-side-icon cw-side-accounts" data-hub-accounts="${esc(scope)}" title="${TH("profile.accounts.button")}" aria-label="${TH("profile.accounts.button")}">${icon("tune")}</button>` : "";
     return `<p class="cw-side-hint">${icon("touch_app")}<span>${TH("profile.side.pick")}</span>${gear}</p>
-      ${section(T("profile.side.accounts"), rows ? `<ul class="cw-side-list">${rows}</ul>` : "")}
-      ${section(T("profile.side.attention"), attention ? `<ul class="cw-side-list">${attention}</ul>` : "")}
-      ${section(T("profile.overview.recentActivity"), activity ? `<div class="cw-side-activity">${activity}</div>` : "")}`;
+      ${foldable("accounts", T("profile.side.accounts"), rows ? `<ul class="cw-side-list">${rows}</ul>` : "")}
+      ${foldable("attention", T("profile.side.attention"), attention ? `<ul class="cw-side-list">${attention}</ul>` : "")}
+      ${foldable("activity", T("profile.overview.recentActivity"), activity ? `<div class="cw-side-activity">${activity}</div>` : "")}`;
   }
 
   function focusSelector() {
     const node = document.activeElement;
     if (!host.contains(node)) return "";
-    return ["side-act", "side-from", "side-cell", "side-ref", "side-season", "side-play", "side-filter", "side-value"]
+    return ["side-act", "side-from", "side-cell", "side-ref", "side-season", "side-play", "side-filter", "side-value", "side-copy"]
       .filter((name) => node.hasAttribute(`data-${name}`))
       .map((name) => `[data-${name}="${CSS.escape(node.getAttribute(`data-${name}`))}"]`).join("");
   }
@@ -628,6 +659,11 @@
   function onClick(event) {
     const target = event.target;
     const handlers = tabs.get(state.tab);
+    const copy = target.closest("[data-side-copy]");
+    if (copy) {
+      handlers?.copyMissing?.(copy.dataset.sideCopy);
+      return;
+    }
     const filter = target.closest("[data-side-filter]");
     if (filter) {
       handlers?.filter?.(filter.dataset.sideFilter, filter.getAttribute("aria-pressed") === "true" ? "" : filter.dataset.sideValue);
@@ -691,6 +727,11 @@
     if (!host) return;
     host.addEventListener("click", onClick);
     host.addEventListener("toggle", (event) => {
+      const fold = event.target?.dataset?.sideFold;
+      if (fold) {
+        if (event.target.open) state.closed.delete(fold); else state.closed.add(fold);
+        return saveOpen();
+      }
       if (!event.target?.matches?.("[data-side-sync]")) return;
       state.syncOpen = event.target.open;
       saveOpen();

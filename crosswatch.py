@@ -483,7 +483,7 @@ def _non_admin_permission_allowed(user: dict, path: str, method: str = "GET") ->
         return bool(perms.get("dashboard"))
     if path.startswith("/api/dashboard/") or path.startswith("/api/state/wall") or path.startswith("/api/activity/") or path == "/api/watch/currently_watching":
         return bool(perms.get("dashboard"))
-    if path == "/api/events/feed":
+    if path in {"/api/events/feed", "/api/events/titles"}:
         return bool(perms.get("dashboard"))
     if path == "/api/status":
         return bool(perms.get("dashboard"))
@@ -495,7 +495,7 @@ def _non_admin_permission_allowed(user: dict, path: str, method: str = "GET") ->
         return write
     if path == "/api/logs/watcher":
         return False
-    if path == "/api/pairs":
+    if path in {"/api/pairs", "/api/pairs/last-runs"}:
         return bool(perms.get("dashboard") or perms.get("pairs"))
     if path.startswith("/api/pairs/") or path.startswith("/api/run"):
         return write
@@ -526,7 +526,7 @@ def _apply_monitor_view(request: Request, user: dict, path: str) -> bool:
 def _unsafe_api_origin_blocked(cfg: dict, request: Request, token: str | None) -> bool:
     method = str(getattr(request, "method", "") or "").upper()
     path = request.url.path or "/"
-    if method not in {"POST", "PUT", "PATCH", "DELETE"}:
+    if method not in {"POST", "PUT", "PATCH", "DELETE"} and not (method == "GET" and "server" in request.query_params):
         return False
     if not path.startswith("/api/") or path.startswith("/api/app-auth/"):
         return False

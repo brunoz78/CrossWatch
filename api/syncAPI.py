@@ -774,10 +774,11 @@ def _dedupe_unresolved_for_display(items: Sequence[Any]) -> list[dict[str, Any]]
 def _emit_unresolved_details(total_unresolved: int | None = None) -> None:
     with SUMMARY_LOCK:
         items = list(SUMMARY.get("unresolved_items") or [])
-    if not items:
+        started = SUMMARY.get("raw_started_ts")
+    if not items and started:
         try:
             from cw_platform.orchestrator._unresolved import load_unresolved_items
-            items = load_unresolved_items()
+            items = load_unresolved_items(since=int(float(started)))
         except Exception:
             items = []
     if not items:
@@ -813,18 +814,20 @@ def _emit_unresolved_details(total_unresolved: int | None = None) -> None:
         for line in shown:
             _sync_progress_ui(f"[i] {line}")
 
-def _run_pairs_thread_entry(run_id: str, overrides: dict | None = None, *, interactive: Any = None) -> None:
+def _run_pairs_thread_entry(run_id: str, overrides: dict | None = None, *, interactive: Any = None,
+                            import_pair: Mapping[str, Any] | None = None) -> None:
     try:
-        _run_pairs_thread(run_id, overrides, interactive=interactive)
+        _run_pairs_thread(run_id, overrides, interactive=interactive, import_pair=import_pair)
     finally:
         clear_caches()
         release_memory()
 
-def _run_pairs_thread(run_id: str, overrides: dict | None = None, *, interactive: Any = None) -> None:
+def _run_pairs_thread(run_id: str, overrides: dict | None = None, *, interactive: Any = None,
+                      import_pair: Mapping[str, Any] | None = None) -> None:
     rt = _rt()
     LOG_BUFFERS, RUNNING_PROCS, _append_log, strip_ansi = rt[0], rt[1], rt[8], rt[7]
     overrides = overrides or {}
-    import_pair = overrides.get("import_pair") if isinstance(overrides.get("import_pair"), dict) else None
+    import_pair = dict(import_pair) if isinstance(import_pair, Mapping) else None
     scheduler_context = dict(overrides)
     scheduler_context["run_id"] = str(run_id)
     scheduler_webhook_cfg: dict[str, Any] | None = None
@@ -2552,6 +2555,19 @@ def api_pairs_list(request: Request = cast(Request, None)) -> JSONResponse:
             pass
         return JSONResponse({"ok": False, "error": _public_error("pairs_list_failed")}, status_code=500)
 
+
+@router.get("/pairs/last-runs")
+def api_pairs_last_runs(request: Request = cast(Request, None)) -> JSONResponse:
+    from cw_platform.event_archive import pair_last_runs
+
+    load_config, _ = _env()
+    try:
+        cfg = load_config()
+        ids = [str(p.get("id") or "") for p in filter_pairs_for_user(cfg, _request_user(request), _cfg_pairs(cfg)) if isinstance(p, dict)]
+    except Exception:
+        return JSONResponse({"ok": False, "error": _public_error("pairs_list_failed")}, status_code=500)
+    return JSONResponse({"pairs": pair_last_runs(ids)})
+
 def _default_pair_library_only(item: dict[str, Any]) -> None:
     from cw_platform import library_presence
     from cw_platform.modules_registry import load_sync_ops
@@ -2837,9 +2853,9 @@ def api_pairs_delete(pair_id: str, purge_state: bool = True, request: Request = 
         deleted = before - len(arr)
         if deleted:
             save_config(cfg)
-        if purge_state:
+        if purge_state and deleted and pair is not None:
             try:
-                cleaned = _purge_pair_state(pair_id, scopes if deleted else ())
+                cleaned = _purge_pair_state(pair_id, scopes)
                 state["removed"].extend(cleaned.get("removed") or [])
                 state["errors"].extend(cleaned.get("errors") or [])
             except Exception as exc:
@@ -3112,6 +3128,16 @@ def _scope_request_summary(cfg: dict[str, Any], request: Request | None, snap: d
     admin = isinstance(original, Mapping) and bool(original.get("is_admin"))
     return _scope_summary_for_user(cfg, user, snap, requested, global_progress=admin)
 
+_MANAGED_RUN_KEYS = frozenset({"pair_id", "pairId", "pair_scope", "source", "dry_run"})
+
+
+def _managed_run_payload(payload: Any) -> dict[str, Any]:
+    out = {key: value for key, value in payload.items() if key in _MANAGED_RUN_KEYS} if isinstance(payload, dict) else {}
+    if str(out.get("source") or "").strip().lower() == "scheduler":
+        out.pop("source")
+    return out
+
+
 # Trigger sync run endpoint
 @router.post("/run")
 def api_run_sync(payload: dict | None = Body(None), request: Request = cast(Request, None)) -> dict[str, Any]:
@@ -3125,6 +3151,7 @@ def api_run_sync(payload: dict | None = Body(None), request: Request = cast(Requ
         user = _request_user(request)
         if user and not user.get("is_admin"):
             pairs = filter_pairs_for_user(cfg, user, pairs)
+            payload = _managed_run_payload(payload)
         requested_scope = (payload or {}).get("pair_scope_ids") if isinstance(payload, dict) else None
         scheduler_scope = isinstance(requested_scope, list) and str((payload or {}).get("source") or "").strip().lower() == "scheduler"
         if scheduler_scope:
@@ -3206,7 +3233,7 @@ def api_cancel_sync(request: Request = cast(Request, None)) -> Any:
             snap = _summary_snapshot()
             scope_raw = snap.get("pair_scope_ids")
             scope_ids = {str(value or "").strip() for value in scope_raw if str(value or "").strip()} if isinstance(scope_raw, list) else set()
-            if not scope_ids or not (scope_ids & allowed_ids):
+            if not scope_ids or not scope_ids.issubset(allowed_ids):
                 return JSONResponse({"ok": False, "error": "profile_scope_denied"}, status_code=403)
         except Exception:
             return JSONResponse({"ok": False, "error": "profile_scope_denied"}, status_code=403)
@@ -3228,7 +3255,7 @@ def start_import_run(pair: Mapping[str, Any], run_id: str, on_done: Any) -> dict
 
     def run() -> None:
         try:
-            _run_pairs_thread_entry(run_id, {"import_pair": dict(pair), "source": "tracker-import"})
+            _run_pairs_thread_entry(run_id, {"source": "tracker-import"}, import_pair=pair)
         finally:
             on_done(_summary_snapshot())
 

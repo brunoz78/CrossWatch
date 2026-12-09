@@ -1183,6 +1183,34 @@ def _history_state_row(raw_key: str, item: Mapping[str, Any], sources: list[dict
     }
 
 
+def _pair_rule_aliases(cfg: Mapping[str, Any]) -> dict[str, str]:
+    try:
+        from cw_platform.config_base import CONFIG
+        from cw_platform.local_db import manual_policy
+
+        policy = manual_policy.load_policy(CONFIG)
+    except Exception:
+        return {}
+    live = {str(pair.get("id")) for pair in cfg.get("pairs") or [] if isinstance(pair, Mapping) and pair.get("id") and pair.get("enabled") is not False}
+    out: dict[str, str] = {}
+    for pair_id, scoped in (policy.get("pairs") or {}).items():
+        if str(pair_id) not in live or not isinstance(scoped, Mapping):
+            continue
+        for provider, node in (scoped.get("providers") or {}).items():
+            if not isinstance(node, Mapping):
+                continue
+            nodes = [("default", node), *[(name, value) for name, value in (node.get("instances") or {}).items() if isinstance(value, Mapping)]]
+            for instance, feature_node in ((name, item.get("history")) for name, item in nodes):
+                records = feature_node.get("mappings") if isinstance(feature_node, Mapping) else None
+                for key, record in (records.items() if isinstance(records, Mapping) else ()):
+                    src = str((record or {}).get("original_key") or "").split("@", 1)[0] if isinstance(record, Mapping) else ""
+                    dest = str(key or "").split("@", 1)[0]
+                    if src and dest and src != dest:
+                        out.setdefault(f"{str(provider).upper()}:{normalize_instance_id(instance)}|{src}", dest)
+                        out[dest] = dest
+    return out
+
+
 def _history_alias_representatives() -> dict[str, str]:
     try:
         import json
@@ -1191,16 +1219,20 @@ def _history_alias_representatives() -> dict[str, str]:
         from services.analyzer import CWS_DIR, _alias_destination_key, _expected_alias_scopes
     except Exception:
         return {}
-    if not CWS_DIR.exists() or not CWS_DIR.is_dir():
-        return {}
     try:
-        expected = _expected_alias_scopes(load_config() or {})
+        cfg = load_config() or {}
     except Exception:
         return {}
+    out: dict[str, str] = _pair_rule_aliases(cfg)
+    if not CWS_DIR.exists() or not CWS_DIR.is_dir():
+        return out
+    try:
+        expected = _expected_alias_scopes(cfg)
+    except Exception:
+        return out
     if not expected:
-        return {}
+        return out
 
-    out: dict[str, str] = {}
     for path in sorted(CWS_DIR.glob("*history.pair_alias*.json")):
         try:
             doc = json.loads(path.read_text("utf-8"))
@@ -1226,7 +1258,10 @@ def _history_alias_representatives() -> dict[str, str]:
 
 
 def _history_aliases(row: Mapping[str, Any], alias_map: Mapping[str, str] | None = None) -> list[str]:
-    rep = (alias_map or {}).get(str(row.get("id") or "").split("@", 1)[0])
+    base = str(row.get("id") or "").split("@", 1)[0]
+    mapping = alias_map or {}
+    rep = mapping.get(base) or next((mapping[scoped] for src in row.get("sources") or [] if isinstance(src, Mapping)
+                                     and (scoped := f"{str(src.get('provider') or '').upper()}:{normalize_instance_id(src.get('instance'))}|{base}") in mapping), None)
     title = _norm_text(row.get("title"))
     typ = str(row.get("type") or "").strip().lower() or "movie"
     bucket = _time_bucket(row.get("sort_epoch") or row.get("watched_at"))
@@ -1257,6 +1292,7 @@ def _latest_history_state_rows(
     *,
     user_filter: Mapping[str, Any] | None = None,
     window: int | None = None,
+    raw_keys: bool = False,
 ) -> list[dict[str, Any]]:
     rows: dict[str, dict[str, Any]] = {}
     entries: list[tuple[int, int, str, dict[str, Any], dict[str, str]]] = []
@@ -1278,11 +1314,15 @@ def _latest_history_state_rows(
         row = _history_state_row(raw_key, item, [ref])
         if not row:
             continue
+        if raw_keys:
+            row["_raw_keys"] = [str(raw_key)]
         key = str(row["key"])
         prev = rows.get(key)
         if not prev:
             rows[key] = row
             continue
+        if raw_keys:
+            prev["_raw_keys"] = row["_raw_keys"] = _union_raw_keys(prev, row)
         prev_sources = prev.setdefault("sources", [])
         for src in row.get("sources") or []:
             if src not in prev_sources:
@@ -1308,6 +1348,7 @@ def _latest_history_tracker_rows(
     *,
     user_filter: Mapping[str, Any] | None = None,
     window: int | None = None,
+    raw_keys: bool = False,
 ) -> list[dict[str, Any]]:
     entries: list[tuple[int, int, str, dict[str, Any], list[dict[str, str]]]] = []
     for ordinal, (raw_key, raw_item) in enumerate((items or {}).items()):
@@ -1326,11 +1367,18 @@ def _latest_history_tracker_rows(
         row = _history_state_row(raw_key, item, sources)
         if not row:
             continue
+        if raw_keys:
+            prev = rows.get(str(row["key"]))
+            row["_raw_keys"] = _union_raw_keys(prev, {"_raw_keys": [str(raw_key)]}) if prev else [str(raw_key)]
         rows[str(row["key"])] = row
     return sorted(rows.values(), key=lambda x: int(x.get("sort_epoch") or 0), reverse=True)
 
 
 _HISTORY_TRUSTED_ALIAS_PREFIXES = ("history|id|", "history|xalias|")
+
+
+def _union_raw_keys(*rows: Mapping[str, Any] | None) -> list[str]:
+    return list(dict.fromkeys(key for row in rows if row for key in row.get("_raw_keys") or []))
 
 
 def _history_identity_ids(row: Mapping[str, Any]) -> dict[str, str]:
@@ -1382,6 +1430,8 @@ def _merge_history_rows(
                 rows[match_key] = row
             else:
                 rows[match_key] = _merge_media_row(prev, row, sort_key="sort_epoch")
+                if prev.get("_raw_keys") or row.get("_raw_keys"):
+                    rows[match_key]["_raw_keys"] = _union_raw_keys(prev, row)
             epoch = int(row.get("sort_epoch") or row.get("watched_at") or 0)
             if epoch > 0:
                 epochs.setdefault(match_key, []).append(epoch)

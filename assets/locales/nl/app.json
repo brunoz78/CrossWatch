@@ -15,6 +15,8 @@
       "tools": "Hulpmiddelen"
     },
     "settingsMenu": {
+      "configuration": "Configuratie",
+      "system": "Systeem",
       "overview": "Overzicht instellingen",
       "connections": "Verbindingen",
       "pairs": "Syncparen",
@@ -24,15 +26,19 @@
       "maintenance": "Onderhoud"
     },
     "toolsMenu": {
-      "activity": "Activiteit",
-      "data": "Gegevens",
-      "backup": "Back-up"
+      "monitoring": "Monitoring",
+      "dataManagement": "Gegevensbeheer",
+      "matching": "Matching",
+      "system": "Systeem"
     },
     "pages": {
       "analyzer": "Analyse",
       "events": "Gebeurtenissen",
       "importExport": "Importeren / exporteren",
       "maintenance": "Onderhoudshulpmiddelen",
+      "fixMatch": "Een verkeerde match corrigeren",
+      "titleMappings": "Titel-koppelingen",
+      "animeMappings": "Anime-koppelingen",
       "logs": "Logboeken",
       "editor": "Editor",
       "backups": "Back-up en herstel",
@@ -685,6 +691,10 @@
         "quickAdd": "Knop Snel toevoegen",
         "quickAddHint": "Toon een snelkoppeling om iets wat je hebt gekeken handmatig toe te voegen.",
         "intro": "Kies hoe media wordt weergegeven.",
+        "historyRows": "Recente geschiedenis",
+        "ratingsRows": "Laatste beoordelingen",
+        "scrobbleRows": "Recent gescrobbeld",
+        "widgetRowsHint": "Hoeveel items deze widget op Start toont. Standaard volgt de app-instellingen.",
         "mediaDetailsHint": "Kies de volledige of compacte kaart op Start en Hub.",
         "themeHint": "Opgeslagen in je account, dus het volgt je op elk apparaat.",
         "themeDefault": "Standaard"
@@ -697,6 +707,11 @@
       "timeFormatHint": "Kies een 12-uurs of 24-uursklok.",
       "time12": "12-uurs (6:30 PM)",
       "time24": "24-uurs (18:30)",
+      "dateFormat": "Datumnotatie",
+      "dateFormatHint": "Kies de volgorde van dag, maand en jaar.",
+      "dateDmy": "Dag eerst (31/12/2026)",
+      "dateMdy": "Maand eerst (12/31/2026)",
+      "dateYmd": "Jaar eerst (2026-12-31)",
       "dateTime": "Taal, datum en tijd",
       "timezoneMatches_one": "{{count}} overeenkomende tijdzone",
       "timezoneMatches_other": "{{count}} overeenkomende tijdzones",
@@ -907,6 +922,23 @@
       "nextSync": "Volgende synchronisatie {{time}}",
       "nextSyncDue": "Volgende synchronisatie staat gepland",
       "waitingNextRun": "Wachten op de volgende ronde",
+      "played": "Afgespeeld",
+      "playingValue": "Speelt {{progress}}%",
+      "playedValue": "Afgespeeld {{progress}}%",
+      "watchedValue": "Bekeken {{progress}}%",
+      "nothingYet": "Nog niets gesynchroniseerd of bekeken",
+      "change": {
+        "watched": "Bekeken",
+        "unwatched": "Niet bekeken",
+        "rated": "Beoordeeld met {{rating}}",
+        "rating": "Beoordeling",
+        "ratingRemoved": "Beoordeling verwijderd",
+        "watchlist": "Toegevoegd aan watchlist",
+        "watchlistRemoved": "Verwijderd uit watchlist",
+        "collection": "Toegevoegd aan collectie",
+        "collectionRemoved": "Verwijderd uit collectie",
+        "progress": "Voortgang"
+      },
       "status": {
         "failed": "Mislukt",
         "inProgress": "Bezig",
@@ -952,7 +984,12 @@
     },
     "selection": {
       "firstResults": "De eerste {{count}} resultaten geselecteerd",
-      "selectAllFailed": "Niet alle resultaten konden worden geselecteerd"
+      "copyTo": "Kopiëren naar…",
+      "selectAllResults": "Alle {{count}} selecteren",
+      "selectFirst": "Eerste {{count}} selecteren",
+      "selectAllFailed": "Niet alle resultaten konden worden geselecteerd",
+      "markReviewed": "Als beoordeeld markeren",
+      "undoReview": "Beoordeling ongedaan maken"
     },
     "shelf": {
       "lentOut": "Uitgeleend",
@@ -978,7 +1015,8 @@
       "on": "Bij {{name}}",
       "notOn": "Niet bij {{name}}",
       "playedOn": "Afgespeeld op {{name}}",
-      "sentTo": "Verstuurd naar {{name}}"
+      "sentTo": "Verstuurd naar {{name}}",
+      "reviewed": "Niet bij {{name}} · beoordeeld"
     },
     "coverage": {
       "onOne": "Bij 1 dienst",
@@ -1617,6 +1655,7 @@
       "accounts": "Accounts",
       "attention": "Aandacht nodig",
       "missingOn": "Ontbreekt op {{name}}",
+      "copyMissing": "Ontbrekende titels op {{name}} oplossen",
       "namesMore": "{{names}} en nog {{count}}",
       "differences": "Verschillen",
       "notWatchedOn": "Niet bekeken op {{names}}",
@@ -1651,7 +1690,21 @@
     "fixMatch": {
       "saved_one": "Match gecorrigeerd op {{count}} record",
       "saved_other": "Match gecorrigeerd op {{count}} records",
-      "notFound": "Dit account heeft geen record van deze titel."
+      "notFound": "Dit account heeft geen record van deze titel.",
+      "leftCopy": "De gecorrigeerde titel is uit deze kopie gehaald. Kopieer hem opnieuw vanuit de Hub.",
+      "onlyPair": "Alleen de sync {{pair}}",
+      "noteShared": "Elke sync met {{name}} gebruikt deze correctie, vanaf de volgende sync.",
+      "noteTarget": "Kies de juiste titel op {{name}}. Deze kopie voegt die toe, en de syncs die naar {{name}} sturen gebruiken hem ook.",
+      "targetScope": "Deze kopie en de syncs die naar {{name}} sturen",
+      "alsoEpisodes": "Als het seizoen gelijk blijft, gebruikt deze kopie dezelfde wijziging voor de andere afleveringen van deze serie ({{count}}) en slaat die ook voor hen op.",
+      "savedTarget": "Aangepast voor deze kopie en opgeslagen voor {{pairs}}.",
+      "savedCopyOnly": "Aangepast voor deze kopie. Geen sync stuurt deze titel naar {{name}}, dus er is geen regel opgeslagen.",
+      "notePair": "Alleen de sync {{pair}} gebruikt deze correctie. Je andere syncs blijven zoals ze zijn.",
+      "pickIntro": "Zoek de titel met de verkeerde match en corrigeer die in het volgende scherm.",
+      "search": "Titels zoeken",
+      "typeToSearch": "Typ minstens 2 tekens om te zoeken.",
+      "noResults": "Geen titels gevonden.",
+      "searching": "Zoeken..."
     },
     "accounts": {
       "button": "Accounts kiezen",
@@ -1698,6 +1751,15 @@
       "periodMore": "+{{count}} meer",
       "periodEmpty": "Niets bekeken in deze periode",
       "periodOpenMonth": "{{month}} openen"
+    },
+    "review": {
+      "mark": "Ontbreken bij {{names}} als beoordeeld markeren",
+      "unmark": "Ontbreken bij {{names}} weer melden",
+      "filter": "Beoordeeld als ontbrekend",
+      "done_one": "{{count}} titel als beoordeeld gemarkeerd",
+      "done_other": "{{count}} titels als beoordeeld gemarkeerd",
+      "undone_one": "{{count}} titel weer als ontbrekend gemeld",
+      "undone_other": "{{count}} titels weer als ontbrekend gemeld"
     }
   },
   "auth": {

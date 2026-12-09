@@ -34,15 +34,27 @@ def display_timezone(value: Any) -> tzinfo:
     return timezone.utc if name in {"auto", "UTC"} else ZoneInfo(name)
 
 
+WIDGET_DISPLAYS = frozenset({"auto", "count:3", "count:4", "count:5", "hours:24", "hours:48", "hours:72"})
+WIDGET_DISPLAY_KEYS = ("history_display", "ratings_display", "scrobble_display")
+
+
+def clean_widget_display(value: Any) -> str:
+    raw = str(value or "auto").strip().lower()
+    return raw if raw in WIDGET_DISPLAYS else "auto"
+
+
 def clean_user_preferences(raw: Any) -> dict[str, Any]:
     src = raw if isinstance(raw, dict) else {}
     time_format = str(src.get("time_format") or "auto")
+    date_format = str(src.get("date_format") or "auto")
     return {
         **({"media_card": src["media_card"]} if src.get("media_card") in ("full", "compact") else {}),
-        **({"theme": src["theme"]} if src.get("theme") in ("flat-dark", "flat-light", "original") else {}),
+        **({"theme": src["theme"]} if src.get("theme") in ("flat-dark", "flat-light", "auto", "original") else {}),
         "playing_card": src.get("playing_card") is not False,
         "quick_add": src.get("quick_add") is not False,
         "timezone": clean_timezone(src.get("timezone")),
         "time_format": time_format if time_format in {"auto", "12h", "24h"} else "auto",
+        "date_format": date_format if date_format in {"auto", "dmy", "mdy", "ymd"} else "auto",
         "language": clean_language(src.get("language")),
+        **{key: clean_widget_display(src.get(key)) for key in WIDGET_DISPLAY_KEYS},
     }

@@ -15,6 +15,8 @@
       "tools": "Tools"
     },
     "settingsMenu": {
+      "configuration": "Configuration",
+      "system": "System",
       "overview": "Settings overview",
       "connections": "Connections",
       "pairs": "Sync pairs",
@@ -24,15 +26,19 @@
       "maintenance": "Maintenance"
     },
     "toolsMenu": {
-      "activity": "Activity",
-      "data": "Data",
-      "backup": "Backup"
+      "monitoring": "Monitoring",
+      "dataManagement": "Data management",
+      "matching": "Matching",
+      "system": "System"
     },
     "pages": {
       "analyzer": "Analyzer",
       "events": "Events",
       "importExport": "Import / Export",
       "maintenance": "Maintenance tools",
+      "fixMatch": "Fix a wrong match",
+      "titleMappings": "Title mappings",
+      "animeMappings": "Anime mappings",
       "logs": "Logs",
       "editor": "Editor",
       "backups": "Backup & Restore",
@@ -685,6 +691,10 @@
         "quickAdd": "Quick add button",
         "quickAddHint": "Show a shortcut to add something you watched by hand.",
         "intro": "Choose how media is displayed.",
+        "historyRows": "Recent history",
+        "ratingsRows": "Latest ratings",
+        "scrobbleRows": "Recent scrobble",
+        "widgetRowsHint": "How many items this widget shows on Main. Default follows the app settings.",
         "mediaDetailsHint": "Choose the full or compact card on Main and Hub.",
         "themeHint": "Saved to your account, so it follows you to every device.",
         "themeDefault": "Default"
@@ -697,6 +707,11 @@
       "timeFormatHint": "Choose a 12-hour or 24-hour clock.",
       "time12": "12-hour (6:30 PM)",
       "time24": "24-hour (18:30)",
+      "dateFormat": "Date format",
+      "dateFormatHint": "Choose how days, months and years are ordered.",
+      "dateDmy": "Day first (31/12/2026)",
+      "dateMdy": "Month first (12/31/2026)",
+      "dateYmd": "Year first (2026-12-31)",
       "dateTime": "Language, date & time",
       "timezoneMatches_one": "{{count}} matching timezone",
       "timezoneMatches_other": "{{count}} matching timezones",
@@ -907,6 +922,23 @@
       "nextSync": "Next sync {{time}}",
       "nextSyncDue": "Next sync due",
       "waitingNextRun": "Waiting for the next run",
+      "played": "Played",
+      "playingValue": "Playing {{progress}}%",
+      "playedValue": "Played {{progress}}%",
+      "watchedValue": "Watched {{progress}}%",
+      "nothingYet": "Nothing synced or watched yet",
+      "change": {
+        "watched": "Watched",
+        "unwatched": "Unwatched",
+        "rated": "Rated {{rating}}",
+        "rating": "Rating",
+        "ratingRemoved": "Rating removed",
+        "watchlist": "Added to watchlist",
+        "watchlistRemoved": "Removed from watchlist",
+        "collection": "Added to collection",
+        "collectionRemoved": "Removed from collection",
+        "progress": "Progress"
+      },
       "status": {
         "failed": "Failed",
         "inProgress": "In progress",
@@ -952,7 +984,12 @@
     },
     "selection": {
       "firstResults": "Selected the first {{count}} results",
-      "selectAllFailed": "Could not select all results"
+      "copyTo": "Copy to…",
+      "selectAllResults": "Select all {{count}}",
+      "selectFirst": "Select first {{count}}",
+      "selectAllFailed": "Could not select all results",
+      "markReviewed": "Mark reviewed",
+      "undoReview": "Undo review"
     },
     "shelf": {
       "lentOut": "Lent out",
@@ -978,7 +1015,8 @@
       "on": "On {{name}}",
       "notOn": "Not on {{name}}",
       "playedOn": "Played on {{name}}",
-      "sentTo": "Sent to {{name}}"
+      "sentTo": "Sent to {{name}}",
+      "reviewed": "Not on {{name}} · reviewed"
     },
     "coverage": {
       "onOne": "On 1 provider",
@@ -1617,6 +1655,7 @@
       "accounts": "Accounts",
       "attention": "Needs attention",
       "missingOn": "Missing on {{name}}",
+      "copyMissing": "Fix missing titles on {{name}}",
       "namesMore": "{{names}} and {{count}} more",
       "differences": "Differences",
       "notWatchedOn": "Not watched on {{names}}",
@@ -1651,7 +1690,21 @@
     "fixMatch": {
       "saved_one": "Fixed the match on {{count}} record",
       "saved_other": "Fixed the match on {{count}} records",
-      "notFound": "This account has no record of this title."
+      "notFound": "This account has no record of this title.",
+      "leftCopy": "The fixed title was taken out of this copy. Copy it again from the Hub.",
+      "onlyPair": "Only the {{pair}} sync",
+      "noteShared": "Every sync with {{name}} uses this fix, starting with the next sync.",
+      "noteTarget": "Pick the right title on {{name}}. This copy adds it, and the syncs that send to {{name}} use it too.",
+      "targetScope": "This copy and the syncs that send to {{name}}",
+      "alsoEpisodes": "If the season stays the same, this copy uses the same change for the other episodes of this show ({{count}}) and saves it for them too.",
+      "savedTarget": "Fixed for this copy and saved for {{pairs}}.",
+      "savedCopyOnly": "Fixed for this copy. No sync sends this title to {{name}}, so no rule was saved.",
+      "notePair": "Only the {{pair}} sync uses this fix. Your other syncs stay as they are.",
+      "pickIntro": "Find the title with the wrong match, then fix it in the next screen.",
+      "search": "Search titles",
+      "typeToSearch": "Type at least 2 letters to search.",
+      "noResults": "No titles found.",
+      "searching": "Searching..."
     },
     "accounts": {
       "button": "Choose accounts",
@@ -1698,6 +1751,15 @@
       "periodMore": "+{{count}} more",
       "periodEmpty": "Nothing watched in this period",
       "periodOpenMonth": "open {{month}}"
+    },
+    "review": {
+      "mark": "Mark missing on {{names}} as reviewed",
+      "unmark": "Flag missing on {{names}} again",
+      "filter": "Reviewed as missing",
+      "done_one": "{{count}} title marked reviewed",
+      "done_other": "{{count}} titles marked reviewed",
+      "undone_one": "{{count}} title flagged as missing again",
+      "undone_other": "{{count}} titles flagged as missing again"
     }
   },
   "auth": {

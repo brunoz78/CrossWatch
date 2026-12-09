@@ -15,6 +15,8 @@
       "tools": "Werkzeuge"
     },
     "settingsMenu": {
+      "configuration": "Konfiguration",
+      "system": "System",
       "overview": "Einstellungsübersicht",
       "connections": "Verbindungen",
       "pairs": "Sync-Paare",
@@ -24,15 +26,19 @@
       "maintenance": "Wartung"
     },
     "toolsMenu": {
-      "activity": "Aktivität",
-      "data": "Daten",
-      "backup": "Sicherung"
+      "monitoring": "Überwachung",
+      "dataManagement": "Datenverwaltung",
+      "matching": "Zuordnung",
+      "system": "System"
     },
     "pages": {
       "analyzer": "Analyse",
       "events": "Ereignisse",
       "importExport": "Import / Export",
       "maintenance": "Wartungswerkzeuge",
+      "fixMatch": "Falschen Treffer korrigieren",
+      "titleMappings": "Titel-Zuordnungen",
+      "animeMappings": "Anime-Zuordnungen",
       "logs": "Protokolle",
       "editor": "Editor",
       "backups": "Sichern und Wiederherstellen",
@@ -64,7 +70,7 @@
       "label": "Handy-Navigation",
       "home": "Start",
       "more": "Mehr",
-      "closeMenu": "Menü schliessen",
+      "closeMenu": "Menü schließen",
       "settings": "Handy-Einstellungen"
     },
     "back": {
@@ -305,7 +311,7 @@
       },
       "loadMoreFailed": "Weitere Elemente konnten nicht geladen werden.",
       "shrink": "{{name}} verkleinern",
-      "enlarge": "{{name}} vergrössern",
+      "enlarge": "{{name}} vergrößern",
       "showNamed": "{{name}} anzeigen",
       "hideNamed": "{{name}} ausblenden",
       "providers": "Anbieter"
@@ -334,7 +340,7 @@
       "unhide_one": "{{count}} ausgeblendeten Block einblenden",
       "unhide_other": "{{count}} ausgeblendete Blöcke einblenden",
       "dragLane": "Ziehen, um {{name}} umzusortieren",
-      "makeLarge": "{{name}} gross anzeigen",
+      "makeLarge": "{{name}} groß anzeigen",
       "makeSmall": "{{name}} verkleinern",
       "hideLane": "{{name}} ausblenden",
       "hiddenBlocks": "Ausgeblendete Sync-Hub-Blöcke",
@@ -388,7 +394,7 @@
       "snap": {
         "kicker": "Snapshot-Auswahl",
         "titleFor": "Snapshot wählen für",
-        "close": "Snapshot-Auswahl schliessen",
+        "close": "Snapshot-Auswahl schließen",
         "setFailed": "Snapshot konnte nicht gesetzt werden. Prüfe die Server-Protokolle.",
         "instance": "Instanz",
         "loading": "Lade Snapshots...",
@@ -435,7 +441,7 @@
         "error": "Fehler",
         "synced": "Abgeglichen",
         "waiting": "Wartet",
-        "finalizing": "Schliesse ab",
+        "finalizing": "Schließe ab",
         "syncing": "Gleiche ab",
         "discovering": "Suche",
         "starting": "Startet",
@@ -443,7 +449,7 @@
       },
       "failedCode": "Abgleich fehlgeschlagen (Code {{code}})",
       "completed": "Erfolgreich abgeschlossen",
-      "wrappingUp": "Schliesse letzte Aufgaben ab",
+      "wrappingUp": "Schließe letzte Aufgaben ab",
       "reading": "{{target}} wird gelesen",
       "applying": "Änderungen werden in allen aktiven Funktionen übernommen",
       "scanning": "Prüfe den aktuellen Zustand, bevor Änderungen übernommen werden",
@@ -685,6 +691,10 @@
         "quickAdd": "Schaltfläche «Schnell hinzufügen»",
         "quickAddHint": "Eine Abkürzung anzeigen, um etwas Gesehenes von Hand hinzuzufügen.",
         "intro": "Wähle, wie Medien angezeigt werden.",
+        "historyRows": "Letzter Verlauf",
+        "ratingsRows": "Neueste Bewertungen",
+        "scrobbleRows": "Letzter Scrobble",
+        "widgetRowsHint": "Wie viele Elemente dieses Widget auf Start zeigt. Standard folgt den App-Einstellungen.",
         "mediaDetailsHint": "Wähle die volle oder kompakte Karte für Start und Hub.",
         "themeHint": "In deinem Konto gespeichert, damit es dir auf jedes Gerät folgt.",
         "themeDefault": "Standard"
@@ -697,6 +707,11 @@
       "timeFormatHint": "Wähle eine 12- oder 24-Stunden-Uhr.",
       "time12": "12 Stunden (6:30 PM)",
       "time24": "24 Stunden (18:30)",
+      "dateFormat": "Datumsformat",
+      "dateFormatHint": "Wähle die Reihenfolge von Tag, Monat und Jahr.",
+      "dateDmy": "Tag zuerst (31/12/2026)",
+      "dateMdy": "Monat zuerst (12/31/2026)",
+      "dateYmd": "Jahr zuerst (2026-12-31)",
       "dateTime": "Sprache, Datum & Uhrzeit",
       "timezoneMatches_one": "{{count}} passende Zeitzone",
       "timezoneMatches_other": "{{count}} passende Zeitzonen",
@@ -790,7 +805,7 @@
         "added": "Hinzugefügt",
         "type": "Typ"
       },
-      "resize": "Ziehen zum Ändern der Grösse, Doppelklick setzt zurück",
+      "resize": "Ziehen zum Ändern der Größe, Doppelklick setzt zurück",
       "noMatch": "Keine Sammlungselemente passen zu dieser Ansicht.",
       "loadFailed": "Sammlungen konnten nicht geladen werden.",
       "loadFailedToast": "Sammlungen konnten nicht geladen werden"
@@ -853,14 +868,14 @@
       "notOnServer": "Auf diesem Server nicht verfügbar",
       "replace": "Ersetzen",
       "plexTimeout": "Zeitüberschreitung bei der Plex-Verknüpfung",
-      "plexFinish": "Verknüpfung im Plex-Fenster abschliessen",
+      "plexFinish": "Verknüpfung im Plex-Fenster abschließen",
       "plexLinked": "Plex-Konto verknüpft",
       "plexLinkFailed": "Plex-Konto konnte nicht verknüpft werden",
       "confirmUnlink": "Trennen bestätigen",
       "plexUnlinked": "Plex-Konto getrennt",
       "plexUnlinkFailed": "Plex-Konto konnte nicht getrennt werden",
       "oidcTimeout": "Zeitüberschreitung bei der OIDC-Verknüpfung",
-      "oidcFinish": "Verknüpfung im OIDC-Fenster abschliessen",
+      "oidcFinish": "Verknüpfung im OIDC-Fenster abschließen",
       "oidcLinked": "OIDC-Konto verknüpft",
       "oidcLinkFailed": "OIDC-Konto konnte nicht verknüpft werden",
       "oidcUnlinked": "OIDC-Konto getrennt",
@@ -907,6 +922,23 @@
       "nextSync": "Nächster Abgleich {{time}}",
       "nextSyncDue": "Nächster Abgleich fällig",
       "waitingNextRun": "Warte auf den nächsten Lauf",
+      "played": "Abgespielt",
+      "playingValue": "Läuft {{progress}}%",
+      "playedValue": "Abgespielt {{progress}}%",
+      "watchedValue": "Gesehen {{progress}}%",
+      "nothingYet": "Noch nichts synchronisiert oder angesehen",
+      "change": {
+        "watched": "Gesehen",
+        "unwatched": "Ungesehen",
+        "rated": "Bewertet mit {{rating}}",
+        "rating": "Bewertung",
+        "ratingRemoved": "Bewertung entfernt",
+        "watchlist": "Zur Merkliste hinzugefügt",
+        "watchlistRemoved": "Von der Merkliste entfernt",
+        "collection": "Zur Sammlung hinzugefügt",
+        "collectionRemoved": "Aus der Sammlung entfernt",
+        "progress": "Fortschritt"
+      },
       "status": {
         "failed": "Fehlgeschlagen",
         "inProgress": "Läuft",
@@ -952,7 +984,12 @@
     },
     "selection": {
       "firstResults": "Die ersten {{count}} Ergebnisse ausgewählt",
-      "selectAllFailed": "Nicht alle Ergebnisse konnten ausgewählt werden"
+      "copyTo": "Kopieren nach…",
+      "selectAllResults": "Alle {{count}} auswählen",
+      "selectFirst": "Erste {{count}} auswählen",
+      "selectAllFailed": "Nicht alle Ergebnisse konnten ausgewählt werden",
+      "markReviewed": "Als geprüft markieren",
+      "undoReview": "Prüfung aufheben"
     },
     "shelf": {
       "lentOut": "Ausgeliehen",
@@ -978,7 +1015,8 @@
       "on": "Auf {{name}}",
       "notOn": "Nicht auf {{name}}",
       "playedOn": "Abgespielt auf {{name}}",
-      "sentTo": "Gesendet an {{name}}"
+      "sentTo": "Gesendet an {{name}}",
+      "reviewed": "Nicht auf {{name}} · geprüft"
     },
     "coverage": {
       "onOne": "Bei 1 Anbieter",
@@ -1072,7 +1110,7 @@
       "allResponding": "Alle antworten"
     },
     "filters": {
-      "close": "Filter schliessen",
+      "close": "Filter schließen",
       "removeNamed": "Filter {{name}} entfernen",
       "providersLoading": "Anbieter werden geladen",
       "providerAttention": "Anbieter braucht Aufmerksamkeit",
@@ -1090,7 +1128,7 @@
       "confirmRemove": "Entfernen bestätigen",
       "removed": "Profilbild entfernt",
       "removeFailed": "Profilbild konnte nicht entfernt werden",
-      "tooLarge": "Das Profilbild darf höchstens 5 MB gross sein",
+      "tooLarge": "Das Profilbild darf höchstens 5 MB groß sein",
       "types": "PNG, JPG oder WebP verwenden",
       "reading": "Lese Bild",
       "saving": "Speichere Bild",
@@ -1191,7 +1229,7 @@
         "collection": "Sammlung",
         "scrobbled": "Gescrobbelt"
       },
-      "close": "Schliessen",
+      "close": "Schließen",
       "untitled": "Ohne Titel",
       "loadingDetails": "Lade Details...",
       "noDescription": "Keine Beschreibung verfügbar.",
@@ -1447,7 +1485,7 @@
       },
       "claim": {
         "username": "Benutzername",
-        "usernameNote": "Wird bei der ersten Anmeldung mit genau diesem Benutzernamen verknüpft, inklusive Gross- und Kleinschreibung.",
+        "usernameNote": "Wird bei der ersten Anmeldung mit genau diesem Benutzernamen verknüpft, inklusive Groß- und Kleinschreibung.",
         "email": "E-Mail",
         "emailNote": "Wird bei der ersten Anmeldung mit dieser E-Mail verknüpft, sobald der Anbieter sie bestätigt hat.",
         "subject": "Subject",
@@ -1536,7 +1574,7 @@
       "createProfile": "Profil erstellen",
       "continue": "Weiter",
       "editProfile": "Profil bearbeiten",
-      "close": "Schliessen",
+      "close": "Schließen",
       "loadFailed": "Profile konnten nicht geladen werden",
       "enterName": "Profilnamen eingeben",
       "enterUsername": "Benutzernamen eingeben",
@@ -1548,7 +1586,7 @@
       "confirmRemoveLogin": "Entfernen des Logins bestätigen",
       "loginRemoved": "Login entfernt",
       "imageType": "Verwende ein PNG-, JPG- oder WebP-Bild",
-      "imageSize": "Das Bild darf höchstens 5 MB gross sein",
+      "imageSize": "Das Bild darf höchstens 5 MB groß sein",
       "saved": "Profil gespeichert",
       "created": "Profil erstellt",
       "deleteFailed": "Profil konnte nicht gelöscht werden",
@@ -1617,6 +1655,7 @@
       "accounts": "Konten",
       "attention": "Benötigt Aufmerksamkeit",
       "missingOn": "Fehlt bei {{name}}",
+      "copyMissing": "Fehlende Titel auf {{name}} beheben",
       "namesMore": "{{names}} und {{count}} weitere",
       "differences": "Unterschiede",
       "notWatchedOn": "Nicht gesehen bei {{names}}",
@@ -1651,7 +1690,21 @@
     "fixMatch": {
       "saved_one": "Zuordnung für {{count}} Eintrag korrigiert",
       "saved_other": "Zuordnung für {{count}} Einträge korrigiert",
-      "notFound": "Dieses Konto hat keinen Eintrag für diesen Titel."
+      "notFound": "Dieses Konto hat keinen Eintrag für diesen Titel.",
+      "leftCopy": "Der korrigierte Titel wurde aus dieser Kopie entfernt. Kopiere ihn erneut aus dem Hub.",
+      "onlyPair": "Nur die Synchronisierung {{pair}}",
+      "noteShared": "Jede Synchronisierung mit {{name}} nutzt diese Korrektur ab der nächsten Synchronisierung.",
+      "noteTarget": "Wähle den richtigen Titel bei {{name}}. Diese Kopie fügt ihn hinzu, und die Syncs, die an {{name}} senden, nutzen ihn auch.",
+      "targetScope": "Diese Kopie und die Syncs, die an {{name}} senden",
+      "alsoEpisodes": "Wenn die Staffel gleich bleibt, nutzt diese Kopie dieselbe Änderung für die anderen Folgen dieser Serie ({{count}}) und speichert sie auch für diese.",
+      "savedTarget": "Für diese Kopie korrigiert und für {{pairs}} gespeichert.",
+      "savedCopyOnly": "Für diese Kopie korrigiert. Kein Sync sendet diesen Titel an {{name}}, daher wurde keine Regel gespeichert.",
+      "notePair": "Nur die Synchronisierung {{pair}} nutzt diese Korrektur. Deine anderen Synchronisierungen bleiben unverändert.",
+      "pickIntro": "Suche den Titel mit dem falschen Treffer und korrigiere ihn im nächsten Fenster.",
+      "search": "Titel suchen",
+      "typeToSearch": "Gib mindestens 2 Zeichen ein, um zu suchen.",
+      "noResults": "Keine Titel gefunden.",
+      "searching": "Suche..."
     },
     "accounts": {
       "button": "Konten wählen",
@@ -1698,6 +1751,15 @@
       "periodMore": "+{{count}} weitere",
       "periodEmpty": "In diesem Zeitraum nichts angesehen",
       "periodOpenMonth": "{{month}} öffnen"
+    },
+    "review": {
+      "mark": "Fehlen auf {{names}} als geprüft markieren",
+      "unmark": "Fehlen auf {{names}} wieder melden",
+      "filter": "Als fehlend geprüft",
+      "done_one": "{{count}} Titel als geprüft markiert",
+      "done_other": "{{count}} Titel als geprüft markiert",
+      "undone_one": "{{count}} Titel wieder als fehlend gemeldet",
+      "undone_other": "{{count}} Titel wieder als fehlend gemeldet"
     }
   },
   "auth": {
@@ -1747,7 +1809,7 @@
     },
     "popup": {
       "done": "Fertig",
-      "close": "Du kannst dieses Fenster schliessen.",
+      "close": "Du kannst dieses Fenster schließen.",
       "plexComplete": "Plex-Anmeldung abgeschlossen",
       "oidcComplete": "OIDC-Verknüpfung abgeschlossen"
     },
@@ -1792,7 +1854,7 @@
     "askQuestions": "Fragen stellen und Hilfe erhalten",
     "noProviders": "Keine Anbieter",
     "aboutLabel": "Über CrossWatch",
-    "close": "Schliessen",
+    "close": "Schließen",
     "independent": "CrossWatch ist ein unabhängiges Community-Projekt. Es ist nicht verbunden mit, unterstützt von oder gesponsert von Plex, Jellyfin, Emby, Silo, Tofa, SIMKL, Floppy, FlickList, Trakt, AniList, TMDb, MDBList, Movie Paradise, PublicMetaDB, PunchPlay, BingeBase, Scrob, Tautulli, Tracearr, Kodi, Nuvio, Stremio, CW local tracker oder deren Eigentümern.",
     "anibridge": "CrossWatch nutzt die Datensätze AniBridge-Mappings und animeApi, um Anime-IDs und Episoden zu übersetzen, und darüber die CW Anime DB, um geprüfte Fehler zu korrigieren.",
     "names": "Namen, Logos, Marken und Warenzeichen gehören ihren jeweiligen Eigentümern und dienen nur der Kennzeichnung.",

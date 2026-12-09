@@ -15,6 +15,8 @@
       "tools": "Công cụ"
     },
     "settingsMenu": {
+      "configuration": "Cấu hình",
+      "system": "Hệ thống",
       "overview": "Tổng quan cài đặt",
       "connections": "Kết nối",
       "pairs": "Cặp đồng bộ",
@@ -24,15 +26,19 @@
       "maintenance": "Bảo trì"
     },
     "toolsMenu": {
-      "activity": "Hoạt động",
-      "data": "Dữ liệu",
-      "backup": "Sao lưu"
+      "monitoring": "Giám sát",
+      "dataManagement": "Quản lý dữ liệu",
+      "matching": "Khớp",
+      "system": "Hệ thống"
     },
     "pages": {
       "analyzer": "Bộ phân tích",
       "events": "Sự kiện",
       "importExport": "Nhập / Xuất",
       "maintenance": "Công cụ bảo trì",
+      "fixMatch": "Sửa một khớp sai",
+      "titleMappings": "Ánh xạ tiêu đề",
+      "animeMappings": "Ánh xạ anime",
       "logs": "Nhật ký",
       "editor": "Trình chỉnh sửa",
       "backups": "Sao lưu & khôi phục",
@@ -685,6 +691,10 @@
         "quickAdd": "Nút thêm nhanh",
         "quickAddHint": "Hiển thị lối tắt để tự thêm nội dung bạn đã xem.",
         "intro": "Chọn cách hiển thị nội dung.",
+        "historyRows": "Lịch sử gần đây",
+        "ratingsRows": "Đánh giá mới nhất",
+        "scrobbleRows": "Ghi nhận lượt xem gần đây",
+        "widgetRowsHint": "Số mục tiện ích này hiển thị trên Trang chính. Mặc định theo cài đặt ứng dụng.",
         "mediaDetailsHint": "Chọn thẻ đầy đủ hoặc thẻ gọn trên Trang chính và Trung tâm.",
         "themeHint": "Lưu vào tài khoản của bạn, nên áp dụng trên mọi thiết bị.",
         "themeDefault": "Mặc định"
@@ -697,6 +707,11 @@
       "timeFormatHint": "Chọn đồng hồ 12 giờ hoặc 24 giờ.",
       "time12": "12 giờ (6:30 CH)",
       "time24": "24 giờ (18:30)",
+      "dateFormat": "Định dạng ngày",
+      "dateFormatHint": "Chọn thứ tự ngày, tháng và năm.",
+      "dateDmy": "Ngày trước (31/12/2026)",
+      "dateMdy": "Tháng trước (12/31/2026)",
+      "dateYmd": "Năm trước (2026-12-31)",
       "dateTime": "Ngôn ngữ, ngày & giờ",
       "timezoneMatches_one": "{{count}} múi giờ khớp",
       "timezoneMatches_other": "{{count}} múi giờ khớp",
@@ -907,6 +922,23 @@
       "nextSync": "Lần đồng bộ tiếp theo {{time}}",
       "nextSyncDue": "Sắp đến lần đồng bộ tiếp theo",
       "waitingNextRun": "Đang chờ lần chạy tiếp theo",
+      "played": "Đã phát",
+      "playingValue": "Đang phát {{progress}}%",
+      "playedValue": "Đã phát {{progress}}%",
+      "watchedValue": "Đã xem {{progress}}%",
+      "nothingYet": "Chưa có gì được đồng bộ hoặc xem",
+      "change": {
+        "watched": "Đã xem",
+        "unwatched": "Chưa xem",
+        "rated": "Đã đánh giá {{rating}}",
+        "rating": "Đánh giá",
+        "ratingRemoved": "Đã xóa đánh giá",
+        "watchlist": "Đã thêm vào danh sách xem",
+        "watchlistRemoved": "Đã xóa khỏi danh sách xem",
+        "collection": "Đã thêm vào bộ sưu tập",
+        "collectionRemoved": "Đã xóa khỏi bộ sưu tập",
+        "progress": "Tiến độ"
+      },
       "status": {
         "failed": "Thất bại",
         "inProgress": "Đang thực hiện",
@@ -952,7 +984,12 @@
     },
     "selection": {
       "firstResults": "Đã chọn {{count}} kết quả đầu tiên",
-      "selectAllFailed": "Không thể chọn tất cả kết quả"
+      "copyTo": "Sao chép sang…",
+      "selectAllResults": "Chọn tất cả {{count}}",
+      "selectFirst": "Chọn {{count}} mục đầu",
+      "selectAllFailed": "Không thể chọn tất cả kết quả",
+      "markReviewed": "Đánh dấu đã xem xét",
+      "undoReview": "Hoàn tác xem xét"
     },
     "shelf": {
       "lentOut": "Đang cho mượn",
@@ -978,7 +1015,8 @@
       "on": "Có trên {{name}}",
       "notOn": "Không có trên {{name}}",
       "playedOn": "Đã phát trên {{name}}",
-      "sentTo": "Đã gửi đến {{name}}"
+      "sentTo": "Đã gửi đến {{name}}",
+      "reviewed": "Không có trên {{name}} · đã xem xét"
     },
     "coverage": {
       "onOne": "Có trên 1 dịch vụ",
@@ -1617,6 +1655,7 @@
       "accounts": "Tài khoản",
       "attention": "Cần chú ý",
       "missingOn": "Thiếu trên {{name}}",
+      "copyMissing": "Sửa các mục còn thiếu trên {{name}}",
       "namesMore": "{{names}} và {{count}} mục khác",
       "differences": "Khác biệt",
       "notWatchedOn": "Chưa xem trên {{names}}",
@@ -1651,7 +1690,21 @@
     "fixMatch": {
       "saved_one": "Đã sửa khớp cho {{count}} bản ghi",
       "saved_other": "Đã sửa khớp cho {{count}} bản ghi",
-      "notFound": "Tài khoản này không có bản ghi của tựa này."
+      "notFound": "Tài khoản này không có bản ghi của tựa này.",
+      "leftCopy": "Tựa đã sửa đã bị bỏ khỏi lần sao chép này. Hãy sao chép lại từ Hub.",
+      "onlyPair": "Chỉ đồng bộ {{pair}}",
+      "noteShared": "Mọi đồng bộ với {{name}} sẽ dùng bản sửa này từ lần đồng bộ tiếp theo.",
+      "noteTarget": "Chọn đúng tựa trên {{name}}. Bản sao này sẽ thêm tựa đó, và các đồng bộ gửi đến {{name}} cũng dùng nó.",
+      "targetScope": "Bản sao này và các đồng bộ gửi đến {{name}}",
+      "alsoEpisodes": "Nếu mùa giữ nguyên, bản sao này dùng cùng thay đổi cho các tập khác của chương trình này ({{count}}) và cũng lưu cho chúng.",
+      "savedTarget": "Đã sửa cho bản sao này và lưu cho {{pairs}}.",
+      "savedCopyOnly": "Đã sửa cho bản sao này. Không có đồng bộ nào gửi tựa này đến {{name}}, nên không lưu quy tắc.",
+      "notePair": "Chỉ đồng bộ {{pair}} dùng bản sửa này. Các đồng bộ khác giữ nguyên.",
+      "pickIntro": "Tìm tiêu đề bị khớp sai, rồi sửa nó ở màn hình tiếp theo.",
+      "search": "Tìm tiêu đề",
+      "typeToSearch": "Nhập ít nhất 2 ký tự để tìm.",
+      "noResults": "Không tìm thấy tiêu đề.",
+      "searching": "Đang tìm..."
     },
     "accounts": {
       "button": "Chọn tài khoản",
@@ -1698,6 +1751,15 @@
       "periodMore": "+{{count}} nữa",
       "periodEmpty": "Không xem gì trong khoảng thời gian này",
       "periodOpenMonth": "mở {{month}}"
+    },
+    "review": {
+      "mark": "Đánh dấu thiếu trên {{names}} là đã xem xét",
+      "unmark": "Báo lại thiếu trên {{names}}",
+      "filter": "Đã xem xét là thiếu",
+      "done_one": "Đã đánh dấu {{count}} tựa là đã xem xét",
+      "done_other": "Đã đánh dấu {{count}} tựa là đã xem xét",
+      "undone_one": "Đã báo lại {{count}} tựa là đang thiếu",
+      "undone_other": "Đã báo lại {{count}} tựa là đang thiếu"
     }
   },
   "auth": {

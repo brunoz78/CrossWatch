@@ -308,30 +308,49 @@ def _profile_nav_tab(route: str, href: str, active: bool = False) -> str:
 _TOOLS_MENU_ITEMS: tuple[tuple[str, str, str, int], ...] = (
     ("events", "history", "navigation.pages.events", 0),
     ("logs", "receipt_long", "navigation.pages.logs", 0),
+    ("analyzer", "monitoring", "navigation.pages.analyzer", 0),
     ("editor", "edit_note", "navigation.pages.editor", 1),
-    ("analyzer", "monitoring", "navigation.pages.analyzer", 1),
     ("import_export", "import_export", "navigation.pages.importExport", 1),
-    ("backups", "backup", "navigation.pages.backups", 2),
+    ("fix_match", "link", "navigation.pages.fixMatch", 2),
+    ("title_mappings", "compare_arrows", "navigation.pages.titleMappings", 2),
+    ("anime_mappings", "rule_settings", "navigation.pages.animeMappings", 2),
+    ("maintenance", "build", "navigation.pages.maintenance", 3),
+    ("backups", "backup", "navigation.pages.backups", 3),
 )
 _TOOLS_MENU_GROUPS: tuple[tuple[str, str], ...] = (
-    ("activity", "navigation.toolsMenu.activity"),
-    ("data", "navigation.toolsMenu.data"),
-    ("backup", "navigation.toolsMenu.backup"),
+    ("monitoring", "navigation.toolsMenu.monitoring"),
+    ("data", "navigation.toolsMenu.dataManagement"),
+    ("matching", "navigation.toolsMenu.matching"),
+    ("system", "navigation.toolsMenu.system"),
 )
+
+
+def _anime_mapping_enabled() -> bool:
+    try:
+        from cw_platform.config_base import load_config
+
+        block = (load_config() or {}).get("anime_mapping")
+        return isinstance(block, dict) and bool(block.get("enabled"))
+    except Exception:
+        return False
 
 
 def _tools_menu(*, maintenance: bool = True, href_prefix: str = "") -> str:
     items: list[str] = []
     group: int | None = None
+    anime = maintenance and _anime_mapping_enabled()
     for route, icon, label, item_group in _TOOLS_MENU_ITEMS:
-        if route == "backups" and not maintenance:
+        if route in {"backups", "maintenance", "anime_mappings"} and not maintenance:
             continue
+        hide = " hidden" if route == "anime_mappings" and not anime else ""
         if item_group != group:
             name, group_label = _TOOLS_MENU_GROUPS[item_group]
+            if group is not None:
+                items.append('<div class="cw-menu-sep" role="separator" aria-hidden="true"></div>')
             items.append(f'<div class="cw-menu-label" role="presentation" data-menu-group="{name}">[[t:{group_label}]]</div>')
         group = item_group
         items.append(
-            f'<button id="tab-{route}" class="cw-menu-item" type="button" role="menuitem" onclick="window.cwToolsMenuSelect(\'{route}\')">'
+            f'<button id="tab-{route}" class="cw-menu-item" type="button" role="menuitem"{hide} onclick="window.cwToolsMenuSelect(\'{route}\')">'
             f'<span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">{icon}</span><span>[[t:{label}]]</span></button>'
         )
     prefix = f' data-href-prefix="{html_lib.escape(href_prefix, quote=True)}"' if href_prefix else ""
@@ -348,14 +367,15 @@ def _tools_menu(*, maintenance: bool = True, href_prefix: str = "") -> str:
 def _profile_bulk_bar(bar_id: str, scope: str) -> str:
     return (
         f'    <div id="{bar_id}" class="cw-tl-bulk cw-selection-bar" role="group" aria-label="[[t:common.selection.label]]" hidden>\n'
-        f'      <span class="cw-selection-count" aria-live="polite"><span class="material-symbols-rounded" aria-hidden="true">check_box_outline_blank</span><strong data-{scope}-count>0</strong><span>[[t:common.selection.selected]]</span></span>\n'
-        f'      <button class="cw-selection-button" type="button" data-{scope}-select="visible"><span class="material-symbols-rounded" aria-hidden="true">visibility</span>[[t:common.selection.visible]]</button>\n'
-        f'      <button class="cw-selection-button" type="button" data-{scope}-select="all"><span class="material-symbols-rounded" aria-hidden="true">checklist</span>[[t:common.selection.allResults]]</button>\n'
-        f'      <button class="cw-selection-button" type="button" data-{scope}-select="none"><span class="material-symbols-rounded" aria-hidden="true">close</span>[[t:common.actions.clear]]</button>\n'
+        f'      <button class="cw-selection-pick" type="button" aria-haspopup="menu" aria-expanded="false"><span class="cw-selection-count" aria-live="polite"><span class="material-symbols-rounded" aria-hidden="true">check_box_outline_blank</span><strong data-{scope}-count>0</strong><span>[[t:common.selection.selected]]</span></span><span class="material-symbols-rounded cw-selection-caret" aria-hidden="true">expand_more</span></button>\n'
+        f'      <span class="cw-selection-picks" hidden><button class="cw-selection-button" type="button" data-{scope}-select="visible"><span class="material-symbols-rounded" aria-hidden="true">visibility</span>[[t:common.selection.visible]]</button><button class="cw-selection-button" type="button" data-{scope}-select="all"><span class="material-symbols-rounded" aria-hidden="true">checklist</span>[[t:common.selection.allResults]]</button></span>\n'
         '      <span class="cw-selection-actions">\n'
         '        <button class="cw-selection-button" type="button" data-hub-bulk-status hidden aria-haspopup="menu"><span class="material-symbols-rounded" aria-hidden="true">flag</span>[[t:tracker.selection.setStatus]]</button>\n'
-        f'        <button class="cw-selection-button is-danger" type="button" data-{scope}-remove><span class="material-symbols-rounded" aria-hidden="true">delete</span>[[t:common.actions.remove]]</button>\n'
+        f'        <button class="cw-selection-button" type="button" data-{scope}-copy hidden><span class="material-symbols-rounded" aria-hidden="true">content_copy</span>[[t:profile.selection.copyTo]]</button>\n'
+        + ('        <button class="cw-selection-button" type="button" data-timeline-review hidden><span class="material-symbols-rounded" aria-hidden="true">notifications_off</span><span data-review-label>[[t:profile.selection.markReviewed]]</span></button>\n' if scope == "timeline" else "")
+        + f'        <button class="cw-selection-button is-danger" type="button" data-{scope}-remove><span class="material-symbols-rounded" aria-hidden="true">delete</span>[[t:common.actions.remove]]</button>\n'
         '      </span>\n'
+        f'      <button class="cw-selection-button cw-selection-clear" type="button" data-{scope}-select="none" title="[[t:common.actions.clear]]" aria-label="[[t:common.actions.clear]]"><span class="material-symbols-rounded" aria-hidden="true">close</span></button>\n'
         '    </div>\n'
     )
 
@@ -581,16 +601,15 @@ def _profile_playback_panel() -> str:
       </div>
     </div>
     <div id="profile-playback-bulk" class="cw-tl-bulk cw-selection-bar" role="group" aria-label="[[t:common.selection.label]]" hidden>
-      <span class="cw-selection-count" aria-live="polite"><span class="material-symbols-rounded" aria-hidden="true">check_box_outline_blank</span><strong data-playback-count>0</strong><span>[[t:common.selection.selected]]</span></span>
-      <button class="cw-selection-button" type="button" data-playback-bulk-select="visible"><span class="material-symbols-rounded" aria-hidden="true">visibility</span>[[t:common.selection.visible]]</button>
-      <button class="cw-selection-button" type="button" data-playback-bulk-select="all"><span class="material-symbols-rounded" aria-hidden="true">checklist</span>[[t:common.selection.allResults]]</button>
-      <button class="cw-selection-button" type="button" data-playback-bulk-select="none"><span class="material-symbols-rounded" aria-hidden="true">close</span>[[t:common.actions.clear]]</button>
+      <button class="cw-selection-pick" type="button" aria-haspopup="menu" aria-expanded="false"><span class="cw-selection-count" aria-live="polite"><span class="material-symbols-rounded" aria-hidden="true">check_box_outline_blank</span><strong data-playback-count>0</strong><span>[[t:common.selection.selected]]</span></span><span class="material-symbols-rounded cw-selection-caret" aria-hidden="true">expand_more</span></button>
+      <span class="cw-selection-picks" hidden><button class="cw-selection-button" type="button" data-playback-bulk-select="visible"><span class="material-symbols-rounded" aria-hidden="true">visibility</span>[[t:common.selection.visible]]</button><button class="cw-selection-button" type="button" data-playback-bulk-select="all"><span class="material-symbols-rounded" aria-hidden="true">checklist</span>[[t:common.selection.allResults]]</button></span>
       <span class="cw-selection-actions">
         <button class="cw-selection-button" type="button" data-hub-bulk-status hidden aria-haspopup="menu"><span class="material-symbols-rounded" aria-hidden="true">flag</span>[[t:tracker.selection.setStatus]]</button>
         <button class="cw-selection-button" type="button" data-playback-bulk="update_progress" title="[[t:profile.playback.edit]]"><span class="material-symbols-rounded" aria-hidden="true">edit</span>[[t:profile.playback.edit]]</button>
         <button class="cw-selection-button is-good" type="button" data-playback-bulk="mark_watched" title="[[t:profile.playback.markWatchedTitle]]"><span class="material-symbols-rounded" aria-hidden="true">check_circle</span>[[t:profile.playback.markWatched]]</button>
         <button class="cw-selection-button is-danger" type="button" data-playback-bulk="remove_progress" title="[[t:profile.playback.removeTitle]]"><span class="material-symbols-rounded" aria-hidden="true">delete</span>[[t:common.actions.remove]]</button>
       </span>
+      <button class="cw-selection-button cw-selection-clear" type="button" data-playback-bulk-select="none" title="[[t:common.actions.clear]]" aria-label="[[t:common.actions.clear]]"><span class="material-symbols-rounded" aria-hidden="true">close</span></button>
     </div>
     <dialog id="profile-playback-edit" class="cw-hub-tool-dialog cw-play-edit-dialog" aria-labelledby="profile-playback-edit-title">
       <form method="dialog" class="cw-tool">
@@ -958,7 +977,8 @@ __CW_I18N_HEAD__
     const userTheme = document.documentElement.dataset.cwUserTheme || "";
     if (userTheme) localStorage.setItem("cw.ui.theme", userTheme);
     const raw = userTheme || localStorage.getItem("cw.ui.theme") || "flat-dark";
-    const theme = raw === "flat-light" ? "flat-light" : raw === "original" ? "original" : "flat-dark";
+    const pick = raw === "auto" ? (window.matchMedia?.("(prefers-color-scheme: light)").matches ? "flat-light" : "flat-dark") : raw;
+    const theme = pick === "flat-light" ? "flat-light" : pick === "original" ? "original" : "flat-dark";
     if (theme === "original") {
       delete document.documentElement.dataset.cwTheme;
     } else {
@@ -1113,13 +1133,13 @@ html[data-cw-initial-tab="settings"] #page-settings{display:block!important}
         <span class="tab-caret" aria-hidden="true"></span>
       </button>
       <div class="cw-menu cw-page-menu hidden" id="cw-settings-menu" role="menu" aria-labelledby="tab-settings">
-        <button class="cw-menu-item active" data-settings-pane="overview" type="button" role="menuitem" aria-current="page" onclick="window.cwSettingsMenuSelect('overview')"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">grid_view</span><span>[[t:navigation.settingsMenu.overview]]</span></button>
+        <button class="cw-menu-item cw-menu-overview active" data-settings-pane="overview" type="button" role="menuitem" aria-current="page" onclick="window.cwSettingsMenuSelect('overview')"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">grid_view</span><span>[[t:navigation.settingsMenu.overview]]</span><span class="material-symbols-rounded cw-menu-chevron" aria-hidden="true">chevron_right</span></button>
         <div class="cw-menu-sep" role="separator" aria-hidden="true"></div>
-        <button class="cw-menu-item" data-settings-pane="providers" type="button" role="menuitem" onclick="window.cwSettingsMenuSelect('providers')"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">device_hub</span><span>[[t:navigation.settingsMenu.connections]]</span></button>
+        <div class="cw-menu-label" role="presentation">[[t:navigation.settingsMenu.configuration]]</div><button class="cw-menu-item" data-settings-pane="providers" type="button" role="menuitem" onclick="window.cwSettingsMenuSelect('providers')"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">device_hub</span><span>[[t:navigation.settingsMenu.connections]]</span></button>
         <button class="cw-menu-item" data-settings-pane="sync" type="button" role="menuitem" onclick="window.cwSettingsMenuSelect('pairs')"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">sync_alt</span><span>[[t:navigation.settingsMenu.pairs]]</span></button>
         <button class="cw-menu-item" data-settings-pane="scrobbler" type="button" role="menuitem" onclick="window.cwSettingsMenuSelect('scrobbler')"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">sensors</span><span>[[t:navigation.settingsMenu.scrobbler]]</span></button>
         <button class="cw-menu-item" data-settings-pane="scheduling" type="button" role="menuitem" onclick="window.cwSettingsMenuSelect('scheduling')"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">schedule</span><span>[[t:navigation.settingsMenu.scheduling]]</span></button>
-        <button class="cw-menu-item" data-settings-pane="app" type="button" role="menuitem" onclick="window.cwSettingsMenuSelect('app')"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">security</span><span>[[t:navigation.settingsMenu.app]]</span></button>
+        <div class="cw-menu-sep" role="separator" aria-hidden="true"></div><div class="cw-menu-label" role="presentation">[[t:navigation.settingsMenu.system]]</div><button class="cw-menu-item" data-settings-pane="app" type="button" role="menuitem" onclick="window.cwSettingsMenuSelect('app')"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">security</span><span>[[t:navigation.settingsMenu.app]]</span></button>
         <button class="cw-menu-item" data-settings-pane="maintenance" type="button" role="menuitem" onclick="window.cwSettingsMenuSelect('maintenance')"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">build</span><span>[[t:navigation.settingsMenu.maintenance]]</span></button>
       </div>
     </div>
@@ -1739,6 +1759,34 @@ __CW_NAV_PROFILE_MENU__
                         <div class="cw-page-settings-column">
                           <div class="cw-page-settings-row">
                             <div class="cw-field-label-row">
+                              <label class="cw-page-settings-label" for="ui_recent_history_display">[[t:settings.ui.visibility.historyDisplay]]</label>
+                              <button type="button" class="cw-field-help material-symbols-rounded" title="[[t:settings.ui.visibility.historyDisplayHelp]]" aria-label="[[t:settings.ui.visibility.historyDisplayHelpLabel]]">help</button>
+                            </div>
+                            <select id="ui_recent_history_display" name="ui_recent_history_display">
+                              <option value="count:3">[[t:settings.ui.recent.last3]]</option>
+                              <option value="count:4">[[t:settings.ui.recent.last4]]</option>
+                              <option value="count:5">[[t:settings.ui.recent.last5]]</option>
+                              <option value="hours:24">[[t:settings.ui.recent.hours24]]</option>
+                              <option value="hours:48">[[t:settings.ui.recent.hours48]]</option>
+                              <option value="hours:72">[[t:settings.ui.recent.hours72]]</option>
+                            </select>
+                          </div>
+                          <div class="cw-page-settings-row">
+                            <div class="cw-field-label-row">
+                              <label class="cw-page-settings-label" for="ui_latest_ratings_display">[[t:settings.ui.visibility.ratingsDisplay]]</label>
+                              <button type="button" class="cw-field-help material-symbols-rounded" title="[[t:settings.ui.visibility.ratingsDisplayHelp]]" aria-label="[[t:settings.ui.visibility.ratingsDisplayHelpLabel]]">help</button>
+                            </div>
+                            <select id="ui_latest_ratings_display" name="ui_latest_ratings_display">
+                              <option value="count:3">[[t:settings.ui.recent.last3]]</option>
+                              <option value="count:4">[[t:settings.ui.recent.last4]]</option>
+                              <option value="count:5">[[t:settings.ui.recent.last5]]</option>
+                              <option value="hours:24">[[t:settings.ui.recent.hours24]]</option>
+                              <option value="hours:48">[[t:settings.ui.recent.hours48]]</option>
+                              <option value="hours:72">[[t:settings.ui.recent.hours72]]</option>
+                            </select>
+                          </div>
+                          <div class="cw-page-settings-row">
+                            <div class="cw-field-label-row">
                               <label class="cw-page-settings-label" for="ui_recent_activity_display">[[t:settings.ui.visibility.scrobbleDisplay]]</label>
                               <button type="button" class="cw-field-help material-symbols-rounded" title="[[t:settings.ui.visibility.scrobbleDisplayHelp]]" aria-label="[[t:settings.ui.visibility.scrobbleDisplayHelpLabel]]">help</button>
                             </div>
@@ -1786,6 +1834,7 @@ __CW_NAV_PROFILE_MENU__
                           <select id="ui_theme" name="ui_theme">
                             <option value="flat-dark">[[t:settings.ui.appearance.flatDark]]</option>
                             <option value="flat-light">[[t:settings.ui.appearance.flatLight]]</option>
+                            <option value="auto">[[t:settings.ui.appearance.auto]]</option>
                             <option value="original">[[t:settings.ui.appearance.original]]</option>
                           </select>
                         </div>
@@ -2363,7 +2412,7 @@ __CW_NAV_PROFILE_MENU__
 </div>
 
 
-<script>(()=>{const $=id=>document.getElementById(id),closeMenu=id=>{const m=$("cw-"+id+"-menu"),b=$("tab-"+id);m?.classList.add("hidden");b?.setAttribute("aria-expanded","false")},closeAll=()=>{closeMenu("settings");closeMenu("about");closeMenu("tools")},toggleMenu=(id,e)=>{e?.preventDefault?.();e?.stopPropagation?.();const m=$("cw-"+id+"-menu"),b=$("tab-"+id);if(!m||!b)return;const open=m.classList.contains("hidden");closeAll();m.classList.toggle("hidden",!open);b.setAttribute("aria-expanded",String(open))},setHelp=open=>{const o=$("cw-help-overlay");if(!o)return;if(open){const f=$("cw-help-frame");if(f&&!f.src)f.src="https://wiki.crosswatch.app";o.classList.remove("hidden");o.setAttribute("aria-hidden","false")}else{o.classList.add("hidden");o.setAttribute("aria-hidden","true")}},openSettings=pane=>{window.showTab?.("settings");setTimeout(()=>window.cwSettingsSelect?.(pane),0)};window.CW_CURRENT_VERSION="__CW_CURRENT_VERSION__";window.APP_VERSION="__CW_VERSION__";window["__CW_"+"VERSION__"]=window.APP_VERSION;window.__cwAssetVersions=__CW_ASSET_VERSIONS__;window.cwOpenHelp=()=>setHelp(true);window.cwCloseHelp=()=>setHelp(false);window.openHelp=()=>window.location?.protocol==="https:"?window.cwOpenHelp?.():window.open("https://wiki.crosswatch.app","_blank","noopener,noreferrer");window.cwCloseAboutMenu=()=>closeMenu("about");window.cwCloseSettingsMenu=()=>closeMenu("settings");window.cwToggleAboutMenu=e=>toggleMenu("about",e);window.cwToggleSettingsMenu=e=>toggleMenu("settings",e);window.cwCloseToolsMenu=()=>closeMenu("tools");window.cwToggleToolsMenu=e=>toggleMenu("tools",e);window.cwToolsMenuSelect=r=>{closeMenu("tools");const f={events:"openEvents",logs:"openLogs",analyzer:"openAnalyzer",import_export:"openExporter",maintenance:"openMaintenance"}[r];return f&&typeof window[f]==="function"?window[f]():window.showTab?.(r)};window.cwAboutMenuSelect=w=>(closeMenu("about"),w==="about"?window.openAbout?.():w==="help"?window.openHelp?.():w==="assistant"?window.openAssistant?.():undefined);window.cwSettingsMenuSelect=w=>{closeMenu("settings");if(w==="overview")return openSettings("overview");if(w==="providers")return openSettings("providers");if(w==="scheduling")return openSettings("scheduling");if(w==="pairs"||w==="sync")return openSettings("sync");if(w==="scrobbler")return openSettings("scrobbler");if(w==="app")return openSettings("app");if(w==="maintenance")return openSettings("maintenance")};document.addEventListener("click",e=>{const o=$("cw-help-overlay"),c=$("cw-help-card"),aboutHost=$("tab-about-menu"),settingsHost=$("tab-settings-menu"),toolsHost=$("tab-tools-menu");if(o&&!o.classList.contains("hidden")&&c&&!c.contains(e.target))window.cwCloseHelp?.();if(aboutHost&&!aboutHost.contains(e.target))closeMenu("about");if(settingsHost&&!settingsHost.contains(e.target))closeMenu("settings");if(toolsHost&&!toolsHost.contains(e.target))closeMenu("tools")},true);document.addEventListener("keydown",e=>{if(e.key!=="Escape")return;window.cwCloseHelp?.();closeAll()},true)})();</script>
+<script>(()=>{const $=id=>document.getElementById(id),closeMenu=id=>{const m=$("cw-"+id+"-menu"),b=$("tab-"+id);m?.classList.add("hidden");b?.setAttribute("aria-expanded","false")},closeAll=()=>{closeMenu("settings");closeMenu("about");closeMenu("tools")},toggleMenu=(id,e)=>{e?.preventDefault?.();e?.stopPropagation?.();const m=$("cw-"+id+"-menu"),b=$("tab-"+id);if(!m||!b)return;const open=m.classList.contains("hidden");closeAll();m.classList.toggle("hidden",!open);b.setAttribute("aria-expanded",String(open))},setHelp=open=>{const o=$("cw-help-overlay");if(!o)return;if(open){const f=$("cw-help-frame");if(f&&!f.src)f.src="https://wiki.crosswatch.app";o.classList.remove("hidden");o.setAttribute("aria-hidden","false")}else{o.classList.add("hidden");o.setAttribute("aria-hidden","true")}},openSettings=pane=>{window.showTab?.("settings");setTimeout(()=>window.cwSettingsSelect?.(pane),0)};window.CW_CURRENT_VERSION="__CW_CURRENT_VERSION__";window.APP_VERSION="__CW_VERSION__";window["__CW_"+"VERSION__"]=window.APP_VERSION;window.__cwAssetVersions=__CW_ASSET_VERSIONS__;window.cwOpenHelp=()=>setHelp(true);window.cwCloseHelp=()=>setHelp(false);window.openHelp=()=>window.location?.protocol==="https:"?window.cwOpenHelp?.():window.open("https://wiki.crosswatch.app","_blank","noopener,noreferrer");window.cwCloseAboutMenu=()=>closeMenu("about");window.cwCloseSettingsMenu=()=>closeMenu("settings");window.cwToggleAboutMenu=e=>toggleMenu("about",e);window.cwToggleSettingsMenu=e=>toggleMenu("settings",e);window.cwCloseToolsMenu=()=>closeMenu("tools");window.cwToggleToolsMenu=e=>toggleMenu("tools",e);window.cwToolsMenuSelect=r=>{closeMenu("tools");const f={events:"openEvents",logs:"openLogs",analyzer:"openAnalyzer",import_export:"openExporter",maintenance:"openMaintenance",anime_mappings:"openAnimeOverridesModal",fix_match:"cwOpenFixMatchPicker"}[r];if(r==="fix_match"&&typeof window.cwOpenFixMatchPicker!=="function"){window.location.href="/hub?fix-match=1";return}if(r==="title_mappings"){import("/assets/js/editor/saved-mappings.js?v="+encodeURIComponent(window.APP_VERSION||"1")).then(v=>v.open($("tab-tools"))).catch(()=>{});return}return f&&typeof window[f]==="function"?window[f]():window.showTab?.(r)};window.cwAboutMenuSelect=w=>(closeMenu("about"),w==="about"?window.openAbout?.():w==="help"?window.openHelp?.():w==="assistant"?window.openAssistant?.():undefined);window.cwSettingsMenuSelect=w=>{closeMenu("settings");if(w==="overview")return openSettings("overview");if(w==="providers")return openSettings("providers");if(w==="scheduling")return openSettings("scheduling");if(w==="pairs"||w==="sync")return openSettings("sync");if(w==="scrobbler")return openSettings("scrobbler");if(w==="app")return openSettings("app");if(w==="maintenance")return openSettings("maintenance")};document.addEventListener("click",e=>{const o=$("cw-help-overlay"),c=$("cw-help-card"),aboutHost=$("tab-about-menu"),settingsHost=$("tab-settings-menu"),toolsHost=$("tab-tools-menu");if(o&&!o.classList.contains("hidden")&&c&&!c.contains(e.target))window.cwCloseHelp?.();if(aboutHost&&!aboutHost.contains(e.target))closeMenu("about");if(settingsHost&&!settingsHost.contains(e.target))closeMenu("settings");if(toolsHost&&!toolsHost.contains(e.target))closeMenu("tools")},true);document.addEventListener("keydown",e=>{if(e.key!=="Escape")return;window.cwCloseHelp?.();closeAll()},true)})();</script>
 
 __CW_ASSET_BLOCK__
 
@@ -2453,15 +2502,14 @@ __CW_ASSET_BLOCK__
     const pairTotal = Number(data?.pairs?.total ?? data?.pairs?.count ?? 0);
     const pairActive = Number(data?.pairs?.enabled ?? data?.pairs?.active ?? data?.pairs?.count ?? 0);
     const pairDisabled = Number(data?.pairs?.disabled ?? Math.max(0, pairTotal - pairActive));
-    const metaConfigured = Number(data?.meta?.configured || 0);
-    const metaDetected = Number(data?.meta?.detected || 0);
+    const tmdbReady = !!data?.meta?.tmdb;
     const scheduleOn = !!data?.sched?.enabled;
     const scrobOn = !!data?.scrob?.enabled;
     const automationOn = scheduleOn || scrobOn;
 
     const steps = {
       auth: authCount > 0,
-      meta: metaConfigured > 0,
+      meta: tmdbReady,
       sync: pairActive > 0,
       scheduling: scheduleOn || scrobOn
     };
@@ -2521,10 +2569,10 @@ __CW_ASSET_BLOCK__
     });
 
     setStep("meta", {
-      tone: steps.meta ? (metaDetected > metaConfigured ? "partial" : "ready") : "missing",
-      status: steps.meta ? (metaDetected > metaConfigured ? T("settings.overviewLive.status.partial", { done: metaConfigured, total: Math.max(metaDetected, metaConfigured) }) : T("settings.overviewLive.status.ready")) : T("settings.overviewLive.status.missing"),
-      copy: steps.meta ? (metaDetected > metaConfigured ? T("settings.overviewLive.metaPartial", { done: metaConfigured, total: Math.max(metaDetected, metaConfigured) }) : T("settings.overviewLive.tmdbReady")) : T("settings.overviewLive.configureTmdb"),
-      detail: steps.meta ? (metaDetected > metaConfigured ? T("settings.overviewLive.partialReady", { done: metaConfigured, total: Math.max(metaDetected, metaConfigured) }) : T("settings.overviewLive.tmdbConfigured")) : T("settings.overviewLive.metaNeeded"),
+      tone: steps.meta ? "ready" : "missing",
+      status: steps.meta ? T("settings.overviewLive.status.ready") : T("settings.overviewLive.status.missing"),
+      copy: steps.meta ? T("settings.overviewLive.tmdbReady") : T("settings.overviewLive.configureTmdb"),
+      detail: steps.meta ? T("settings.overviewLive.tmdbConfigured") : T("settings.overviewLive.metaNeeded"),
       link: T("settings.overviewLive.manage"),
       done: steps.meta,
       active: next === "meta"
@@ -2591,7 +2639,7 @@ def _seed_media_card_style(html: str, user: dict | None = None) -> str:
         from cw_platform.profile_preferences import clean_user_preferences
 
         prefs = clean_user_preferences(user.get("preferences"))
-        clock = f' data-cw-timezone="{html_lib.escape(prefs["timezone"], quote=True)}" data-cw-time-format="{prefs["time_format"]}"'
+        clock = f' data-cw-timezone="{html_lib.escape(prefs["timezone"], quote=True)}" data-cw-time-format="{prefs["time_format"]}" data-cw-date-format="{prefs["date_format"]}"'
         if prefs.get("theme"):
             clock += f' data-cw-user-theme="{prefs["theme"]}"'
     return html.replace('<html lang="en"', f'<html lang="en" data-cw-media-card="{style}" data-cw-art="{art_version(cfg)}" data-cw-art-ov="{html_lib.escape(chosen, quote=True)}"{clock}', 1)
@@ -2721,11 +2769,23 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
           <div class="cw-set-head"><div><h2>[[t:profile.settings.display.title]]</h2><p>[[t:profile.settings.display.intro]]</p></div></div>
 {settings_interface_controls}          <div class="cw-set-row">
             <label class="cw-set-copy" for="profile-pref-theme"><strong>[[t:settings.ui.appearance.theme]]</strong><small>[[t:profile.settings.display.themeHint]]</small></label>
-            <span class="cw-set-inline"><select id="profile-pref-theme" class="cw-set-input"><option value="">[[t:profile.settings.display.themeDefault]]</option><option value="flat-dark">[[t:settings.ui.appearance.flatDark]]</option><option value="flat-light">[[t:settings.ui.appearance.flatLight]]</option><option value="original">[[t:settings.ui.appearance.original]]</option></select></span>
+            <span class="cw-set-inline"><select id="profile-pref-theme" class="cw-set-input"><option value="">[[t:profile.settings.display.themeDefault]]</option><option value="flat-dark">[[t:settings.ui.appearance.flatDark]]</option><option value="flat-light">[[t:settings.ui.appearance.flatLight]]</option><option value="auto">[[t:settings.ui.appearance.auto]]</option><option value="original">[[t:settings.ui.appearance.original]]</option></select></span>
           </div>
           <div class="cw-set-row">
             <label class="cw-set-copy" for="profile-media-card"><strong>[[t:settings.ui.appearance.mediaDetails]]</strong><small>[[t:profile.settings.display.mediaDetailsHint]]</small></label>
             <span class="cw-set-inline"><select id="profile-media-card" class="cw-set-input" data-cw-media-card><option value="full">[[t:settings.ui.appearance.mediaCardFull]]</option><option value="compact">[[t:settings.ui.appearance.mediaCardCompact]]</option></select></span>
+          </div>
+          <div class="cw-set-row">
+            <label class="cw-set-copy" for="profile-pref-history-display"><strong>[[t:profile.settings.display.historyRows]]</strong><small>[[t:profile.settings.display.widgetRowsHint]]</small></label>
+            <span class="cw-set-inline"><select id="profile-pref-history-display" class="cw-set-input"><option value="auto">[[t:profile.settings.display.themeDefault]]</option><option value="count:3">[[t:settings.ui.recent.last3]]</option><option value="count:4">[[t:settings.ui.recent.last4]]</option><option value="count:5">[[t:settings.ui.recent.last5]]</option><option value="hours:24">[[t:settings.ui.recent.hours24]]</option><option value="hours:48">[[t:settings.ui.recent.hours48]]</option><option value="hours:72">[[t:settings.ui.recent.hours72]]</option></select></span>
+          </div>
+          <div class="cw-set-row">
+            <label class="cw-set-copy" for="profile-pref-ratings-display"><strong>[[t:profile.settings.display.ratingsRows]]</strong><small>[[t:profile.settings.display.widgetRowsHint]]</small></label>
+            <span class="cw-set-inline"><select id="profile-pref-ratings-display" class="cw-set-input"><option value="auto">[[t:profile.settings.display.themeDefault]]</option><option value="count:3">[[t:settings.ui.recent.last3]]</option><option value="count:4">[[t:settings.ui.recent.last4]]</option><option value="count:5">[[t:settings.ui.recent.last5]]</option><option value="hours:24">[[t:settings.ui.recent.hours24]]</option><option value="hours:48">[[t:settings.ui.recent.hours48]]</option><option value="hours:72">[[t:settings.ui.recent.hours72]]</option></select></span>
+          </div>
+          <div class="cw-set-row">
+            <label class="cw-set-copy" for="profile-pref-scrobble-display"><strong>[[t:profile.settings.display.scrobbleRows]]</strong><small>[[t:profile.settings.display.widgetRowsHint]]</small></label>
+            <span class="cw-set-inline"><select id="profile-pref-scrobble-display" class="cw-set-input"><option value="auto">[[t:profile.settings.display.themeDefault]]</option><option value="count:3">[[t:settings.ui.recent.last3]]</option><option value="count:4">[[t:settings.ui.recent.last4]]</option><option value="count:5">[[t:settings.ui.recent.last5]]</option><option value="hours:24">[[t:settings.ui.recent.hours24]]</option><option value="hours:48">[[t:settings.ui.recent.hours48]]</option><option value="hours:72">[[t:settings.ui.recent.hours72]]</option></select></span>
           </div>
         </section>"""
     dashboard = "on" if perms.get("dashboard") else "off"
@@ -2740,13 +2800,13 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
         '<div class="cw-tabmenu" id="tab-settings-menu">'
         '<button id="tab-settings" class="tab" type="button" aria-haspopup="menu" aria-expanded="false" onclick="window.cwToggleSettingsMenu(event)"><span>[[t:navigation.tabs.settings]]</span><span class="tab-caret" aria-hidden="true"></span></button>'
         '<div class="cw-menu cw-page-menu hidden" id="cw-settings-menu" role="menu" aria-labelledby="tab-settings">'
-        '<button class="cw-menu-item active" data-settings-pane="overview" type="button" role="menuitem" aria-current="page" onclick="window.cwSettingsMenuSelect(\'overview\')"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">grid_view</span><span>[[t:navigation.settingsMenu.overview]]</span></button>'
+        '<button class="cw-menu-item cw-menu-overview active" data-settings-pane="overview" type="button" role="menuitem" aria-current="page" onclick="window.cwSettingsMenuSelect(\'overview\')"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">grid_view</span><span>[[t:navigation.settingsMenu.overview]]</span><span class="material-symbols-rounded cw-menu-chevron" aria-hidden="true">chevron_right</span></button>'
         '<div class="cw-menu-sep" role="separator" aria-hidden="true"></div>'
-        '<button class="cw-menu-item" data-settings-pane="providers" type="button" role="menuitem" onclick="window.cwSettingsMenuSelect(\'providers\')"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">device_hub</span><span>[[t:navigation.settingsMenu.connections]]</span></button>'
+        '<div class="cw-menu-label" role="presentation">[[t:navigation.settingsMenu.configuration]]</div><button class="cw-menu-item" data-settings-pane="providers" type="button" role="menuitem" onclick="window.cwSettingsMenuSelect(\'providers\')"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">device_hub</span><span>[[t:navigation.settingsMenu.connections]]</span></button>'
         '<button class="cw-menu-item" data-settings-pane="sync" type="button" role="menuitem" onclick="window.cwSettingsMenuSelect(\'pairs\')"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">sync_alt</span><span>[[t:navigation.settingsMenu.pairs]]</span></button>'
         '<button class="cw-menu-item" data-settings-pane="scrobbler" type="button" role="menuitem" onclick="window.cwSettingsMenuSelect(\'scrobbler\')"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">sensors</span><span>[[t:navigation.settingsMenu.scrobbler]]</span></button>'
         '<button class="cw-menu-item" data-settings-pane="scheduling" type="button" role="menuitem" onclick="window.cwSettingsMenuSelect(\'scheduling\')"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">schedule</span><span>[[t:navigation.settingsMenu.scheduling]]</span></button>'
-        '<button class="cw-menu-item" data-settings-pane="app" type="button" role="menuitem" onclick="window.cwSettingsMenuSelect(\'app\')"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">security</span><span>[[t:navigation.settingsMenu.app]]</span></button>'
+        '<div class="cw-menu-sep" role="separator" aria-hidden="true"></div><div class="cw-menu-label" role="presentation">[[t:navigation.settingsMenu.system]]</div><button class="cw-menu-item" data-settings-pane="app" type="button" role="menuitem" onclick="window.cwSettingsMenuSelect(\'app\')"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">security</span><span>[[t:navigation.settingsMenu.app]]</span></button>'
         '<button class="cw-menu-item" data-settings-pane="maintenance" type="button" role="menuitem" onclick="window.cwSettingsMenuSelect(\'maintenance\')"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">build</span><span>[[t:navigation.settingsMenu.maintenance]]</span></button>'
         '</div></div>'
     )
@@ -2780,7 +2840,7 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
             ("synced", "profile.history.sourceSynced"),
             ("scrobble", "profile.history.sourceScrobbles"),
         ),
-        coverage=(("all", "profile.records.coverageAny"), ("partial", "profile.records.coveragePartial"), ("full", "profile.records.coverageFull")),
+        coverage=(("all", "profile.records.coverageAny"), ("partial", "profile.records.coveragePartial"), ("full", "profile.records.coverageFull"), ("acknowledged", "profile.review.filter")),
         bulk=True,
     )
     ratings_panel = _profile_timeline_panel(
@@ -2788,7 +2848,7 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
         title="profile.ratings.title",
         search="profile.ratings.search",
         sources=(("ratings", "profile.ratings.title"),),
-        coverage=(("all", "profile.records.coverageAny"), ("partial", "profile.records.coveragePartial"), ("full", "profile.records.coverageFull"), ("mismatch", "profile.records.coverageMismatch")),
+        coverage=(("all", "profile.records.coverageAny"), ("partial", "profile.records.coveragePartial"), ("full", "profile.records.coverageFull"), ("mismatch", "profile.records.coverageMismatch"), ("acknowledged", "profile.review.filter")),
         scores=True,
         bulk=True,
     )
@@ -2802,7 +2862,7 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
         title="common.media.watchlist",
         search="profile.watchlist.search",
         sources=(("watchlist", "common.media.watchlist"),),
-        coverage=(("all", "profile.records.coverageAny"), ("partial", "profile.records.coveragePartial"), ("full", "profile.records.coverageFull")),
+        coverage=(("all", "profile.records.coverageAny"), ("partial", "profile.records.coveragePartial"), ("full", "profile.records.coverageFull"), ("acknowledged", "profile.review.filter")),
         bulk=True,
         timeline=False,
     ) if watchlist_allowed else ""
@@ -2907,7 +2967,7 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
         <div class="cw-hub-flip-turn">
           <section class="cw-hub-panel cw-hub-flip-face cw-hub-flip-front" aria-label="[[t:profile.overview.recentActivity]]">
             <div class="cw-hub-section-head"><h2><span class="material-symbols-rounded cw-hub-section-icon" aria-hidden="true">layers</span>[[t:profile.overview.recentActivity]]</h2><span class="cw-hub-section-actions"><button id="profile-activity-view-all" type="button">[[t:common.actions.viewAll]]<span class="material-symbols-rounded" aria-hidden="true">arrow_forward</span></button><button class="cw-hub-flip-toggle" type="button" data-hub-flip="trending" aria-label="[[t:profile.overview.showTrending]]" title="[[t:profile.overview.showTrending]]" hidden><span class="material-symbols-rounded" aria-hidden="true">flip</span></button></span></div>
-            <div id="profile-activity" class="cw-profile-activity-list"></div>
+            <div id="profile-activity" class="cw-hub-trending"></div>
           </section>
           <section class="cw-hub-panel cw-hub-flip-face cw-hub-flip-back" aria-label="[[t:profile.overview.trendingTitle]]" aria-hidden="true" inert>
             <div class="cw-hub-section-head"><h2><span class="material-symbols-rounded cw-hub-section-icon" aria-hidden="true">trending_up</span>[[t:profile.overview.trendingTitle]]</h2><span class="cw-hub-section-actions"><span class="cw-hub-trend-types" role="group" aria-label="[[t:profile.overview.trendingType]]"><button type="button" data-trend-type="movie" aria-pressed="true">[[t:profile.overview.trendingMovies]]</button><button type="button" data-trend-type="show" aria-pressed="false">[[t:profile.overview.trendingShows]]</button></span><button class="cw-hub-flip-toggle" type="button" data-hub-flip="activity" aria-label="[[t:profile.overview.showActivity]]" title="[[t:profile.overview.showActivity]]"><span class="material-symbols-rounded" aria-hidden="true">flip</span></button></span></div>
@@ -3101,6 +3161,10 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
             <label class="cw-set-copy" for="profile-pref-time-format"><strong>[[t:profile.settings.timeFormat]]</strong><small>[[t:profile.settings.timeFormatHint]]</small></label>
             <span class="cw-set-inline"><select id="profile-pref-time-format" class="cw-set-input"><option value="auto">[[t:profile.settings.autoBrowser]]</option><option value="12h">[[t:profile.settings.time12]]</option><option value="24h">[[t:profile.settings.time24]]</option></select></span>
           </div>
+          <div class="cw-set-row">
+            <label class="cw-set-copy" for="profile-pref-date-format"><strong>[[t:profile.settings.dateFormat]]</strong><small>[[t:profile.settings.dateFormatHint]]</small></label>
+            <span class="cw-set-inline"><select id="profile-pref-date-format" class="cw-set-input"><option value="auto">[[t:profile.settings.autoBrowser]]</option><option value="dmy">[[t:profile.settings.dateDmy]]</option><option value="mdy">[[t:profile.settings.dateMdy]]</option><option value="ymd">[[t:profile.settings.dateYmd]]</option></select></span>
+          </div>
         </section>
         <section id="settings-security" class="cw-set-card" data-settings-section="security" hidden>
           <div class="cw-set-head"><div><h2>[[t:profile.account.sections.security]]</h2><p>[[t:profile.security.intro]]</p></div></div>
@@ -3206,7 +3270,8 @@ __CW_I18N_HEAD__
     const userTheme = document.documentElement.dataset.cwUserTheme || "";
     if (userTheme) localStorage.setItem("cw.ui.theme", userTheme);
     const raw = userTheme || localStorage.getItem("cw.ui.theme") || "flat-dark";
-    const theme = raw === "flat-light" ? "flat-light" : raw === "original" ? "original" : "flat-dark";
+    const pick = raw === "auto" ? (window.matchMedia?.("(prefers-color-scheme: light)").matches ? "flat-light" : "flat-dark") : raw;
+    const theme = pick === "flat-light" ? "flat-light" : pick === "original" ? "original" : "flat-dark";
     if (theme === "original") delete document.documentElement.dataset.cwTheme;
     else document.documentElement.dataset.cwTheme = theme;
     document.documentElement.classList.toggle("cw-theme-light", theme === "flat-light");
@@ -3337,8 +3402,11 @@ __CW_I18N_HEAD__
   window.cwSettingsMenuSelect = pane => {{ closeMenu("settings"); openSettings(pane); }};
   window.cwToggleToolsMenu = event => toggleMenu("tools", event);
   window.cwCloseToolsMenu = () => closeMenu("tools");
-  window.cwToolsMenuSelect = route => {{
+  window.cwToolsMenuSelect = async route => {{
     closeMenu("tools");
+    if (route === "fix_match") return window.cwOpenFixMatchPicker ? window.cwOpenFixMatchPicker() : window.location.assign("/hub?fix-match=1");
+    if (route === "anime_mappings" && await ensureModals()) return window.openAnimeOverridesModal?.();
+    if (route === "title_mappings") return import(`/assets/js/editor/saved-mappings.js?v=${{encodeURIComponent(window.APP_VERSION || "1")}}`).then(view => view.open($("tab-tools"))).catch(() => {{}});
     const prefix = $("cw-tools-menu")?.dataset.hrefPrefix || "/";
     window.location.href = `${{prefix}}#${{route}}`;
   }};

@@ -155,6 +155,90 @@ def test_run_sync_allows_own_pair_and_pins_server_side_scope(monkeypatch) -> Non
     assert "pair_scope" not in overrides
 
 
+def test_run_sync_drops_internal_keys_from_managed_requests(monkeypatch) -> None:
+    from api import syncAPI as sync_api
+
+    cfg = _pairs_cfg()
+    started: list[dict[str, Any]] = []
+
+    monkeypatch.setattr(sync_api, "_env", lambda: (lambda: cfg, lambda *_: None))
+    monkeypatch.setattr(sync_api, "_is_sync_running", lambda: False)
+
+    class _Thread:
+        def __init__(self, *_a: Any, **kw: Any) -> None:
+            started.append(dict(kw.get("kwargs", {}).get("overrides") or {}))
+
+        def start(self) -> None:
+            pass
+
+    monkeypatch.setattr(sync_api.threading, "Thread", _Thread)
+
+    req = _request("/api/run", method="POST")
+    req.scope["state"]["cw_user"] = _managed_user()
+    foreign = {"id": "mine", "enabled": True, "source": "TRAKT", "source_instance": "default", "target": "PLEX",
+               "target_instance": "default", "mode": "two-way", "features": {"watchlist": {"enable": True, "add": True}}}
+
+    res = sync_api.api_run_sync(payload={"import_pair": foreign, "source": "scheduler", "scheduler_mode": "standard",
+                                         "job_id": "job", "workflow_id": "wf", "profile_id": FOREIGN_PROFILE}, request=req)
+
+    assert res.get("ok") is True
+    assert started == [{"pair_scope_ids": ["mine"]}]
+
+
+def test_run_sync_keeps_cli_source_for_managed_requests(monkeypatch) -> None:
+    from api import syncAPI as sync_api
+
+    cfg = _pairs_cfg()
+    started: list[dict[str, Any]] = []
+
+    monkeypatch.setattr(sync_api, "_env", lambda: (lambda: cfg, lambda *_: None))
+    monkeypatch.setattr(sync_api, "_is_sync_running", lambda: False)
+
+    class _Thread:
+        def __init__(self, *_a: Any, **kw: Any) -> None:
+            started.append(dict(kw.get("kwargs", {}).get("overrides") or {}))
+
+        def start(self) -> None:
+            pass
+
+    monkeypatch.setattr(sync_api.threading, "Thread", _Thread)
+
+    req = _request("/api/run", method="POST")
+    req.scope["state"]["cw_user"] = _managed_user()
+
+    assert sync_api.api_run_sync(payload={"source": "cli", "pair_id": "mine"}, request=req).get("ok") is True
+    assert started == [{"source": "cli", "pair_id": "mine", "pair_scope_ids": ["mine"]}]
+
+
+def test_run_thread_takes_import_pair_only_as_an_argument() -> None:
+    from api import syncAPI as sync_api
+    import inspect
+
+    assert 'overrides.get("import_pair")' not in inspect.getsource(sync_api._run_pairs_thread)
+    assert "import_pair" in inspect.signature(sync_api._run_pairs_thread_entry).parameters
+
+
+@pytest.mark.parametrize(("scope", "allowed"), [(["mine"], True), (["mine", "theirs"], False), (["theirs"], False)])
+def test_cancel_sync_only_for_runs_inside_the_managed_profile(monkeypatch, scope: list[str], allowed: bool) -> None:
+    from api import syncAPI as sync_api
+
+    cfg = _pairs_cfg()
+    cancelled: list[bool] = []
+
+    monkeypatch.setattr(sync_api, "_env", lambda: (lambda: cfg, lambda *_: None))
+    monkeypatch.setattr(sync_api, "_is_sync_running", lambda: True)
+    monkeypatch.setattr(sync_api, "_summary_snapshot", lambda: {"pair_scope_ids": scope})
+    monkeypatch.setattr(sync_api, "_request_run_cancel", lambda: cancelled.append(True) or {})
+
+    req = _request("/api/run/cancel", method="POST")
+    req.scope["state"]["cw_user"] = _managed_user()
+
+    res = sync_api.api_cancel_sync(request=req)
+
+    assert cancelled == ([True] if allowed else [])
+    assert (getattr(res, "status_code", 200) == 403) is not allowed
+
+
 def test_run_pairs_thread_passes_pair_scope_without_narrowing_config() -> None:
     from api import syncAPI as sync_api
     import inspect
@@ -719,7 +803,8 @@ def test_editor_policy_writes_go_through_update_policy() -> None:
     from api import editorAPI
     import inspect
 
-    src = inspect.getsource(editorAPI._save_policy_manual)
+    src = inspect.getsource(editorAPI._save_policy_manual) + inspect.getsource(editorAPI._save_policy_manual_batch)
+    assert "_save_policy_manual_batch(" in inspect.getsource(editorAPI._save_policy_manual)
     assert "update_policy" in src
     assert "_save_policy(raw)" not in src
 
@@ -802,13 +887,13 @@ def test_user_shapes_expose_created_at_and_preferences() -> None:
 
     managed = _public_user("a" * 32, {"username": "Pascal", "created_at": 1770000000, "preferences": {"quick_add": False}})
     assert managed["created_at"] == 1770000000
-    assert managed["preferences"] == {"playing_card": True, "quick_add": False, "timezone": "auto", "time_format": "auto", "language": "en"}
+    assert managed["preferences"] == {"playing_card": True, "quick_add": False, "timezone": "auto", "time_format": "auto", "date_format": "auto", "language": "en", "history_display": "auto", "ratings_display": "auto", "scrobble_display": "auto"}
 
     admin = _admin_identity({"username": "admin", "created_at": 1760000000})
     assert admin["created_at"] == 1760000000
-    assert admin["preferences"] == {"playing_card": True, "quick_add": True, "timezone": "auto", "time_format": "auto", "language": "en"}
+    assert admin["preferences"] == {"playing_card": True, "quick_add": True, "timezone": "auto", "time_format": "auto", "date_format": "auto", "language": "en", "history_display": "auto", "ratings_display": "auto", "scrobble_display": "auto"}
 
-    assert clean_user_preferences(None) == {"playing_card": True, "quick_add": True, "timezone": "auto", "time_format": "auto", "language": "en"}
+    assert clean_user_preferences(None) == {"playing_card": True, "quick_add": True, "timezone": "auto", "time_format": "auto", "date_format": "auto", "language": "en", "history_display": "auto", "ratings_display": "auto", "scrobble_display": "auto"}
 
 
 def test_managed_user_creation_stamps_created_at() -> None:
@@ -964,18 +1049,17 @@ def test_widgets_are_not_suppressed_on_the_profile_page() -> None:
     assert "if (ON_PROFILE_PAGE) return true;" in body
 
 
-def test_profile_reuses_the_real_activity_feed() -> None:
+def test_hub_shows_its_own_activity_section() -> None:
     html = _profile_html()
 
     import pathlib
 
     js = english_source(pathlib.Path("assets/js/profile-page.js").read_text(encoding="utf-8"))
-    assert 'id="recent-activity-block"' in html
-    assert 'id="recent-activity"' in html
-    assert "/assets/js/activity.js" in html
-    # the hand-rolled media feed is gone
-    assert "activityRows(" not in js
-    assert 'id="profile-activity"' not in html
+    assert 'id="profile-activity"' in html
+    assert 'id="profile-activity-view-all"' in html
+    assert 'id="recent-activity-block"' not in html
+    assert 'const host = $("#profile-activity");' in js
+    assert '$("#profile-activity-view-all")?.addEventListener("click"' in js
 
 
 def test_services_chip_counts_connected_instances_only() -> None:
@@ -1032,30 +1116,21 @@ def test_profile_widget_items_open_the_profile_preview_drawer() -> None:
 def test_profile_widgets_adopt_the_profile_card_style() -> None:
     import pathlib
 
-    css = pathlib.Path("assets/css/profile-page.css").read_text(encoding="utf-8")
-    assert "body.cw-profile-page #dashboard-widgets-card .cw-dash-widget{" in css
-    assert "body.cw-profile-page #dashboard-widgets-card{--cw-widget-cols:3" in css
+    theme = pathlib.Path("assets/css/page-theme.css").read_text(encoding="utf-8")
+    pages = pathlib.Path("assets/css/pages.css").read_text(encoding="utf-8")
+    assert "body.cw-profile-page #dashboard-widgets-card .cw-dash-widget{" in theme
+    assert "body.cw-profile-page #dashboard-widgets-card{--cw-widget-cols:3" in pages
 
 
-# Continue Watching / Recent Watchlist sizing and the profile widget skin
 def test_profile_widget_skin_is_scoped_and_unmuted() -> None:
     import pathlib
 
-    css = pathlib.Path("assets/css/profile-page.css").read_text(encoding="utf-8")
-    skin = css[css.index("/* Profile-only widget skin."):]
-    # every rule in the skin must be scoped so Main keeps its own look
-    for line in skin.splitlines():
-        if line.strip().startswith(("body.cw-profile-page", "@media", "}", "/*", "--", "background:", "box-shadow:", "border:")) or not line.strip():
-            continue
-        assert line.strip().endswith(("{", ",")) is False or "body.cw-profile-page" in line, line
-    assert "cw-dash-title-row>.material-symbols-rounded{display:none}" in skin
-    assert ".cw-dash-title-row h3{font-size:16px" in skin
-    assert ".cw-dash-widget.is-auto-collapsed{opacity:1}" in skin
-    assert "#dashboard-widgets-card{padding-top:48px}" in skin
-    assert ".cw-dashboard-layout-tools{top:-48px" in skin
-    assert '#placeholder-card[data-widget-size="small"][data-widget-view="grid"] .poster{' in skin
-    assert "grid-template-columns:clamp(150px,34%,220px) minmax(190px,1fr) auto!important" in skin
-    assert "#placeholder-card[data-widget-size=\"small\"][data-widget-view=\"grid\"] .poster .wl-status" in skin
+    theme = pathlib.Path("assets/css/page-theme.css").read_text(encoding="utf-8")
+    rules = [line for line in theme.splitlines() if "#dashboard-widgets-card" in line]
+    assert rules
+    assert all("body.cw-profile-page #dashboard-widgets-card" in line for line in rules)
+    assert "body.cw-profile-page #dashboard-widgets-card .cw-dash-title-row>.material-symbols-rounded{border:0;border-radius:0;background:none;color:var(--profile-accent)}" in theme
+    assert "body.cw-profile-page #dashboard-widgets-card .cw-dash-title-row h3{font-size:18px" in theme
 
 
 def test_main_dashboard_widget_title_icons_stay_visible() -> None:
@@ -1065,15 +1140,15 @@ def test_main_dashboard_widget_title_icons_stay_visible() -> None:
     html = ui_frontend.get_index_html(include_admin=True)
     crosswatch_css = pathlib.Path("assets/crosswatch.css").read_text(encoding="utf-8")
     flat_css = pathlib.Path("assets/themes/flat.css").read_text(encoding="utf-8")
-    profile_css = pathlib.Path("assets/css/profile-page.css").read_text(encoding="utf-8")
+    theme_css = pathlib.Path("assets/css/page-theme.css").read_text(encoding="utf-8")
 
-    for icon in ("play_arrow", "star", "sensors", "timelapse", "queue_music"):
+    for icon in ("movie", "play_arrow", "star", "sensors"):
         assert f'<span class="material-symbols-rounded" aria-hidden="true">{icon}</span>' in html
 
     assert ".cw-dash-title-row .material-symbols-rounded{display:inline-grid" in crosswatch_css
     assert "body:not(.cw-profile-page) #dashboard-widgets-card .cw-dash-title-row .material-symbols-rounded" in flat_css
     assert "display:inline-grid!important" in flat_css
-    assert "body.cw-profile-page #dashboard-widgets-card .cw-dash-title-row>.material-symbols-rounded{display:none}" in profile_css
+    assert "cw-dash-title-row>.material-symbols-rounded{display:none}" not in theme_css
 
 
 def test_latest_ratings_age_badges_are_not_hard_clipped() -> None:
@@ -1101,7 +1176,8 @@ def test_main_dashboard_styles_are_not_touched() -> None:
     import pathlib
 
     main_css = pathlib.Path("assets/crosswatch.css").read_text(encoding="utf-8")
-    assert "cw-profile-page" not in main_css
+    assert main_css.count("cw-profile-page") == 1
+    assert "body:not(.cw-profile-page) .cw-dashboard-layout-toolbar{display:none}" in main_css
 
 
 def test_settings_interface_limits_read_only_users_to_display_preferences() -> None:
@@ -1126,6 +1202,7 @@ def test_settings_interface_limits_read_only_users_to_display_preferences() -> N
     assert 'data-settings-nav="interface"' in ro
     assert 'id="profile-pref-timezone"' in ro
     assert 'id="profile-pref-time-format"' in ro
+    assert 'id="profile-pref-date-format"' in ro
     assert 'id="profile-pref-playing-card"' not in ro
     assert ro.count("<section") == ro.count("</section>")
 

@@ -54,7 +54,7 @@
   const VIEW_AS_PATHS = [
     "/api/profile/collection", "/api/profile/history", "/api/profile/ratings", "/api/profile/watchlist", "/api/profile/title", "/api/profile/airing",
     "/api/playback_progress/", "/api/watch/currently_watching", "/api/state/wall", "/api/insights", "/api/status",
-    "/api/dashboard/widgets", "/api/events/feed",
+    "/api/dashboard/widgets", "/api/events/feed", "/api/events/titles",
   ];
   const viewAsState = { id: "", label: "" };
   const viewingAs = () => !!viewAsState.id;
@@ -201,7 +201,7 @@
     const age = minutes < 1 ? "just now" : minutes < 60 ? `${minutes} min ago` : minutes < 1440 ? `${Math.floor(minutes / 60)}h ago` : `${Math.floor(minutes / 1440)}d ago`;
     const oldData = busy && checked && Date.now() - checked >= HUB_OLD_DATA_MS;
     freshness.textContent = oldData ? T("profile.refresh.savedUpdating", { age }) : checked ? T("profile.refresh.lastChecked", { age }) : busy ? T("profile.refresh.checking") : T("profile.hero.notChecked");
-    freshness.title = checked ? T(tab === "playback" ? "profile.refresh.providersChecked" : "profile.refresh.savedChecked", { time: new Date(checked).toLocaleString((window.CW?.I18n || window.__cwI18n)?.locale) }) : "";
+    freshness.title = checked ? T(tab === "playback" ? "profile.refresh.providersChecked" : "profile.refresh.savedChecked", { time: profileDateTime.format(new Date(checked), { day: "numeric", month: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" }) }) : "";
     freshness.dataset.stale = String(!!checked && Date.now() - checked >= HUB_REFRESH_MS);
     const button = $("#profile-hub-refresh");
     button.classList.toggle("is-spinning", busy);
@@ -671,9 +671,10 @@
   const canWriteRecords = () => !viewingAs() && (document.documentElement?.dataset?.cwRole !== "user" || document.documentElement?.dataset?.cwPermWrite === "on");
   const RECORD_SELECTION_MAX = 1000;
   const bulkSelections = new Map();
+  const recordSelectAll = new Map();
   const selectionFields = (item) => {
     const out = { key: String(item?.key || ""), aliases: Array.isArray(item?.aliases) ? item.aliases : [], present: Array.isArray(item?.present) ? item.present : [] };
-    for (const field of ["id", "type", "title", "year", "season", "episode", "ids", "show_ids"]) {
+    for (const field of ["id", "type", "title", "year", "season", "episode", "ids", "show_ids", "sort_epoch", "rating"]) {
       const value = item?.[field];
       if (value != null && value !== "") out[field] = value;
     }
@@ -683,7 +684,7 @@
   const skelShapes = {
     progress: `<div class="cw-cw-card cw-dash-skeleton cw-dash-skeleton-row cw-profile-skel" aria-hidden="true"><span class="cw-cw-art cw-skel-block"></span>${skelLines}</div>`,
     watchlist: `<div class="cw-hub-feature cw-dash-skeleton cw-profile-skel" aria-hidden="true"><span class="cw-hub-feature-poster cw-skel-block"></span>${skelLines}</div>`,
-    activity: `<div class="cw-profile-activity-row cw-dash-skeleton cw-dash-skeleton-row cw-profile-skel" aria-hidden="true">${skelLines}<small class="cw-skel-line cw-skel-line--meta"></small></div>`,
+    activity: `<div class="cw-hub-act-skel cw-dash-skeleton cw-profile-skel" aria-hidden="true">${skelLines}<span class="cw-hub-act-skel-rail">${Array.from({ length: 5 }, () => `<span class="cw-skel-block"></span>`).join("")}</span></div>`,
     collection: `<div class="cw-collection-skel cw-dash-skeleton cw-profile-skel" aria-hidden="true"><span class="cw-collection-skel-art cw-skel-block"></span>${skelLines}</div>`,
     collectionRow: `<div class="cw-collection-skel cw-collection-skel--row cw-dash-skeleton cw-profile-skel" aria-hidden="true"><span class="cw-collection-skel-art cw-skel-block"></span>${skelLines}</div>`,
     historyCard: `<div class="cw-hist-skel cw-dash-skeleton cw-profile-skel" aria-hidden="true"><span class="cw-hist-skel-art cw-skel-block"></span>${skelLines}</div>`,
@@ -691,14 +692,15 @@
   const skeleton = (kind, count) => Array.from({ length: count }, () => skelShapes[kind]).join("");
 
   function paintOverviewSkeletons() {
-    const hosts = [["#profile-progress", "progress", mobilePaging.matches ? 3 : 4], ["#profile-watchlist", "watchlist", 1], ["#profile-activity", "activity", 3]];
+    const hosts = [["#profile-progress", "progress", mobilePaging.matches ? 3 : 4], ["#profile-watchlist", "watchlist", 1], ["#profile-activity", "activity", 1]];
     for (const [sel, kind, count] of hosts) {
       const host = $(sel);
-      if (host) host.innerHTML = skeleton(kind, count);
+      if (!host) continue;
+      delete host.dataset.activitySig;
+      host.innerHTML = skeleton(kind, count);
     }
   }
 
-  const ACTIVITY_LIMIT = 3;
   const activityLabel = (row) => {
     const kind = String(row?.kind || "").toLowerCase();
     if (kind === "scheduler") return T("profile.activity.kind.scheduler");
@@ -864,7 +866,7 @@
         <span class="cw-profile-activity-copy">
           <span class="cw-profile-activity-top">
             <strong>${esc(activityTitle(row))}</strong>
-            ${status ? `<span class="cw-profile-activity-status${statusCode === "completed" ? " is-completed" : ""}"><span class="material-symbols-rounded" aria-hidden="true">${statusIcon}</span>${esc(status)}</span>` : ""}
+            ${status && statusCode !== "completed" ? `<span class="cw-profile-activity-status" role="img" aria-label="${esc(status)}" title="${esc(status)}"><span class="material-symbols-rounded" aria-hidden="true">${statusIcon}</span></span>` : ""}
           </span>
           <span class="cw-profile-activity-meta">${detail}</span>
         </span>
@@ -882,35 +884,232 @@
     ]);
   };
 
+  const ACTIVITY_SPOT_LIMIT = 10;
+  const ACTIVITY_TIMELINE_LIMIT = 5;
+  const ACTIVITY_FETCH_LIMIT = 30;
+  const activitySpot = { payload: null, rows: [], lines: [], shown: null, fallback: false, now: null };
+  const DEST_RANK = { fail: 3, pending: 2, ok: 1 };
+  const DEST_STATUS = { ok: ["completed", "check"], fail: ["failed", "close"], pending: ["inProgress", "schedule"], skip: ["skipped", "remove"] };
+  const CHANGE_KEYS = {
+    "history:add": "watched", "history:remove": "unwatched", "ratings:remove": "ratingRemoved",
+    "watchlist:add": "watchlist", "watchlist:remove": "watchlistRemoved",
+    "collection:add": "collection", "collection:remove": "collectionRemoved",
+    "progress:add": "progress", "progress:update": "progress",
+  };
+
+  const activityAt = (row) => Number(row?.last_event_at || 0);
+  const sameMedia = (a, b) => titleOf(a).toLowerCase() === titleOf(b).toLowerCase() && String(a?.season ?? "") === String(b?.season ?? "") && String(a?.episode ?? "") === String(b?.episode ?? "");
+  const isPlayingNow = (row) => row?.domain === "scrobble" && ["running", "paused"].includes(String(row?.status || "")) && !!activitySpot.now && sameMedia(row, activitySpot.now);
+  const activityKey = (row) => String(row?.ident || row?.item_key || `${titleOf(row)}|${row?.season ?? ""}|${row?.episode ?? ""}`).toLowerCase();
+  const shortAgo = (ts) => relTime(ts).replace(/\s*ago$/, "");
+  const activityShow = (entry) => episodeOf(entry.item) ? `show|${titleOf(entry.item).toLowerCase()}` : entry.key;
+  const activityRailRows = (rows) => {
+    const seen = new Set();
+    return rows.filter((entry) => !seen.has(entry.show) && seen.add(entry.show));
+  };
+
+  function activityData(payload) {
+    const titles = [...(payload?.sync || []), ...(payload?.plays || [])].filter((row) => row?.title).sort((a, b) => activityAt(b) - activityAt(a));
+    const byKey = new Map();
+    for (const row of titles) {
+      const key = activityKey(row);
+      if (!byKey.has(key)) {
+        const entry = { key, item: row, plays: row.domain === "scrobble" };
+        byKey.set(key, Object.assign(entry, { show: activityShow(entry) }));
+      }
+    }
+    activitySpot.fallback = !titles.length;
+    if (titles.length) {
+      const rows = [...byKey.values()];
+      return { rows, rail: activityRailRows(rows).slice(0, ACTIVITY_SPOT_LIMIT), lines: titles.slice(0, ACTIVITY_TIMELINE_LIMIT).map((row) => ({ key: activityKey(row), row })) };
+    }
+    const history = (overviewPayload?.widgets?.recent_history?.items || [])
+      .map((item, index) => ({ key: `history:${index}:${titleOf(item)}`, item, history: true }))
+      .map((entry) => Object.assign(entry, { show: activityShow(entry) }));
+    return { rows: history, rail: activityRailRows(history).slice(0, ACTIVITY_SPOT_LIMIT), lines: history.slice(0, ACTIVITY_TIMELINE_LIMIT).map((entry) => ({ key: entry.key, history: entry.item })) };
+  }
+
+  const activityChange = (row) => {
+    const first = (Array.isArray(row?.kinds) ? row.kinds : [])[0] || "";
+    if (first.startsWith("ratings:") && first !== "ratings:remove") {
+      return row?.rating != null && row.rating !== "" ? T("profile.activity.change.rated", { rating: String(row.rating) }) : T("profile.activity.change.rating");
+    }
+    return CHANGE_KEYS[first] ? T(`profile.activity.change.${CHANGE_KEYS[first]}`) : "";
+  };
+
+  const activityLogo = (provider, state = "") => {
+    const label = visibleProviderLabel(provider);
+    if (!label) return "";
+    const logo = providerLogLogo(providerKey(provider));
+    const status = DEST_STATUS[state];
+    const tip = status ? `${label} · ${T(`profile.activity.status.${status[0]}`)}` : label;
+    const mark = logo ? `<img src="${esc(logo)}" alt="" loading="lazy" onerror="this.onerror=null;this.hidden=true;this.nextElementSibling.hidden=false"><b hidden>${esc(label.slice(0, 2))}</b>` : `<b>${esc(label.slice(0, 2))}</b>`;
+    return `<span class="cw-hub-act-logo" title="${esc(tip)}" aria-label="${esc(tip)}">${mark}${status ? `<i class="is-${state}" aria-hidden="true"><span class="material-symbols-rounded">${status[1]}</span></i>` : ""}</span>`;
+  };
+
+  const activityRoute = (source, dests) => {
+    const from = activityLogo(source);
+    const to = dests.map((dest) => activityLogo(dest.provider, dest.state)).join("");
+    if (!from && !to) return "";
+    const arrow = from && to ? `<span class="material-symbols-rounded cw-hub-act-arrow" aria-hidden="true">arrow_forward</span>` : "";
+    return `<span class="cw-hub-act-route">${from ? `<span class="cw-hub-act-src">${from}${arrow}</span>` : ""}${to}</span>`;
+  };
+
+  const activityDests = (row) => {
+    const byProvider = new Map();
+    for (const dest of Array.isArray(row?.destinations) ? row.destinations : []) {
+      const key = `${dest?.provider}|${dest?.instance || "default"}`;
+      const current = byProvider.get(key);
+      if (!current || (DEST_RANK[dest?.state] || 0) > (DEST_RANK[current.state] || 0)) byProvider.set(key, dest);
+    }
+    return [...byProvider.values()].map((dest) => ({ provider: dest?.provider, state: DEST_RANK[dest?.state] ? dest.state : "skip" }));
+  };
+
+  const activityStatus = (row) => {
+    if (row.domain !== "scrobble") return activityChange(row);
+    const pct = Number.parseFloat(row.progress);
+    const progress = Number.isFinite(pct) ? Math.max(0, Math.min(100, Math.round(pct))) : null;
+    if (progress == null) return T("profile.activity.played");
+    if (isPlayingNow(row)) return T("profile.activity.playingValue", { progress });
+    return T(progress >= 80 ? "profile.activity.watchedValue" : "profile.activity.playedValue", { progress });
+  };
+
+  function activityLineHtml(line, index) {
+    if (line.history) {
+      const item = line.history;
+      const meta = esc([episodeOf(item) || yearOf(item), T("profile.activity.change.watched")].filter(Boolean).join(" · "));
+      return `<li><button class="cw-hub-act-row" type="button" data-activity-key="${esc(line.key)}" data-activity-line="${index}">
+        <span class="cw-hub-act-time">${esc(shortAgo(watchedEpoch(item)))}</span>
+        <span class="cw-hub-act-node"><span class="material-symbols-rounded" aria-hidden="true">history</span></span>
+        <span class="cw-hub-act-what"><strong>${esc(titleOf(item))}</strong><small>${meta}</small></span>
+        ${activityRoute(providerOf(item), [])}
+      </button></li>`;
+    }
+    const row = line.row;
+    const live = isPlayingNow(row);
+    const play = row.domain === "scrobble";
+    const pct = Number.parseFloat(row.progress);
+    const meta = esc([episodeOf(row) || yearOf(row), activityStatus(row)].filter(Boolean).join(" · "));
+    const bar = live && Number.isFinite(pct) ? `<span class="cw-hub-act-bar" role="progressbar" aria-label="${TH("profile.playback.watchProgress")}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(pct)}"><i style="width:${Math.max(0, Math.min(100, Math.round(pct)))}%"></i></span>` : "";
+    return `<li><button class="cw-hub-act-row${live ? " is-live" : ""}" type="button" data-activity-key="${esc(line.key)}" data-activity-line="${index}">
+      <span class="cw-hub-act-time">${esc(shortAgo(activityAt(row)))}</span>
+      <span class="cw-hub-act-node"><span class="material-symbols-rounded" aria-hidden="true">${play ? "play_arrow" : "sync"}</span></span>
+      <span class="cw-hub-act-what"><strong>${esc(titleOf(row))}</strong><small>${meta}</small>${bar}</span>
+      ${activityRoute(row.source_provider, activityDests(row))}
+    </button></li>`;
+  }
+
+  const activityRail = (rows, fresh, lines) => `<div class="cw-hub-spot-rail">${rows.map((entry) => {
+    const icon = entry.history ? "history" : entry.plays ? "play_arrow" : "sync";
+    const live = lines.some((line) => line.row && isPlayingNow(line.row) && activitySpot.rows.find((row) => row.key === line.key)?.show === entry.show);
+    const title = titleOf(entry.item);
+    return `<button class="cw-hub-spot-pick${live ? " is-live" : ""}${fresh.has(entry.show) ? " is-new" : ""}" type="button" data-activity-key="${esc(entry.key)}" data-activity-show="${esc(entry.show)}" data-profile-poster-key="${esc(storePosterItem(entry.item))}" title="${esc(title)}" aria-label="${esc(T("profile.hero.showDetails", { title }))}"><img src="${esc(poster(entry.item, "w342"))}" alt="" loading="lazy" draggable="false" onerror="this.onerror=null;this.src='/assets/img/placeholder_poster.svg?v=2'"><span class="cw-hub-act-pick-icon material-symbols-rounded" aria-hidden="true">${icon}</span></button>`;
+  }).join("")}</div>`;
+
+  function paintActivity() {
+    const host = $("#profile-activity");
+    const payload = activitySpot.payload;
+    if (!host || !payload) return;
+    const { rows, rail, lines } = activityData(payload);
+    const footer = schedulerActivityHtml(payload.scheduler) || "";
+    const linesHtml = lines.map(activityLineHtml).join("");
+    const sig = JSON.stringify([rail.map((entry) => entry.key), linesHtml, footer]);
+    if (host.dataset.activitySig === sig) return;
+    host.dataset.activitySig = sig;
+    activitySpot.rows = rows;
+    activitySpot.lines = lines;
+    if (!rail.length) {
+      activitySpot.shown = new Set();
+      host.innerHTML = empty(T("profile.activity.nothingYet"), "history", true) + footer;
+      return;
+    }
+    const fresh = new Set(activitySpot.shown ? rail.map((entry) => entry.show).filter((show) => !activitySpot.shown.has(show)) : []);
+    activitySpot.shown = new Set(rail.map((entry) => entry.show));
+    const litNode = host.querySelector(".is-lit");
+    const lit = litNode ? [litNode.dataset.activityKey, !!litNode.dataset.activityShow] : null;
+    const focused = host.contains(document.activeElement) ? document.activeElement.closest("[data-activity-key]") : null;
+    const focusLine = focused?.dataset.activityLine;
+    const focusKey = focused?.dataset.activityKey;
+    host.innerHTML = `${activityArt(rows[0])}<div class="cw-hub-act"><ol class="cw-hub-act-list">${linesHtml}</ol>${activityRail(rail, fresh, lines)}</div>${footer}`;
+    if (lit) focusActivity(...lit);
+    if (!focused) return;
+    const target = [...host.querySelectorAll("[data-activity-key]")].find((node) => focusLine != null ? node.dataset.activityLine === focusLine : node.dataset.activityKey === focusKey && node.dataset.activityLine == null);
+    target?.focus({ preventScroll: true });
+  }
+
+  const activityArt = (entry) => spotArt(entry.item).replace('class="cw-hub-spot-art"', `class="cw-hub-spot-art cw-hub-act-art" data-activity-art="${esc(entry.key)}"`);
+
+  function focusActivity(key, wholeShow = false) {
+    const host = $("#profile-activity");
+    if (!host || !activitySpot.rows.length) return;
+    const entry = activitySpot.rows.find((row) => row.key === key) || activitySpot.rows[0];
+    const showOf = (nodeKey) => activitySpot.rows.find((row) => row.key === nodeKey)?.show;
+    host.querySelectorAll("[data-activity-key]").forEach((node) => {
+      const match = node.dataset.activityKey === key || ((wholeShow || !!node.dataset.activityShow) && showOf(node.dataset.activityKey) === entry.show);
+      node.classList.toggle("is-lit", !!key && match);
+    });
+    const art = host.querySelector(".cw-hub-act-art:not(.is-leaving)");
+    if (!art || art.dataset.activityArt === entry.key) return;
+    host.querySelector(".cw-hub-act-art").insertAdjacentHTML("beforebegin", activityArt(entry));
+    host.querySelectorAll(".cw-hub-act-art:not(.is-leaving)").forEach((node, index) => {
+      if (!index) return;
+      node.classList.add("is-leaving");
+      setTimeout(() => node.remove(), 600);
+    });
+  }
+
+  function openActivityLine(index) {
+    const history = activitySpot.lines[index]?.history;
+    if (history) {
+      openMediaItem(overlayItem(history));
+      return;
+    }
+    const line = activitySpot.lines[index]?.row;
+    if (!line || !window.openEvents) return;
+    if (line.domain === "scrobble") {
+      const groupId = (line.destinations || []).map((dest) => dest?.group_id).find((id) => id != null);
+      window.openEvents({ domain: "scrobble", visibility: "all", ...(groupId != null ? { groupId: String(groupId), mode: "grouped" } : {}) });
+    } else {
+      window.openEvents({ domain: "sync", visibility: "all", ...(line.run_id ? { runId: String(line.run_id) } : {}) });
+    }
+  }
+
   async function loadProfileActivity({ preserve = false } = {}) {
     const host = $("#profile-activity");
     if (!host) return;
     await waitForOverviewProfile();
-    const cacheKey = profileCacheKey(mobilePaging.matches ? "activity.mobile" : "activity");
+    const cacheKey = profileCacheKey("activity.titles");
     const cached = readCache(cacheKey);
-    const render = payload => {
-      const rows = (payload.items || []).slice().sort((a, b) => Number(b?.created_at || 0) - Number(a?.created_at || 0));
-      const html = (rows.length ? rows.slice(0, ACTIVITY_LIMIT).map(profileActivityRow).join("") : empty(T("profile.activity.none"), "history", true)) + (schedulerActivityHtml(payload.scheduler) || "");
-      if (host.innerHTML !== html) host.innerHTML = html;
-    };
-    if (cached) render(cached);
-    else if (!preserve || !host.children.length) host.innerHTML = skeleton("activity", 4);
-    const params = new URLSearchParams({ limit: String(ACTIVITY_LIMIT), visibility: "all" });
+    if (cached) {
+      activitySpot.payload = cached;
+      paintActivity();
+    } else if (!preserve || !host.children.length) {
+      Object.assign(activitySpot, { payload: null, rows: [], lines: [] });
+      delete host.dataset.activitySig;
+      host.innerHTML = skeleton("activity", 1);
+    }
     const userProfile = String(window.CW?.OverviewProfile?.id || "").trim();
-    if (userProfile) params.set("user_profile", userProfile);
-
+    const titles = (domain) => {
+      const params = new URLSearchParams({ domain, limit: String(ACTIVITY_FETCH_LIMIT) });
+      if (userProfile) params.set("user_profile", userProfile);
+      return api(`/api/events/titles?${params.toString()}`);
+    };
     const includeSchedulerStatus = window.CW?.OverviewProfile?.isAdmin !== false;
-    const [feedRes, schedulerRes] = await Promise.allSettled([
-      api(`/api/events/feed?${params.toString()}`),
+    const [syncRes, playRes, schedulerRes] = await Promise.allSettled([
+      titles("sync"),
+      titles("scrobble"),
       includeSchedulerStatus ? api("/api/scheduling/status") : Promise.resolve(null),
     ]);
-    if (cacheKey !== profileCacheKey(mobilePaging.matches ? "activity.mobile" : "activity")) return;
+    if (cacheKey !== profileCacheKey("activity.titles")) return;
+    const pick = (res, field) => res.status === "fulfilled" ? res.value?.items || [] : cached?.[field] || [];
     const next = {
-      items: feedRes.status === "fulfilled" ? feedRes.value?.items || [] : cached?.items || [],
+      sync: pick(syncRes, "sync"),
+      plays: pick(playRes, "plays"),
       scheduler: schedulerRes.status === "fulfilled" ? schedulerRes.value : cached?.scheduler,
     };
-    render(next);
-    if (feedRes.status === "fulfilled") writeCache(cacheKey, next);
+    activitySpot.payload = next;
+    paintActivity();
+    if (syncRes.status === "fulfilled" && playRes.status === "fulfilled") writeCache(cacheKey, next);
   }
 
   function openActivityRow(event) {
@@ -955,11 +1154,32 @@
     $("#profile-activity-view-all")?.addEventListener("click", () => {
       if (window.openEvents) window.openEvents();
     });
-    $("#profile-activity")?.addEventListener("click", openActivityRow);
+    const activityHost = $("#profile-activity");
+    activityHost?.addEventListener("click", (event) => {
+      const row = event.target.closest?.("[data-activity-line]");
+      if (!row) return;
+      event.preventDefault();
+      openActivityLine(Number(row.dataset.activityLine));
+    });
+    activityHost?.addEventListener("pointerover", (event) => {
+      const node = event.target.closest?.("[data-activity-key]");
+      if (node) focusActivity(node.dataset.activityKey, !!node.dataset.activityShow);
+    });
+    activityHost?.addEventListener("focusin", (event) => {
+      const node = event.target.closest?.("[data-activity-key]");
+      if (node) focusActivity(node.dataset.activityKey, !!node.dataset.activityShow);
+    });
+    activityHost?.addEventListener("pointerleave", () => focusActivity(""));
+    activityHost?.addEventListener("focusout", (event) => {
+      if (!activityHost.contains(event.relatedTarget)) focusActivity("");
+    });
     window.addEventListener("cw:overview-profile-changed", () => {
+      activitySpot.shown = null;
       loadProfileActivity().catch(() => {
         const host = $("#profile-activity");
-        if (host) host.innerHTML = empty(T("profile.activity.loadFailed"), "error", true);
+        if (!host) return;
+        delete host.dataset.activitySig;
+        host.innerHTML = empty(T("profile.activity.loadFailed"), "error", true);
       });
     });
   }
@@ -1144,6 +1364,8 @@
     }
   }
 
+  const WIDGET_DISPLAY_PREFS = [["profile-pref-history-display", "history_display"], ["profile-pref-ratings-display", "ratings_display"], ["profile-pref-scrobble-display", "scrobble_display"]];
+
   function renderPreferences(user) {
     const prefs = user?.preferences || {};
     window.CW?.ProfileMediaModal?.setStyle?.(prefs.media_card);
@@ -1168,10 +1390,21 @@
       format.value = prefs.time_format || "auto";
       window.CW.IconSelect?.enhance?.(format, { className: "cw-plain-select" });
     }
+    const dateFormat = $("#profile-pref-date-format");
+    if (dateFormat) {
+      dateFormat.value = prefs.date_format || "auto";
+      window.CW.IconSelect?.enhance?.(dateFormat, { className: "cw-plain-select" });
+    }
     const theme = $("#profile-pref-theme");
     if (theme) {
       theme.value = prefs.theme || "";
       window.CW.IconSelect?.enhance?.(theme, { className: "cw-plain-select" });
+    }
+    for (const [id, key] of WIDGET_DISPLAY_PREFS) {
+      const select = $(`#${id}`);
+      if (!select) continue;
+      select.value = prefs[key] || "auto";
+      window.CW.IconSelect?.enhance?.(select, { className: "cw-plain-select" });
     }
   }
 
@@ -1882,6 +2115,8 @@
 
   function renderNowPlaying(payload) {
     nowPlayingPayload = payload;
+    activitySpot.now = nowPlayingItem(payload);
+    paintActivity();
     const hero = $("#profile-hero");
     const layer = $("#profile-hero-now");
     const panel = $("#profile-now");
@@ -2074,7 +2309,7 @@
         const episode = `S${String(row.season).padStart(2, "0")} · E${String(row.episode).padStart(2, "0")}`;
         const label = offset === 0 ? T("common.time.today") : row.episode === 1 ? T("profile.airing.premiere") : offset === 1 ? T("common.time.tomorrow") : T("profile.airing.inDays", { count: offset });
         const key = storePosterItem({...row, type:"show", tmdb, ids:{tmdb}, episode_label:episode});
-        return window.CW.AiringCard.render(row, {image, dateHtml:time, label, openAttributes:`data-profile-poster-key="${esc(key)}"`, ariaLabel:`${date.toLocaleDateString((window.CW?.I18n || window.__cwI18n)?.locale)}: ${row.title}, ${episode}`});
+        return window.CW.AiringCard.render(row, {image, dateHtml:time, label, openAttributes:`data-profile-poster-key="${esc(key)}"`, ariaLabel:`${profileDateTime.format(new Date(`${iso}T00:00:00Z`), { timeZone: "UTC", day: "numeric", month: "numeric", year: "numeric" })}: ${row.title}, ${episode}`});
       }).join("");
       return `<div class="trk-calendar-day${rows.length ? " has-releases" : ""}${offset === 0 ? " is-today" : ""}" data-calendar-date="${iso}" style="--calendar-releases:${Math.max(1, counts.reduce((sum, n) => sum + n, 0))};--calendar-empty-days:${counts.filter(n => !n).length}">${cards || time + (offset === 0 ? `<span class="trk-calendar-today">${TH("common.time.today")}</span>` : "")}</div>`;
     }).join("");
@@ -2113,6 +2348,7 @@
 
   function renderOverview(payload = {}) {
     overviewPayload = payload;
+    if (activitySpot.fallback) paintActivity();
     renderHubReviews();
     prunePosterItems();
     const widgets = payload.widgets || {};
@@ -2175,7 +2411,7 @@
       api(`/api/dashboard/widgets?${widgetParams.toString()}`).then(value => {
         if (!value?.not_modified) update("widgets", value);
       }),
-      api(`/api/state/wall?limit=${mobilePaging.matches ? 10 : 8}`).then(value => update("wall", value)),
+      api(`/api/state/wall?limit=${mobilePaging.matches ? 10 : 8}&hub=1`).then(value => update("wall", value)),
       api("/api/status").then(value => update("status", value)),
       refreshOverviewProgress(current, update, force),
     ]);
@@ -2440,10 +2676,14 @@
     grid?.classList.toggle("has-selection", collectionState.selected.size > 0);
     if (!bar) return;
     bar.hidden = collectionState.selected.size === 0;
+    const copy = bar.querySelector("[data-collection-copy]");
+    if (copy) copy.hidden = collectionState.shelf !== "synced";
     const label = bar.querySelector("[data-collection-count]");
     if (label && collectionState.selected.size) label.textContent = numberFmt.format(collectionState.selected.size);
     window.CW?.SelectionBar?.update(bar, collectionState.selected.size);
   }
+
+  recordSelectAll.set("collection", { total: () => collectionState.total, ready: () => collectionSelectable() && collectionState.shelf === "synced" && collectionState.total > 0, searching: () => !!String(collectionState.search || "").trim(), run: () => selectCollection("all") });
 
   async function selectCollection(mode) {
     if (!collectionSelectable()) return;
@@ -2476,6 +2716,29 @@
     syncCollectionSelection();
   }
 
+  async function fetchCollectionSelection(search = collectionState.search) {
+    const params = new URLSearchParams({ type: collectionState.type, provider: collectionState.provider, search, sort: collectionState.sort, page: "1", page_size: "1", include_keys: "true" });
+    const data = await api(`/api/profile/collection?${params.toString()}`);
+    return (Array.isArray(data.selection) ? data.selection : []).map(selectionFields);
+  }
+
+  function copyCollectionSelection() {
+    if (!collectionSelectable() || !collectionState.selected.size || collectionState.shelf !== "synced") return;
+    copyInQuickAdd({
+      kind: "collection",
+      lookup: fetchCollectionSelection,
+      selected: collectionState.selected,
+      sync: syncCollectionSelection,
+      entries: [...collectionState.selected.values()],
+      knows: (row) => collectionState.accounts.some((account) => String(account?.provider || "").toLowerCase() === String(row.provider || "").toLowerCase()),
+      clearSelection: () => {
+        collectionState.selected.clear();
+        syncCollectionSelection();
+      },
+      reload: () => loadCollection({ quiet: true }),
+    });
+  }
+
   function removeCollectionSelection() {
     if (!collectionSelectable() || !collectionState.selected.size) return;
     removeInQuickAdd({
@@ -2504,7 +2767,7 @@
     const parsed = Date.parse(raw.length <= 10 ? raw + "T00:00:00Z" : raw);
     if (!Number.isFinite(parsed)) return "";
     try {
-      return new Intl.DateTimeFormat((window.CW?.I18n || window.__cwI18n)?.locale || window.__CW_LOCALE || navigator.language || undefined, { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" }).format(new Date(parsed));
+      return profileDateTime.format(new Date(parsed), { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" });
     } catch {
       return "";
     }
@@ -3088,6 +3351,7 @@
     renderCollectionPager(data);
     collectionState.accounts = Array.isArray(data.providers) ? data.providers : [];
     hubSide()?.listChanged("collection");
+    $("#profile-panel-collection")?.dispatchEvent(new CustomEvent("cw:records-loaded"));
   }
 
   function syncCollectionTrackerFilters() {
@@ -3345,6 +3609,7 @@
         return;
       }
       if (event.target?.closest?.("[data-collection-remove]")) removeCollectionSelection();
+      if (event.target?.closest?.("[data-collection-copy]")) copyCollectionSelection();
     });
     collectionPanel?.addEventListener("change", (event) => {
       const box = event.target?.closest?.("[data-collection-select-item]");
@@ -3443,7 +3708,7 @@
 
   const TIMELINE_ZOOM_STEPS = accountPage ? [] : window.CW.MonthBar.ZOOM_STEPS;
   const TIMELINE_PAGE_SIZES = [24, 48, 96];
-  const TIMELINE_COVERAGE = ["partial", "full", "mismatch"];
+  const TIMELINE_COVERAGE = ["partial", "full", "mismatch", "acknowledged"];
 
   const timelineFormatter = (options) => {
     return (epoch) => (epoch ? profileDateTime.format(new Date(epoch * 1000), options) : "");
@@ -3555,7 +3820,7 @@
   function timelineChipTitle(ref, role, rating = null) {
     const name = visibleProviderLabel(ref.provider) || ref.provider;
     const label = String(ref.instance || "default").toLowerCase() === "default" ? name : `${name} (${ref.instance})`;
-    const verbs = { present: "profile.chips.on", missing: "profile.chips.notOn", source: "profile.chips.playedOn", sink: "profile.chips.sentTo" };
+    const verbs = { present: "profile.chips.on", missing: "profile.chips.notOn", acknowledged: "profile.chips.reviewed", source: "profile.chips.playedOn", sink: "profile.chips.sentTo" };
     return `${verbs[role] ? T(verbs[role], { name: label }) : label}${rating != null ? ` · ${rating}/10` : ""}`.trim();
   }
 
@@ -3616,7 +3881,7 @@
   }
 
   function timelineChipEntry(ref, role, options = {}) {
-    return { html: timelineProviderChip(ref, role, options), title: timelineChipTitle(ref, role, options.rating ?? null), missing: role === "missing" };
+    return { html: timelineProviderChip(ref, role, options), title: timelineChipTitle(ref, role, options.rating ?? null), missing: role === "missing" || role === "acknowledged" };
   }
 
   function timelineProviderChip(ref, role, options = {}) {
@@ -3637,15 +3902,17 @@
   function timelineCoverage(item, withRatings = false, action = false) {
     const present = timelineEndpoints(item?.present);
     const missing = timelineEndpoints(item?.missing);
-    const total = present.length + missing.length;
+    const reviewed = timelineEndpoints(item?.acknowledged);
+    const total = present.length + missing.length + reviewed.length;
     const comparable = item?.coverage_comparable !== false;
     const actionable = action && comparable;
-    const full = comparable && total > 0 && !missing.length;
+    const full = comparable && total > 0 && !missing.length && !reviewed.length;
     const conflict = withRatings && item?.agree === false;
     const adjusted = withRatings && !conflict && item?.rating_adjusted === true;
     const chips = providerChipStrip(present
       .map((ref) => timelineChipEntry(ref, "present", { action: actionable, ...(withRatings ? { rating: ref.rating } : {}) }))
-      .concat(missing.map((ref) => timelineChipEntry(ref, "missing", { action: actionable }))), "cw-hist-provider");
+      .concat(missing.map((ref) => timelineChipEntry(ref, "missing", { action: actionable })))
+      .concat(reviewed.map((ref) => timelineChipEntry(ref, "acknowledged", { action: actionable }))), "cw-hist-provider");
     const coverage = full
       ? (total === 1 ? T("profile.coverage.onOne") : T("profile.coverage.onEvery"))
       : T("profile.coverage.onOf", { count: present.length, total });
@@ -3773,6 +4040,8 @@
     const show = !!cwTracker && canWriteRecords();
     document.querySelectorAll("[data-hub-bulk-status]").forEach((bulk) => { bulk.hidden = !show; });
     document.querySelectorAll(".cw-hub-records [data-hub-accounts]").forEach((gear) => { gear.hidden = !canWriteRecords(); });
+    const fixTool = document.getElementById("tab-fix_match");
+    if (fixTool) fixTool.hidden = !canWriteRecords();
     const tools = show || !!(cwTracker && (cwTracker.month_review || cwTracker.wrapped));
     const choices = cwTracker?.instances || [];
     const end = document.querySelector("[data-hub-tabbar-end]");
@@ -3921,7 +4190,7 @@
       if (name === "automation") tools.openTrackerAutomation({ instance: cwTracker.instance, onChanged: refreshActiveHub });
       if (name === "cleanup") {
         const ref = { provider: "CROSSWATCH", instance: cwTracker.instance };
-        const fixMatch = canWriteRecords() ? (feature, record, reload) => openFixMatch(feature, record, ref, async () => { await refreshActiveHub(); await reload(); }) : null;
+        const fixMatch = canWriteRecords() ? (feature, record, reload) => openFixMatch(feature, record, [ref], async () => { await refreshActiveHub(); await reload(); }) : null;
         tools.openTrackerCleanup({ instance: cwTracker.instance, onChanged: refreshActiveHub, toast, fixMatch });
       }
     } catch (error) {
@@ -4547,6 +4816,91 @@
     } });
   }
 
+  function copyItemFor(kind) {
+    return (entry) => {
+      const { key, ...item } = removalItem(entry);
+      const epoch = Number(entry.sort_epoch) || 0;
+      if (kind === "history" && epoch > 0) item.watched_at = new Date(epoch * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
+      if (kind === "ratings" && entry.rating != null && entry.rating !== "") item.rating = Number(entry.rating);
+      return item;
+    };
+  }
+
+  const fixableEntry = (kind, item) => !!ORIGIN_FEATURES[kind] && kind !== "playback" && item?.episodes_watched == null && !String(item?.key || "").startsWith("scrobble:");
+  const fixTitles = (...rows) => [...new Set(rows.map((row) => String(row?.series_title || row?.show_title || row?.title || "").trim()).filter(Boolean))];
+
+  function refreshPicked(selected, rows, fixed = [], before = null) {
+    const fresh = new Map(rows.filter((entry) => entry?.key).map((entry) => [String(entry.key), entry]));
+    const fixedKeys = fixed.map((entry) => String(entry?.key || "")).filter((key) => selected.has(key));
+    const touched = [...selected.keys()].filter((key) => (before ? before.has(key) : fixedKeys.includes(key)));
+    const slot = (entry) => `${entry?.season ?? ""}:${entry?.episode ?? ""}`;
+    const open = new Set(touched.filter((key) => !fresh.has(key)).map((key) => slot(selected.get(key))));
+    touched.forEach((key) => (fresh.has(key) ? selected.set(key, fresh.get(key)) : selected.delete(key)));
+    if (before) for (const [key, entry] of fresh) if (!before.has(key) && !selected.has(key) && open.has(slot(entry))) { selected.set(key, entry); open.delete(slot(entry)); }
+    return { entries: [...selected.values()], lost: open.size > 0 };
+  }
+
+  function copyInQuickAdd({ kind, entries, missing = "", straight = false, knows = () => false, clearSelection, reload, refresh = null, lookup = null, selected = null, sync = null }) {
+    let items = entries.filter(removableEntry);
+    if (!items.length) return void toast(T("profile.remove.empty.nothingText"), true);
+    if (typeof window.openManualWatchedModal !== "function") return;
+    const held = (entry, row) => (entry.present || []).some((ref) => String(ref.provider || "").toUpperCase() === String(row.provider || "").toUpperCase() && String(ref.instance || "default") === String(row.instance || "default"));
+    let fix = null;
+    const search = async (titles) => (await Promise.all(titles.map((title) => lookup(title)))).flat();
+    const refreshRows = refresh ? async (fixed) => (items = (await refresh(fixed)).filter(removableEntry))
+      : lookup && selected ? async (fixed) => {
+        const current = fix;
+        fix = null;
+        const { entries: rows, lost } = refreshPicked(selected, await search(fixTitles(fixed[0], current?.corrected)), fixed, current?.before || null);
+        sync?.();
+        if (lost) toast(T("profile.fixMatch.leftCopy"), true);
+        return (items = rows.filter(removableEntry));
+      } : null;
+    const sendItem = copyItemFor(kind);
+    const picks = new Map();
+    void window.openManualWatchedModal({ mode: "rows", rowsCtx: {
+      state: { kind },
+      operation: "add",
+      source: "hub",
+      onlyMissing: true,
+      dates: kind === "history",
+      preselect: missing ? [missing] : null,
+      skipWhere: straight && !!missing,
+      missingCount: (row) => (knows(row) ? items.filter((entry) => !held(entry, row)).length : null),
+      selectedRowsForSend: (operation = "add") => (operation === "add" ? items : []),
+      rowToSendItem: (entry, target = null) => {
+        const sent = sendItem(entry);
+        const fixed = target?.provider ? picks.get(`${target.provider}:${target.instance || "default"}|${String(entry?.key || "")}`) : null;
+        if (!fixed || !sent) return sent;
+        const out = { ...sent };
+        for (const field of ["type", "title", "year", "series_title", "show_title", "season", "episode", "ids", "show_ids"]) if (fixed[field] != null) out[field] = fixed[field];
+        return out;
+      },
+      fetchJSON: removalFetch,
+      clearSelection,
+      fixMissing: ORIGIN_FEATURES[kind] && canWriteRecords() ? (entry, target, done, siblings = []) => {
+        void openTargetFix(kind, entry, target, async () => { await reload?.(); await done?.(); }, (fixes) => fixes.forEach(([row, picked]) => picks.set(`${target.provider}:${target.instance || "default"}|${String(row?.key || "")}`, picked)), siblings);
+      } : null,
+      fixMatch: ORIGIN_FEATURES[kind] && canWriteRecords() && refreshRows ? (entry, refs, done) => {
+        fix = null;
+        void openFixMatch(kind, entry, refs, async () => { await reload?.(); await done?.(); }, async (corrected) => {
+          fix = { corrected, before: null };
+          if (!lookup) return;
+          try {
+            fix.before = new Set((await search(fixTitles(entry, corrected))).map((row) => String(row?.key || "")));
+          } catch {}
+        });
+      } : null,
+      canFixMatch: (entry) => fixableEntry(kind, entry),
+      refreshRows,
+      loadState: async () => {
+        invalidateLists();
+        hubSide()?.refresh();
+        await reload?.();
+      },
+    } });
+  }
+
   function createMonthBar(options) {
     const monthFmt = timelineFormatter({ month: "long", year: "numeric", timeZone: "UTC" });
     return window.CW.MonthBar.create({ ...options, monthLabel: (year, month) => monthFmt(Date.UTC(year, month - 1, 1) / 1000) });
@@ -4572,6 +4926,7 @@
     const chips = [
       ...timelineEndpoints(raw.present).map((ref) => timelineChipEntry(ref, "present", { action, rating: tab === "ratings" ? ref.rating : null })),
       ...timelineEndpoints(raw.missing).map((ref) => timelineChipEntry(ref, "missing", { action })),
+      ...timelineEndpoints(raw.acknowledged).map((ref) => timelineChipEntry(ref, "acknowledged", { action })),
     ];
     return chips.length ? { html: providerChipStrip(chips, "cw-hist-provider") } : null;
   }
@@ -4647,56 +5002,209 @@
     window.setTimeout(() => openCardActions(anchor, refs.map((ref) => ({ label: accountName(ref), icon: "account_circle", run: () => void showOrigin(tab, item, ref) })), { title: T("editor.table.origin") }), 0);
   }
 
-  async function openFixMatch(kind, item, ref, reload) {
-    const feature = ORIGIN_FEATURES[kind];
-    const original = originItem(item);
-    const base = { provider: ref.provider, instance: ref.instance, feature, original };
-    try {
-      const found = await post("/api/profile/fix-match", { ...base, action: "locate" });
-      const reference = { provider: ref.provider, instance: ref.instance, pair_id: "", feature, key: found.key, original: found.item };
-      const request = (action, extra = {}, options = {}) => api("/api/editor/mapping", { ...options, method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...reference, action, ...extra }) });
-      const version = encodeURIComponent(hubAssetVersion || window.APP_VERSION || "1");
-      if (!document.querySelector('link[href*="/assets/css/interactive-sync.css"]')) {
-        const style = document.createElement("link");
-        style.rel = "stylesheet";
-        style.href = `/assets/css/interactive-sync.css?v=${version}`;
-        document.head.append(style);
+  const fixMatchError = (errors) => {
+    const other = errors.find((error) => error?.message !== "not_found");
+    toast(other ? other.message || T("common.status.failed") : T("profile.fixMatch.notFound"), true);
+  };
+
+  async function openFixMatch(kind, item, refs, reload, beforeSave = null) {
+    const errors = [];
+    for (const ref of refs) {
+      try {
+        return (await prepareFixMatch(kind, item, refs, reload, ref, beforeSave))();
+      } catch (error) {
+        errors.push(error);
       }
-      const { openMappingWorkspace } = await import(`/assets/js/interactive-sync-mapping.js?v=${version}`);
-      const context = await request("catalogs");
-      openMappingWorkspace({
-        rows: [context.row], total: 1, standalone: true, staged: true, direct: true,
-        scope: "shared", scopes: [{ id: "shared", label: T("editor.mapping.everySync") }],
-        mappingApi: {
-          catalogs: async () => context,
-          search: (_row, q, catalog, options) => request("search", { q, catalog }, options),
-          episodes: (edits, options) => request("episodes", { item: edits[0].item }, options),
-          parts: (_row, simklId, options) => request("parts", { simkl_id: simklId }, options),
-          save: async (edits) => {
-            const prepared = await request("prepare", { item: edits[0].item });
-            const result = await post("/api/profile/fix-match", { ...base, action: "save", item: prepared.item });
-            toast(T("profile.fixMatch.saved", { count: Number(result.count) || 1 }));
-            invalidateLists();
-            hubSide()?.refresh();
-            await reload?.();
-            return prepared;
-          },
-        },
-      });
+    }
+    if (errors.length) fixMatchError(errors);
+  }
+
+  async function openTargetFix(kind, item, target, reload, picked, siblings = []) {
+    try {
+      return (await prepareFixMatch(kind, item, [target], reload, target, null, picked, siblings))();
     } catch (error) {
-      toast(error?.message === "not_found" ? T("profile.fixMatch.notFound") : error?.message || T("common.status.failed"), true);
+      fixMatchError([error]);
     }
   }
 
-  function fixMatchEntry(kind, item, anchor, reload) {
-    if (!ORIGIN_FEATURES[kind] || kind === "playback" || item?.episodes_watched != null || String(item?.key || "").startsWith("scrobble:") || !canWriteRecords()) return [];
+  async function prepareFixMatch(kind, item, refs, reload, ref, beforeSave = null, picked = null, siblings = []) {
+    const feature = ORIGIN_FEATURES[kind];
+    const refKey = (row) => `${row.provider}:${row.instance || "default"}`;
+    const original = originItem(item);
+    const base = { provider: ref.provider, instance: ref.instance, feature, original };
+    const found = picked ? { key: String(item?.key || "hub").slice(0, 1024), item: original, pairs: [] } : await post("/api/profile/fix-match", { ...base, action: "locate" });
+    const reference = { provider: ref.provider, instance: ref.instance, pair_id: "", feature, key: found.key, original: found.item };
+    const request = (action, extra = {}, options = {}) => api("/api/editor/mapping", { ...options, method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...reference, action, ...extra }) });
+    const version = encodeURIComponent(hubAssetVersion || window.APP_VERSION || "1");
+    if (!document.querySelector('link[href*="/assets/css/interactive-sync.css"]')) {
+      const style = document.createElement("link");
+      style.rel = "stylesheet";
+      style.href = `/assets/css/interactive-sync.css?v=${version}`;
+      document.head.append(style);
+    }
+    const { openMappingWorkspace } = await import(`/assets/js/interactive-sync-mapping.js?v=${version}`);
+    const context = await request("catalogs");
+    const pairs = Array.isArray(found.pairs) ? found.pairs : [];
+    const pairName = (id) => {
+      const pair = pairs.find((row) => row.id === id);
+      return pair ? pair.name || `${accountName(pair.source)} → ${accountName(pair.target)}` : "";
+    };
+    const scopes = picked ? [{ id: "shared", label: T("profile.fixMatch.targetScope", { name: accountName(ref) }) }] : [{ id: "shared", label: T("editor.mapping.everySync") }, ...pairs.map((pair) => ({ id: pair.id, label: T("profile.fixMatch.onlyPair", { pair: pairName(pair.id) }) }))];
+    return () => openMappingWorkspace({
+      rows: [context.row], total: 1, standalone: true, staged: true, direct: true, onSaved() {}, onClose() {},
+      accounts: {
+        active: refKey(ref),
+        items: refs.map((row) => ({ id: refKey(row), label: accountName(row), logo: providerLogo(row.provider) })),
+        pick: async (id) => {
+          const next = refs.find((row) => refKey(row) === id);
+          if (!next) return null;
+          try {
+            return await prepareFixMatch(kind, item, refs, reload, next, beforeSave);
+          } catch (error) {
+            fixMatchError([error]);
+            return null;
+          }
+        },
+      },
+      scope: "shared", scopes,
+      scopeNote: (value) => (picked ? [T("profile.fixMatch.noteTarget", { name: accountName(ref) }), siblings.length ? T("profile.fixMatch.alsoEpisodes", { count: siblings.length }) : ""].filter(Boolean).join(" ") : value === "shared" ? T("profile.fixMatch.noteShared", { name: accountName(ref) }) : T("profile.fixMatch.notePair", { pair: pairName(value) })),
+      mappingApi: {
+        catalogs: async () => context,
+        search: (_row, q, catalog, options) => request("search", { q, catalog }, options),
+        episodes: (edits, options) => request("episodes", { item: edits[0].item }, options),
+        parts: (_row, simklId, options) => request("parts", { simkl_id: simklId }, options),
+        save: async (edits, scope) => {
+          const prepared = await request("prepare", { item: edits[0].item });
+          if (picked) {
+            const edit = edits[0].item;
+            const shift = (field) => Number(edit[field]) - Number(original[field]);
+            const grouped = edit.type === "episode" && original.type === "episode" && edit.show_ids && Object.keys(edit.show_ids).length && shift("season") === 0 && Number.isFinite(shift("episode"));
+            const showLevel = Object.fromEntries(Object.entries(edit).filter(([field]) => field !== "ids"));
+            const more = grouped ? siblings.filter((row) => !shift("episode") || Number(row.season) === Number(original.season))
+              .map((row) => ({ row, original: originItem(row), item: { ...showLevel, ids: {}, season: Number(row.season), episode: Number(row.episode) + shift("episode") } }))
+              .filter(({ item: next }) => Number.isInteger(next.season) && next.season >= 0 && Number.isInteger(next.episode) && next.episode >= 1) : [];
+            const result = await post("/api/profile/fix-match", { ...base, action: "save_target", item: prepared.item, more: more.map(({ original: from, item: to }) => ({ original: from, item: to })) });
+            const saved = Array.isArray(result.pairs) ? result.pairs : [];
+            picked([[item, prepared.item], ...more.map(({ row, item: to }) => [row, to])]);
+            toast(saved.length ? T("profile.fixMatch.savedTarget", { pairs: saved.join(", ") }) : T("profile.fixMatch.savedCopyOnly", { name: accountName(ref) }));
+            await reload?.();
+            return prepared;
+          }
+          await beforeSave?.(prepared.item);
+          const result = await post("/api/profile/fix-match", { ...base, action: "save", item: prepared.item, pair_id: scope && scope !== "shared" ? scope : "" });
+          toast(T("profile.fixMatch.saved", { count: Number(result.count) || 1 }));
+          invalidateLists();
+          hubSide()?.refresh();
+          await reload?.();
+          return prepared;
+        },
+      },
+    });
+  }
+
+  function fixMatchEntry(kind, item, reload) {
+    if (!fixableEntry(kind, item) || !canWriteRecords()) return [];
     const refs = itemAccounts(kind, item);
     if (!refs.length) return [];
-    const run = () => {
-      if (refs.length === 1) return void openFixMatch(kind, item, refs[0], reload);
-      window.setTimeout(() => openCardActions(anchor, refs.map((ref) => ({ label: accountName(ref), icon: "account_circle", run: () => void openFixMatch(kind, item, ref, reload) })), { title: T("profile.media.fixMatch") }), 0);
-    };
-    return [{ label: T("profile.media.fixMatch"), icon: "compare_arrows", run }];
+    return [{ label: T("profile.media.fixMatch"), icon: "compare_arrows", run: () => void openFixMatch(kind, item, refs, reload) }];
+  }
+
+  const FIX_PICK_KINDS = [["history", "history", "profile.history.title", "/api/profile/history"], ["watchlist", "bookmark", "common.media.watchlist", "/api/profile/watchlist"], ["ratings", "star", "profile.ratings.title", "/api/profile/ratings"]];
+  const fixPick = { kind: "history", query: "", rows: [], status: "idle", seq: 0, timer: 0 };
+
+  function fixPickRows() {
+    if (fixPick.status === "loading") return `<p class="cw-tool-meta">${TH("profile.fixMatch.searching")}</p>`;
+    if (fixPick.status === "failed") return `<p class="cw-tool-error">${TH("common.status.failed")}</p>`;
+    if (fixPick.query.trim().length < 2) return `<p class="cw-tool-meta">${TH("profile.fixMatch.typeToSearch")}</p>`;
+    if (!fixPick.rows.length) return `<p class="cw-tool-meta">${TH("profile.fixMatch.noResults")}</p>`;
+    return `<ul class="cw-tool-rows is-boxed">${fixPick.rows.map((row, at) => {
+      const type = String(row.type || row.media_type || "").toLowerCase();
+      const sub = [type === "episode" ? episodeOf(row) : yearOf(row), itemAccounts(fixPick.kind, row).map(accountName).join(", ")].filter(Boolean).join(" · ");
+      return `<li><button type="button" class="cw-tool-row cw-fix-pick" data-fix-pick="${at}"><span class="cw-tool-row-icon"><span class="material-symbols-rounded" aria-hidden="true">${type === "movie" ? "movie" : "tv"}</span></span><span class="cw-tool-row-copy"><b class="cw-tool-row-title">${esc(titleOf(row))}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span></button></li>`;
+    }).join("")}</ul>`;
+  }
+
+  function renderFixPick(dialog) {
+    const chips = FIX_PICK_KINDS.map(([kind, iconName, label]) => `<button type="button" class="cw-tool-chip${fixPick.kind === kind ? " active" : ""}" data-fix-kind="${kind}" aria-pressed="${fixPick.kind === kind}"><span class="material-symbols-rounded" aria-hidden="true">${iconName}</span>${TH(label)}</button>`).join("");
+    const results = dialog.querySelector("[data-fix-results]");
+    if (results) {
+      dialog.querySelectorAll("[data-fix-kind]").forEach((chip) => {
+        const on = chip.dataset.fixKind === fixPick.kind;
+        chip.classList.toggle("active", on);
+        chip.setAttribute("aria-pressed", String(on));
+      });
+      results.innerHTML = fixPickRows();
+      return;
+    }
+    dialog.innerHTML = `<div class="cw-tool"><header class="cw-tool-head"><span class="cw-tool-icon"><span class="material-symbols-rounded" aria-hidden="true">link</span></span><span class="cw-tool-titles"><h2 id="profile-fix-pick-title" tabindex="-1">${TH("navigation.pages.fixMatch")}</h2><p>${TH("profile.fixMatch.pickIntro")}</p></span><button type="button" class="cw-tool-close" data-fix-close aria-label="${TH("common.actions.close")}" title="${TH("common.actions.close")}"><span class="material-symbols-rounded" aria-hidden="true">close</span></button></header><div class="cw-tool-body"><div class="cw-tool-chips">${chips}</div><label class="cw-tool-search"><span class="material-symbols-rounded" aria-hidden="true">search</span><input type="search" data-fix-query value="${esc(fixPick.query)}" placeholder="${TH("profile.fixMatch.search")}" aria-label="${TH("profile.fixMatch.search")}" autocomplete="off"></label><div data-fix-results aria-live="polite">${fixPickRows()}</div></div></div>`;
+  }
+
+  async function searchFixPick(dialog) {
+    const seq = ++fixPick.seq;
+    const query = fixPick.query.trim();
+    if (query.length < 2) {
+      Object.assign(fixPick, { rows: [], status: "idle" });
+      return renderFixPick(dialog);
+    }
+    fixPick.status = "loading";
+    renderFixPick(dialog);
+    const endpoint = FIX_PICK_KINDS.find(([kind]) => kind === fixPick.kind)?.[3];
+    try {
+      const params = new URLSearchParams({ search: query, page: "1", page_size: "30" });
+      const data = await api(`${endpoint}?${params.toString()}`);
+      if (seq !== fixPick.seq) return;
+      const rows = Array.isArray(data.items) ? data.items : [];
+      Object.assign(fixPick, { status: "done", rows: rows.filter((row) => fixableEntry(fixPick.kind, row) && itemAccounts(fixPick.kind, row).length) });
+    } catch {
+      if (seq !== fixPick.seq) return;
+      Object.assign(fixPick, { status: "failed", rows: [] });
+    }
+    renderFixPick(dialog);
+  }
+
+  function openFixMatchPicker() {
+    if (accountPage || !canWriteRecords()) return;
+    let dialog = document.getElementById("profile-fix-pick");
+    if (!dialog) {
+      dialog = document.createElement("dialog");
+      dialog.id = "profile-fix-pick";
+      dialog.className = "cw-hub-tool-dialog cw-fix-pick-dialog";
+      dialog.setAttribute("aria-labelledby", "profile-fix-pick-title");
+      document.body.append(dialog);
+      dialog.addEventListener("click", (event) => {
+        const target = event.target;
+        if (target === dialog || target.closest("[data-fix-close]")) return void dialog.close();
+        const chip = target.closest("[data-fix-kind]");
+        if (chip && chip.dataset.fixKind !== fixPick.kind) {
+          fixPick.kind = chip.dataset.fixKind;
+          return void searchFixPick(dialog);
+        }
+        const pick = target.closest("[data-fix-pick]");
+        const row = pick ? fixPick.rows[Number(pick.dataset.fixPick)] : null;
+        if (!row) return;
+        dialog.close();
+        void openFixMatch(fixPick.kind, row, itemAccounts(fixPick.kind, row), () => refreshActiveHub());
+      });
+      dialog.addEventListener("input", (event) => {
+        if (!event.target.matches("[data-fix-query]")) return;
+        fixPick.query = event.target.value || "";
+        clearTimeout(fixPick.timer);
+        fixPick.timer = window.setTimeout(() => void searchFixPick(dialog), 250);
+      });
+    }
+    renderFixPick(dialog);
+    if (!dialog.open && !window.CW?.MobileUI?.openDialog?.(dialog)) dialog.showModal();
+    dialog.querySelector("[data-fix-query]")?.focus();
+  }
+
+  if (!accountPage) {
+    window.cwOpenFixMatchPicker = openFixMatchPicker;
+    const params = new URLSearchParams(window.location.search);
+    if (params.has("fix-match")) {
+      params.delete("fix-match");
+      window.history.replaceState(null, "", `${window.location.pathname}${params.size ? `?${params}` : ""}${window.location.hash}`);
+      window.setTimeout(openFixMatchPicker, 0);
+    }
   }
 
   const originEntry = (tab, item, anchor) => (originRefs(tab, item).length ? [{ label: T("editor.table.origin"), icon: "alt_route", run: () => openOrigin(tab, item, anchor) }] : []);
@@ -4716,10 +5224,35 @@
     window.CW?.ShelfEditor?.open({ type: media.type === "movie" ? "movie" : "tv", id: media.tmdb, title: media.title, year: media.year || "", ids: { tmdb: media.tmdb }, canEdit: canWriteRecords() });
   }
 
+  const REVIEW_SOURCES = { history: "synced", ratings: "ratings", watchlist: "watchlist" };
+
+  async function reviewGaps({ kind, keys, endpoint = "", undo = false, reload }) {
+    try {
+      const result = await post("/api/profile/history/acknowledge", { source: REVIEW_SOURCES[kind], keys, ...(endpoint ? { endpoint } : {}), ...(undo ? { undo: true } : {}) });
+      toast(T(undo ? "profile.review.undone" : "profile.review.done", { count: Number(result.count) || 0 }));
+      invalidateLists();
+      hubSide()?.refresh();
+      await reload?.();
+    } catch (error) {
+      toast(error?.message || T("common.status.failed"), true);
+    }
+  }
+
+  function reviewEntries(kind, item, { reload, only = "" } = {}) {
+    if (!REVIEW_SOURCES[kind] || !item?.key || String(item.key).startsWith("scrobble:") || item.coverage_comparable === false || !canWriteRecords()) return [];
+    const missing = timelineEndpoints(item.missing).filter((ref) => !only || `${ref.provider}:${ref.instance}` === only);
+    const reviewed = timelineEndpoints(item.acknowledged);
+    const names = (refs) => refs.map(accountName).join(", ");
+    return [
+      ...(missing.length ? [{ label: T("profile.review.mark", { names: names(missing) }), icon: "notifications_off", run: () => void reviewGaps({ kind, keys: [item.key], endpoint: only, reload }) }] : []),
+      ...(reviewed.length ? [{ label: T("profile.review.unmark", { names: names(reviewed) }), icon: "notifications_active", run: () => void reviewGaps({ kind, keys: [item.key], undo: true, reload }) }] : []),
+    ];
+  }
+
   function hubCardEntries(kind, item, card, options = {}) {
     const anchor = options.anchor || card?.querySelector(".cw-card-actions");
     const entries = hubCardBaseEntries(kind, item, card, options);
-    const fix = anchor ? fixMatchEntry(kind, item, anchor, options.reload) : [];
+    const fix = [...(anchor ? fixMatchEntry(kind, item, options.reload) : []), ...reviewEntries(kind, item, options)];
     if (fix.length) {
       const at = entries.findIndex((entry) => entry.danger);
       entries.splice(at < 0 ? entries.length : at, 0, ...fix);
@@ -4815,6 +5348,8 @@
     const selectionKey = (item) => String(item?.key || "");
     const selectionEntry = selectionFields;
     bulkSelections.set(`profile-${cfg.key}-bulk`, { entries: () => [...state.selected.values()], reload: () => load({ quiet: true }) });
+    const copyable = () => selectable() && !!meta().coverage && !!meta().removeKind;
+    recordSelectAll.set(cfg.key, { total: () => state.total, ready: () => copyable() && state.total > 0, searching: () => !!state.search.trim(), run: () => selectResults("all") });
 
     function savePrefs() {
       try {
@@ -4847,7 +5382,7 @@
         anchor: node.hidden ? node.closest(".cw-provider-strip")?.querySelector("[data-provider-overflow]") || node : node,
         feature,
         item: entry,
-        refs: { present: timelineEndpoints(item.present), missing: timelineEndpoints(item.missing) },
+        refs: { present: timelineEndpoints(item.present), missing: timelineEndpoints([...(item.missing || []), ...(item.acknowledged || [])]) },
         focus: node.dataset.iaRef ? { provider, instance: instance.join(":") || "default" } : null,
         rating: item.rating,
         epoch: feature === "history" ? epochOf(item.sort_epoch) : 0,
@@ -5019,6 +5554,15 @@
       if (!bar) return;
       const remove = bar.querySelector("[data-timeline-remove]");
       if (remove) remove.disabled = state.removingLog;
+      const copy = bar.querySelector("[data-timeline-copy]");
+      if (copy) copy.hidden = !copyable();
+      const review = bar.querySelector("[data-timeline-review]");
+      if (review) {
+        const undo = state.coverage === "acknowledged";
+        review.hidden = !copyable() || !(undo || state.missing);
+        review.querySelector(".material-symbols-rounded").textContent = undo ? "notifications_active" : "notifications_off";
+        review.querySelector("[data-review-label]").textContent = T(undo ? "profile.selection.undoReview" : "profile.selection.markReviewed");
+      }
       if (!selectable()) {
         state.selected.clear();
         bar.hidden = true;
@@ -5081,6 +5625,65 @@
         state.removingLog = false;
         syncSelection();
       }
+    }
+
+    function reviewSelected() {
+      if (!copyable() || !state.selected.size || !(state.missing || state.coverage === "acknowledged")) return;
+      void reviewGaps({
+        kind: cfg.key,
+        keys: [...state.selected.keys()],
+        endpoint: state.missing,
+        undo: state.coverage === "acknowledged",
+        reload: () => {
+          state.selected.clear();
+          syncSelection();
+          return load({ quiet: true });
+        },
+      });
+    }
+
+    async function fetchSelection(search = state.search) {
+      const params = baseParams();
+      params.set("search", search);
+      params.set("page", "1");
+      params.set("page_size", "1");
+      params.set("include_keys", "true");
+      const data = await api(`${cfg.endpoint}?${params.toString()}`);
+      return (Array.isArray(data.selection) ? data.selection : []).map(selectionEntry);
+    }
+
+    function copySelected(refresh = null, straight = false) {
+      if (!copyable() || !state.selected.size) return;
+      copyInQuickAdd({
+        refresh,
+        lookup: refresh ? null : fetchSelection,
+        selected: state.selected,
+        sync: syncSelection,
+        kind: meta().removeKind,
+        entries: [...state.selected.values()],
+        missing: state.missing,
+        straight,
+        knows: (row) => state.endpoints.some((ref) => String(ref.provider).toUpperCase() === String(row.provider || "").toUpperCase() && String(ref.instance || "default") === String(row.instance || "default")),
+        clearSelection: () => {
+          state.selected.clear();
+          syncSelection();
+        },
+        reload: () => load({ quiet: true }),
+      });
+    }
+
+    async function copyMissing(value) {
+      if (!copyable() || !value) return;
+      if (state.missing !== value) setCoverage(`missing:${value}`);
+      state.selected.clear();
+      await selectResults("all");
+      copySelected(async () => {
+        const entries = await fetchSelection();
+        state.selected.clear();
+        entries.forEach((entry) => { if (entry?.key) state.selected.set(String(entry.key), entry); });
+        syncSelection();
+        return [...state.selected.values()];
+      }, true);
     }
 
     function removeSelected() {
@@ -5475,6 +6078,7 @@
         state.months = Array.isArray(data.months) ? data.months : [];
         renderTimeline(state.months);
         hubSide()?.listChanged(cfg.key, String(data.version || ""), state.source);
+        panel()?.dispatchEvent(new CustomEvent("cw:records-loaded"));
       }, host);
       if (host && !quiet && !snapshot.restored) {
         timelineImages.release(host);
@@ -5562,6 +6166,8 @@
         item: (key) => state.items.find((row) => selectionKey(row) === key),
         model: sideModel,
         filter: sideFilter,
+        canCopy: copyable,
+        copyMissing: (value) => void copyMissing(value),
         reload: () => load({ quiet: true }),
         rowAction: (node, key) => openItemActions(node, [...(q("list")?.querySelectorAll("article[data-timeline-key]") || [])].find((card) => card.dataset.timelineKey === key)),
       });
@@ -5580,7 +6186,7 @@
             return load({ quiet: true });
           };
           openCardActions(routeActions, [
-            ...hubCardEntries(state.source === "scrobble" ? "scrobble" : cfg.key, item, card, { reload, anchor: routeActions, manage: itemActions() ? () => openItemActions(routeActions, card) : null }),
+            ...hubCardEntries(state.source === "scrobble" ? "scrobble" : cfg.key, item, card, { reload, anchor: routeActions, only: state.missing, manage: itemActions() ? () => openItemActions(routeActions, card) : null }),
             ...(routeActions.hasAttribute("data-hub-route-actions") ? [{ label: T("profile.cards.openHistory"), icon: "history", run: () => setSource("synced") }] : []),
             ...(state.source === "scrobble" && selectable() && item?.id ? [{ label: T("profile.cards.deleteLog"), icon: "delete", danger: true, disabled:state.removingLog, run: () => void removeScrobbleLog([item]) }] : []),
           ], { title: titleOf(item), subtitle: timelineCode(item) });
@@ -5599,6 +6205,14 @@
         }
         if (target?.closest?.("[data-timeline-remove]")) {
           removeSelected();
+          return;
+        }
+        if (target?.closest?.("[data-timeline-copy]")) {
+          copySelected();
+          return;
+        }
+        if (target?.closest?.("[data-timeline-review]")) {
+          reviewSelected();
           return;
         }
         const sourceBtn = target?.closest?.("[data-timeline-source]");
@@ -6049,7 +6663,7 @@
     function paint() {
       const host = q("list");
       if (!host) return;
-      const signature = JSON.stringify([state.items, state.view, state.timeline, state.filters.sort, profileDateTime.timeZone(), profile?.preferences?.time_format, state.items.length ? "" : emptyMessage()]);
+      const signature = JSON.stringify([state.items, state.view, state.timeline, state.filters.sort, profileDateTime.timeZone(), profile?.preferences?.time_format, profile?.preferences?.date_format, state.items.length ? "" : emptyMessage()]);
       if (playbackPaint?.signature === signature && playbackPaint.node === host.firstChild) { syncSelection(); return; }
       timelineImages.release(host);
       const list = state.view === "list";
@@ -7594,7 +8208,7 @@
 
   function wirePreferences() {
     $("#profile-timezone-search")?.addEventListener("input", () => renderTimezoneOptions());
-    const inputs = [$("#profile-pref-playing-card"), $("#profile-pref-quick-add"), $("#profile-pref-timezone"), $("#profile-pref-time-format"), $("#profile-media-card"), $("#profile-pref-theme")].filter(Boolean);
+    const inputs = [$("#profile-pref-playing-card"), $("#profile-pref-quick-add"), $("#profile-pref-timezone"), $("#profile-pref-time-format"), $("#profile-pref-date-format"), $("#profile-media-card"), $("#profile-pref-theme"), ...WIDGET_DISPLAY_PREFS.map(([id]) => $(`#${id}`))].filter(Boolean);
     for (const input of inputs) {
       const isTimezone = input.id === "profile-pref-timezone";
       input.addEventListener(isTimezone ? "blur" : "change", async () => {
@@ -7612,14 +8226,16 @@
                 quick_add: $("#profile-pref-quick-add")?.checked ?? profile?.preferences?.quick_add ?? true,
                 timezone: $("#profile-pref-timezone")?.value || "auto",
                 time_format: $("#profile-pref-time-format")?.value || "auto",
+                date_format: $("#profile-pref-date-format")?.value || profile?.preferences?.date_format || "auto",
                 media_card: $("#profile-media-card")?.value || "full",
                 theme: $("#profile-pref-theme") ? $("#profile-pref-theme").value : (profile?.preferences?.theme || ""),
+                ...Object.fromEntries(WIDGET_DISPLAY_PREFS.map(([id, key]) => [key, $(`#${id}`)?.value || profile?.preferences?.[key] || "auto"])),
               },
             }),
           });
           renderProfile(data);
           toast(T("profile.settings.saved"));
-          if (input.id === "profile-pref-timezone" || input.id === "profile-pref-time-format") refreshTimeDisplays();
+          if (["profile-pref-timezone", "profile-pref-time-format", "profile-pref-date-format"].includes(input.id)) refreshTimeDisplays();
           if (input.id === "profile-pref-theme") {
             if (input.value) {
               document.documentElement.dataset.cwUserTheme = input.value;
@@ -7763,7 +8379,12 @@
       foot.append(chips);
       const popActions = document.createElement("div");
       popActions.className = "cw-hub-filteractions";
-      popActions.append(clearAll);
+      const selectAll = document.createElement("button");
+      selectAll.type = "button";
+      selectAll.className = "cw-btn cw-hub-select-all";
+      selectAll.hidden = true;
+      selectAll.addEventListener("click", () => { void recordSelectAll.get(key)?.run(); });
+      popActions.append(selectAll, clearAll);
       const layout = () => {
         if (pop.hidden || mode !== "desktop") return;
         pop.classList.remove("is-split");
@@ -7867,6 +8488,16 @@
           badge.textContent = String(entries.length);
           badge.hidden = !entries.length;
         }
+        const picker = recordSelectAll.get(key);
+        const pickable = !!picker?.ready() && (entries.length > 0 || picker.searching());
+        if (pickable) {
+          const label = picker.total() > RECORD_SELECTION_MAX ? T("profile.selection.selectFirst", { count: numberFmt.format(RECORD_SELECTION_MAX) }) : T("profile.selection.selectAllResults", { count: numberFmt.format(picker.total()) });
+          if (selectAll.textContent !== label) selectAll.textContent = label;
+        }
+        selectAll.hidden = !pickable;
+        if (mode === "mobile" && pickable && selectAll.parentElement !== chips) chips.append(selectAll);
+        else if (mode !== "mobile" && selectAll.parentElement !== popActions) popActions.prepend(selectAll);
+        if (pickable) chips.hidden = false;
         foot.hidden = chips.hidden;
         layout();
       };
@@ -7906,6 +8537,7 @@
       });
       source.addEventListener("change", () => sources.find((button) => button.dataset.timelineSource === source.value)?.click());
       panel.addEventListener("change", sync);
+      panel.addEventListener("cw:records-loaded", sync);
       const observer = new MutationObserver(sync);
       observer.observe(body, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-pressed", "data-issues", "hidden"] });
       observer.observe(pop, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-pressed", "hidden"] });
@@ -8504,7 +9136,7 @@
         anchor: node.hidden ? node.closest(".cw-provider-strip")?.querySelector("[data-provider-overflow]") || node : node,
         feature: "history",
         item: { ...selectionFields(item), tmdb: item.tmdb },
-        refs: { present: timelineEndpoints(item.present), missing: timelineEndpoints(item.missing) },
+        refs: { present: timelineEndpoints(item.present), missing: timelineEndpoints([...(item.missing || []), ...(item.acknowledged || [])]) },
         focus: node.dataset.iaRef ? { provider, instance: instance.join(":") || "default" } : null,
         rating: item.rating,
         epoch: epochOf(item.sort_epoch),

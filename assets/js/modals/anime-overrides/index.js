@@ -87,24 +87,20 @@ export default {
     let rows = [];
     let schema = { match_providers: [], target_namespaces: [], media_types: ["show", "movie"] };
     let editingId = "";
+    const picked = new Set();
     let busy = false;
     let simklReady = false;
     let findResults = [];
 
     root.innerHTML = `
-      <div class="cw-anime-overrides">
-        <div class="cx-head">
-          <div class="ao-head-left">
-            <div class="ao-head-icon"><span class="material-symbols-rounded" aria-hidden="true">rule_settings</span></div>
-            <div>
-              <div class="ao-title">${TH("modals.animeOverrides.title")}</div>
-              <div class="ao-sub">${TH("modals.animeOverrides.sub")}</div>
-            </div>
-          </div>
-          <button type="button" class="ao-close" id="ao-close" title="${TH("modals.animeOverrides.close")}" aria-label="${TH("modals.animeOverrides.close")}"><span class="material-symbols-rounded" aria-hidden="true">close</span></button>
-        </div>
+      <div class="cw-anime-overrides cw-tool">
+        <header class="cw-tool-head">
+          <span class="cw-tool-icon"><span class="material-symbols-rounded" aria-hidden="true">rule_settings</span></span>
+          <span class="cw-tool-titles"><h2>${TH("modals.animeOverrides.title")}</h2><p>${TH("modals.animeOverrides.sub")}</p></span>
+          <button type="button" class="cw-tool-close" id="ao-close" title="${TH("modals.animeOverrides.close")}" aria-label="${TH("modals.animeOverrides.close")}"><span class="material-symbols-rounded" aria-hidden="true">close</span></button>
+        </header>
 
-        <div class="ao-body cw-scrollbars">
+        <div class="cw-tool-body ao-body cw-scrollbars">
           <section class="ao-card">
             <div class="ao-card-head">
               <div>
@@ -114,14 +110,14 @@ export default {
             </div>
 
             <div class="ao-grid">
-              <label><span>${TH("modals.animeOverrides.thisIsA")}</span>
-                <select id="ao-media-type">
+              <label class="cw-tool-field"><span>${TH("modals.animeOverrides.thisIsA")}</span>
+                <select id="ao-media-type" class="cw-tool-select">
                   <option value="show">${TH("modals.animeOverrides.tvShow")}</option>
                   <option value="movie">${TH("modals.animeOverrides.movie")}</option>
                 </select>
               </label>
-              <label><span>${TH("modals.animeOverrides.nameOptional")}</span>
-                <input id="ao-title" type="text" placeholder="Dragon Ball Z" maxlength="200">
+              <label class="cw-tool-field"><span>${TH("modals.animeOverrides.nameOptional")}</span>
+                <input id="ao-title" class="cw-tool-input" type="text" placeholder="Dragon Ball Z" maxlength="200">
               </label>
             </div>
 
@@ -129,20 +125,20 @@ export default {
               <div class="ao-rule-side">
                 <div class="ao-rule-legend">${TH("modals.animeOverrides.whenItem")}</div>
                 <div class="ao-inline">
-                  <select id="ao-match-provider"></select>
-                  <input id="ao-match-id" type="text" placeholder="ID" maxlength="64">
+                  <select id="ao-match-provider" class="cw-tool-select"></select>
+                  <input id="ao-match-id" class="cw-tool-input" type="text" placeholder="ID" maxlength="64">
                 </div>
-                <label class="ao-season" id="ao-season-wrap"><span>${TH("modals.animeOverrides.season")}</span>
-                  <input id="ao-match-season" type="number" min="0" step="1" placeholder="${TH("modals.animeOverrides.any")}">
+                <label class="cw-tool-field ao-season" id="ao-season-wrap"><span>${TH("modals.animeOverrides.season")}</span>
+                  <input id="ao-match-season" class="cw-tool-input" type="number" min="0" step="1" placeholder="${TH("modals.animeOverrides.any")}">
                 </label>
               </div>
               <span class="material-symbols-rounded ao-arrow" aria-hidden="true">arrow_forward</span>
               <div class="ao-rule-side">
                 <div class="ao-rule-legend">${TH("modals.animeOverrides.treatAs")}</div>
                 <div class="ao-inline">
-                  <select id="ao-target-namespace"></select>
+                  <select id="ao-target-namespace" class="cw-tool-select"></select>
                   <div class="ao-target-id">
-                    <input id="ao-target-id" type="text" placeholder="ID" maxlength="64">
+                    <input id="ao-target-id" class="cw-tool-input" type="text" placeholder="ID" maxlength="64">
                     <button type="button" class="ao-find" id="ao-find" hidden>
                       <span class="material-symbols-rounded" aria-hidden="true">search</span>
                     </button>
@@ -162,8 +158,8 @@ export default {
                 <button type="button" class="ao-icon" id="ao-finder-close" title="${TH("modals.animeOverrides.closeLookup")}"><span class="material-symbols-rounded" aria-hidden="true">close</span></button>
               </div>
               <div class="ao-finder-search">
-                <input id="ao-finder-q" type="text" placeholder="${TH("modals.animeOverrides.searchSimkl")}" maxlength="200">
-                <button type="button" class="ao-btn" id="ao-finder-go">${TH("modals.animeOverrides.search")}</button>
+                <input id="ao-finder-q" class="cw-tool-input" type="text" placeholder="${TH("modals.animeOverrides.searchSimkl")}" maxlength="200">
+                <button type="button" class="cw-btn" id="ao-finder-go">${TH("modals.animeOverrides.search")}</button>
               </div>
               <p class="ao-finder-status" id="ao-finder-status"></p>
               <div class="ao-finder-list" id="ao-finder-list"></div>
@@ -172,22 +168,16 @@ export default {
             <div class="ao-episodes" id="ao-episodes">
               <div class="ao-rule-legend">${TH("modals.animeOverrides.episodeNumbers")}</div>
               <div class="ao-grid ao-grid-3">
-                <label><span>${TH("modals.animeOverrides.firstEpisode")}</span><input id="ao-ep-from" type="number" min="1" step="1" placeholder="1"></label>
-                <label><span>${TH("modals.animeOverrides.lastEpisode")}</span><input id="ao-ep-to" type="number" min="1" step="1" placeholder="${TH("modals.animeOverrides.openEnded")}"></label>
-                <label><span>${TH("modals.animeOverrides.countsAs")}</span><input id="ao-ep-start" type="number" min="1" step="1" placeholder="40"></label>
+                <label class="cw-tool-field"><span>${TH("modals.animeOverrides.firstEpisode")}</span><input id="ao-ep-from" class="cw-tool-input" type="number" min="1" step="1" placeholder="1"></label>
+                <label class="cw-tool-field"><span>${TH("modals.animeOverrides.lastEpisode")}</span><input id="ao-ep-to" class="cw-tool-input" type="number" min="1" step="1" placeholder="${TH("modals.animeOverrides.openEnded")}"></label>
+                <label class="cw-tool-field"><span>${TH("modals.animeOverrides.countsAs")}</span><input id="ao-ep-start" class="cw-tool-input" type="number" min="1" step="1" placeholder="40"></label>
               </div>
               <p class="ao-hint" id="ao-preview"></p>
             </div>
 
-            <label class="ao-note"><span>${TH("modals.animeOverrides.noteOptional")}</span>
-              <input id="ao-note" type="text" placeholder="${TH("modals.animeOverrides.whyRule")}" maxlength="500">
+            <label class="cw-tool-field ao-note"><span>${TH("modals.animeOverrides.noteOptional")}</span>
+              <input id="ao-note" class="cw-tool-input" type="text" placeholder="${TH("modals.animeOverrides.whyRule")}" maxlength="500">
             </label>
-
-            <div class="ao-form-actions">
-              <span class="ao-status" id="ao-status"></span>
-              <button type="button" class="ao-btn" id="ao-reset" hidden>${TH("modals.animeOverrides.cancelEdit")}</button>
-              <button type="button" class="ao-btn primary" id="ao-save">${TH("modals.animeOverrides.addRuleBtn")}</button>
-            </div>
           </section>
 
           <section class="ao-card">
@@ -197,23 +187,38 @@ export default {
                 <p>${TH("modals.animeOverrides.rulesHelp")}</p>
               </div>
               <div class="ao-tools">
-                <select id="ao-import-mode" title="${TH("modals.animeOverrides.importMode")}">
+                <select id="ao-import-mode" class="cw-tool-select" title="${TH("modals.animeOverrides.importMode")}">
                   <option value="merge">${TH("modals.animeOverrides.merge")}</option>
                   <option value="replace">${TH("modals.animeOverrides.replace")}</option>
                 </select>
-                <button type="button" class="ao-btn ao-btn-icon" id="ao-import">
+                <button type="button" class="cw-btn ao-btn-icon" id="ao-import">
                   <span class="material-symbols-rounded" aria-hidden="true">upload</span>${TH("modals.animeOverrides.import")}
                 </button>
-                <button type="button" class="ao-btn ao-btn-icon" id="ao-export">
+                <button type="button" class="cw-btn ao-btn-icon" id="ao-export">
                   <span class="material-symbols-rounded" aria-hidden="true">download</span>${TH("modals.animeOverrides.export")}
                 </button>
                 <input type="file" id="ao-file" accept="application/json,.json" hidden>
               </div>
             </div>
             <p class="ao-io-status" id="ao-io-status"></p>
+            <div class="ao-bulk" id="ao-bulk" hidden>
+              <label><input type="checkbox" id="ao-pick-all">${TH("modals.animeOverrides.selectAll")}</label>
+              <span id="ao-picked"></span>
+              <button type="button" class="cw-btn ao-btn-icon" id="ao-delete-picked" hidden>
+                <span class="material-symbols-rounded" aria-hidden="true">delete</span>${TH("modals.animeOverrides.deleteSelected")}
+              </button>
+            </div>
             <div id="ao-list" class="ao-list"></div>
           </section>
         </div>
+
+        <footer class="cw-tool-foot">
+          <div class="cw-tool-foot-start"><span class="ao-status" id="ao-status" aria-live="polite"></span></div>
+          <div class="cw-tool-foot-end">
+            <button type="button" class="cw-btn" id="ao-reset" hidden>${TH("modals.animeOverrides.cancelEdit")}</button>
+            <button type="button" class="cw-btn primary" id="ao-save">${TH("modals.animeOverrides.addRuleBtn")}</button>
+          </div>
+        </footer>
       </div>
     `;
 
@@ -353,9 +358,21 @@ export default {
       el("ao-match-id").focus();
     }
 
+    function syncPicks() {
+      $$(".ao-pick", root).forEach((box) => { box.checked = picked.has(box.closest(".ao-row")?.dataset.id); });
+      el("ao-bulk").hidden = !rows.length;
+      el("ao-pick-all").checked = !!rows.length && picked.size === rows.length;
+      el("ao-pick-all").indeterminate = !!picked.size && picked.size < rows.length;
+      el("ao-picked").textContent = picked.size ? T("modals.animeOverrides.picked", {count: picked.size}) : "";
+      el("ao-delete-picked").hidden = !picked.size;
+    }
+
     function renderList() {
       el("ao-count").textContent = rows.length ? `(${rows.length})` : "";
+      const ids = new Set(rows.map((row) => String(row.id)));
+      for (const id of [...picked]) if (!ids.has(id)) picked.delete(id);
       if (!rows.length) {
+        syncPicks();
         el("ao-list").innerHTML = `
           <div class="ao-empty">
             <span class="material-symbols-rounded" aria-hidden="true">inbox</span>
@@ -365,6 +382,7 @@ export default {
       }
       el("ao-list").innerHTML = rows.map((row) => `
         <div class="ao-row${row.enabled ? "" : " is-off"}" data-id="${esc(row.id)}">
+          <input type="checkbox" class="ao-pick" aria-label="${TH("modals.animeOverrides.selectRule", {name: row.title || row.match_id || ""})}">
           <div class="ao-row-main">
             <div class="ao-row-title">
               <span class="ao-chip">${esc(row.media_type === "movie" ? T("modals.animeOverrides.movie") : T("modals.animeOverrides.show"))}</span>
@@ -378,10 +396,11 @@ export default {
               <span class="material-symbols-rounded" aria-hidden="true">${row.enabled ? "toggle_on" : "toggle_off"}</span>
             </button>
             <button type="button" class="ao-icon" data-act="edit" title="${TH("modals.animeOverrides.edit")}"><span class="material-symbols-rounded" aria-hidden="true">edit</span></button>
-            <button type="button" class="ao-icon danger" data-act="delete" title="${TH("modals.animeOverrides.delete")}"><span class="material-symbols-rounded" aria-hidden="true">delete</span></button>
+            <button type="button" class="ao-icon is-danger" data-act="delete" title="${TH("modals.animeOverrides.delete")}"><span class="material-symbols-rounded" aria-hidden="true">delete</span></button>
           </div>
         </div>
       `).join("");
+      syncPicks();
     }
 
     async function refresh() {
@@ -413,8 +432,8 @@ export default {
             </div>
           </div>
           <div class="ao-finder-actions">
-            <button type="button" class="ao-btn" data-act="use">${TH("modals.animeOverrides.useId")}</button>
-            <button type="button" class="ao-btn primary" data-act="plan">${TH("modals.animeOverrides.buildSeasons")}</button>
+            <button type="button" class="cw-btn" data-act="use">${TH("modals.animeOverrides.useId")}</button>
+            <button type="button" class="cw-btn primary" data-act="plan">${TH("modals.animeOverrides.buildSeasons")}</button>
           </div>
         </div>
       `).join("");
@@ -610,6 +629,43 @@ export default {
         setIoStatus(T("modals.animeOverrides.importFailed", {error: String(e.message || e)}), "err");
       } finally {
         el("ao-file").value = "";
+        setBusy(false);
+      }
+    });
+
+    el("ao-list").addEventListener("change", (ev) => {
+      const box = ev.target.closest(".ao-pick");
+      const id = box?.closest(".ao-row")?.dataset.id;
+      if (!id || busy) return;
+      if (box.checked) picked.add(id); else picked.delete(id);
+      syncPicks();
+    });
+
+    el("ao-pick-all").addEventListener("change", (ev) => {
+      if (busy) return;
+      picked.clear();
+      if (ev.target.checked) rows.forEach((row) => picked.add(String(row.id)));
+      syncPicks();
+    });
+
+    el("ao-delete-picked").addEventListener("click", async () => {
+      if (busy || !picked.size) return;
+      const count = picked.size;
+      if (!(await (window.CW?.MobileUI?.ask || window.confirm)(T("modals.animeOverrides.confirmDeleteMany", {count})))) return;
+      setBusy(true);
+      try {
+        const res = await apiJson(`${API}/delete`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ids: [...picked] }),
+        });
+        if (picked.has(editingId)) resetForm();
+        picked.clear();
+        setStatus(T("modals.animeOverrides.deletedMany", {count: res.removed || 0}), "ok");
+        await refresh();
+      } catch (e) {
+        setStatus(String(e.message || e), "err");
+      } finally {
         setBusy(false);
       }
     });

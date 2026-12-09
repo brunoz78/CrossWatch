@@ -73,6 +73,7 @@ async function fixture(t, {theme = "flat-dark", width = 1600, height = 900} = {}
         json = {ok:true, items, total:items.length, page:1, page_size:48, version:state.version, counts:{all:1766, movie:302, episode:1464, ratings:{8:3}}, stats:{plays:1766, watches:1800, full:1000, partial:566, endpoints:3, mismatch:path.endsWith("ratings") ? 4 : 0},
           providers:endpoints.map(row => ({provider:row.provider, count:row.count})), endpoints:url.searchParams.get("source") === "scrobble" ? endpoints.map(({missing, ...row}) => row) : endpoints, months:[]};
         if (url.searchParams.get("source") === "scrobble") json.items = items.slice(1).map((item, index) => ({...item, key:`scrobble:${index}`, id:String(index), present:undefined, missing:undefined, source:ref("PLEX"), targets:[ref("TRAKT"), ref("SIMKL")], method:"watcher"}));
+        if (url.searchParams.get("include_keys")) json.selection = items.map(item => ({...item}));
         if (url.searchParams.get("background") === "1") json._view = {ready:true, refreshing:false, building:false, version:state.version, revision:state.version, updated_at:now, checked_at:Date.now() / 1000, error:null};
       }
       if (path === "/api/profile/collection") json = {ok:true, items:items.slice(1).map(item => ({...item, sources:["plex"], providers:["plex"]})), total:6, page:1, page_size:24, counts:{all:6, movie:6}, providers:[{provider:"plex", count:6}], months:[]};
@@ -149,6 +150,39 @@ test("the account list filters on an account and on what is missing there", asyn
   await off;
   assert.equal("missing" in last("/api/profile/history"), false);
   assert.equal(await panel.locator(".cw-hist-card").count(), items.length);
+});
+
+test("the fix icon on a Missing on row selects what is missing there and opens Copy to for that account", async t => {
+  const {page, side, state} = await fixture(t);
+  const tool = side.getByRole("button", {name:"Fix missing titles on SIMKL", exact:true});
+  assert.equal(await tool.evaluate(node => getComputedStyle(node).opacity), "0");
+  await side.locator("li.has-tool").filter({hasText:"Missing on SIMKL"}).hover();
+  await tool.click();
+  await page.waitForFunction(() => window.calls.some(call => call.mode === "rows"));
+  const picked = state.queries.filter(query => query.path === "/api/profile/history" && query.params.include_keys);
+  assert.equal(picked.length, 1);
+  assert.equal(picked[0].params.missing, "SIMKL:default");
+  assert.equal(await page.locator("#profile-history-coverage").inputValue(), "missing:SIMKL:default");
+  const sent = await page.evaluate(() => { const ctx = window.calls.find(call => call.mode === "rows").rowsCtx; return {preselect:ctx.preselect, count:ctx.selectedRowsForSend().length}; });
+  assert.deepEqual(sent, {preselect:["SIMKL:default"], count:items.length});
+});
+
+test("an active Missing on row keeps its close mark next to the fix icon", async t => {
+  const {side} = await fixture(t);
+  const row = side.locator("li.has-tool").filter({hasText:"Missing on SIMKL"});
+  await row.locator(".cw-side-card").click();
+  await row.hover();
+  const gap = await row.evaluate(li => {
+    const card = li.querySelector(".cw-side-card");
+    const mark = getComputedStyle(card, "::after");
+    const tool = li.querySelector(".cw-side-row-tool").getBoundingClientRect();
+    const end = card.getBoundingClientRect().right - parseFloat(getComputedStyle(card).paddingRight);
+    return {pressed: card.getAttribute("aria-pressed"), mark: mark.content, opacity: mark.opacity, clear: tool.left - end};
+  });
+  assert.equal(gap.pressed, "true");
+  assert.equal(gap.mark, '"close"');
+  assert.equal(gap.opacity, "1");
+  assert.ok(gap.clear >= 0, `fix icon overlaps the close mark by ${-gap.clear}px`);
 });
 
 test("sorting and clearing filters each ask for the list once", async t => {
@@ -282,7 +316,7 @@ test("filters sit on one row, split when they need more room and hide empty type
     const pop = panel.locator(".cw-hub-filterpop");
     assert.equal(await pop.evaluate(node => node.classList.contains("is-split")), false, tab);
     assert.equal(await pop.getByRole("button", {name:/^Clear/}).count(), 0, tab);
-    assert.equal(await panel.locator(".cw-hub-filterfoot .cw-hub-filteractions>.cw-btn").count(), 1, tab);
+    assert.equal(await panel.locator(".cw-hub-filterfoot .cw-hub-filteractions>.cw-btn:not([hidden])").count(), 1, tab);
     assert.equal(await pop.locator(".cw-hub-records-chips strong").evaluateAll(nodes => nodes.some(node => node.textContent.trim() === "0")), false, tab);
   }
   await page.setViewportSize({width:1330, height:900});
@@ -501,9 +535,9 @@ test("every tab has the same small card menu and each choice opens Quick add on 
     return lastCall(page);
   };
   const expected = {
-    history:["View media details", "Log a rewatch", "Rate", "Add to watchlist", "Add to missing accounts", "Where does this come from?", "Fix match", "Remove watches"],
-    ratings:["View media details", "Rate", "Add watch", "Add to watchlist", "Add to missing accounts", "Fix match", "Remove rating"],
-    watchlist:["View media details", "Add watch", "Rate", "Add to missing accounts", "Where does this come from?", "Fix match", "Remove from watchlist"],
+    history:["View media details", "Log a rewatch", "Rate", "Add to watchlist", "Add to missing accounts", "Where does this come from?", "Fix match", "Mark missing on Plex as reviewed", "Remove watches"],
+    ratings:["View media details", "Rate", "Add watch", "Add to watchlist", "Add to missing accounts", "Fix match", "Mark missing on Plex as reviewed", "Remove rating"],
+    watchlist:["View media details", "Add watch", "Rate", "Add to missing accounts", "Where does this come from?", "Fix match", "Mark missing on Plex as reviewed", "Remove from watchlist"],
     collection:["View media details", "Add watch", "Rate", "Add to watchlist", "Add to my shelf", "Add to other accounts", "Where does this come from?", "Fix match", "Remove from collection"],
   };
   for (const [tab, labels] of Object.entries(expected)) {

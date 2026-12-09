@@ -415,7 +415,7 @@ def test_editor_send_collection_preserves_collected_at(monkeypatch) -> None:
     assert merged["items"][0]["collected_at"] == "2026-01-01T00:00:00Z"
 
 
-def test_editor_datetime_fields_use_utc() -> None:
+def test_editor_datetime_fields_use_the_shared_local_picker() -> None:
     from pathlib import Path
 
     root = Path(__file__).resolve().parents[1]
@@ -430,10 +430,12 @@ def test_editor_datetime_fields_use_utc() -> None:
     assert "editorExtraEditors.openHistoryEditor" in js
     assert "editorExtraEditors.openProgressEditor" in js
     assert "editorExtraEditors.openRatingEditor" in js
-    assert "d.getUTCFullYear()" in datetime_js
-    assert "d.getUTCHours()" in datetime_js
-    assert "new Date(Date.UTC(y, m - 1, dDay, hh, mm, 0))" in datetime_js
-    assert "Times are shown and saved in UTC." in datetime_js
+    assert 'input.type = "datetime-local";' in datetime_js
+    assert "${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T" in datetime_js
+    assert "if (original && localInput(value) === localInput(original)) return original;" in datetime_js
+    assert "date.toISOString()" in datetime_js
+    assert "getUTC" not in datetime_js
+    assert "dt.dateTimeInputToIso(dateInput.value, row.raw.watched_at)" in extra_js
     assert "function openHistoryEditor(row, anchor, displayEl, ctx = {})" in extra_js
     assert "function openProgressEditor(row, anchor, displayEl, ctx = {})" in extra_js
     assert "function updateExtraDisplay(row, el, ctx = {})" in extra_js
@@ -699,6 +701,11 @@ def test_editor_uses_page_scroll_for_table() -> None:
     assert ".cw-col-resize" in css
 
 
+def _configured_plex_and_mdblist(monkeypatch: pytest.MonkeyPatch, editor: Any) -> None:
+    real = editor._provider_configured
+    monkeypatch.setattr(editor, "_provider_configured", lambda cfg, name: name in {"PLEX", "MDBLIST"} or real(cfg, name))
+
+
 def test_connected_crosswatch_is_always_listed_even_without_synced_state(monkeypatch: pytest.MonkeyPatch) -> None:
     import api.editorAPI as editor
 
@@ -711,6 +718,7 @@ def test_connected_crosswatch_is_always_listed_even_without_synced_state(monkeyp
 
     monkeypatch.setattr(editor, "StateStore", Store)
     monkeypatch.setattr(editor, "_load_policy", lambda: {})
+    _configured_plex_and_mdblist(monkeypatch, editor)
     monkeypatch.setattr(editor, "load_config", lambda: {"crosswatch": {"connected": True, "enabled": True}})
 
     assert editor.api_editor_state_providers()["providers"] == ["MDBLIST", "PLEX", "CROSSWATCH"]
@@ -728,6 +736,7 @@ def test_disconnected_crosswatch_is_not_listed(monkeypatch: pytest.MonkeyPatch) 
 
     monkeypatch.setattr(editor, "StateStore", Store)
     monkeypatch.setattr(editor, "_load_policy", lambda: {})
+    _configured_plex_and_mdblist(monkeypatch, editor)
     monkeypatch.setattr(editor, "load_config", lambda: {"crosswatch": {"connected": False, "enabled": True}})
 
     assert editor.api_editor_state_providers()["providers"] == ["PLEX"]
@@ -745,6 +754,7 @@ def test_crosswatch_already_in_state_is_not_duplicated(monkeypatch: pytest.Monke
 
     monkeypatch.setattr(editor, "StateStore", Store)
     monkeypatch.setattr(editor, "_load_policy", lambda: {})
+    _configured_plex_and_mdblist(monkeypatch, editor)
     monkeypatch.setattr(editor, "load_config", lambda: {"crosswatch": {"connected": True, "enabled": True}})
 
     assert editor.api_editor_state_providers()["providers"] == ["CROSSWATCH", "PLEX"]
@@ -796,3 +806,21 @@ def test_other_providers_never_read_the_crosswatch_tracker(monkeypatch: pytest.M
     monkeypatch.setattr(editor, "load_sync_ops", boom)
 
     assert editor._load_state_items("history", "PLEX", "default", raw_state={}) == {}
+
+
+def test_state_providers_leave_out_providers_that_are_no_longer_configured(monkeypatch: pytest.MonkeyPatch) -> None:
+    import api.editorAPI as editor
+
+    class Store:
+        def __init__(self, base: object) -> None:
+            self.base = base
+
+        def provider_names(self) -> list[str]:
+            return ["JELLYFIN", "PLEX", "SCROB"]
+
+    monkeypatch.setattr(editor, "StateStore", Store)
+    monkeypatch.setattr(editor, "_load_policy", lambda: {"providers": {"simkl": {}}})
+    _configured_plex_and_mdblist(monkeypatch, editor)
+    monkeypatch.setattr(editor, "load_config", lambda: {})
+
+    assert editor.api_editor_state_providers()["providers"] == ["PLEX"]

@@ -126,6 +126,8 @@ function cwUiSettingsHubInit() {
     "ui_show_recent_history_widget",
     "ui_show_latest_ratings_widget",
     "ui_show_recent_scrobble_widget",
+    "ui_recent_history_display",
+    "ui_latest_ratings_display",
     "ui_recent_activity_display",
     "ui_recent_syncs_display",
     "ui_show_quick_add_desktop",
@@ -1030,6 +1032,7 @@ function cwAnimeMappingRenderStatus(st = {}) {
   const updatedCompact = _cwFormatCompactUtc(updatedAt);
 
   _cwSetChecked("anime_mapping_enabled", enabled);
+  document.getElementById("tab-anime_mappings")?.toggleAttribute("hidden", !enabled);
   _cwSetChecked("anime_mapping_auto_update", autoUpdate);
   _cwSetText("anime_mapping_dataset", dataset);
   _cwSetStat("anime_mapping_generated", updatedCompact);
@@ -2137,12 +2140,14 @@ async function loadConfig() {
       return `count:${limit}`;
     };
 
+    _setSelectValue("ui_recent_history_display", normalizeDisplay(ui.recent_history_display, 3));
+    _setSelectValue("ui_latest_ratings_display", normalizeDisplay(ui.latest_ratings_display, 3));
     _setSelectValue("ui_recent_activity_display", normalizeDisplay(ui.recent_activity_display, Number(ui.recent_activity_limit)));
     _setSelectValue("ui_recent_syncs_display", normalizeDisplay(ui.recent_syncs_display, Number(ui.recent_syncs_limit)));
 
     {
       const theme = String(ui.theme || "flat-dark").trim().toLowerCase();
-      _setSelectValue("ui_theme", (theme === "flat-light" || theme === "original") ? theme : "flat-dark");
+      _setSelectValue("ui_theme", (theme === "flat-light" || theme === "original" || theme === "auto") ? theme : "flat-dark");
       _setSelectValue("ui_media_card", ui.media_card === "compact" ? "compact" : "full");
       window.CW?.ProfileMediaModal?.setStyle?.(ui.media_card);
     }

@@ -60,7 +60,7 @@ from cw_platform.collection_media import combine_media
 from cw_platform.config_base import CONFIG as CONFIG_DIR, load_config, update_config
 from cw_platform.id_map import canonical_key
 from cw_platform.orchestrator._state_store import StateStore
-from cw_platform.profile_preferences import display_timezone
+from cw_platform.profile_preferences import WIDGET_DISPLAY_KEYS, display_timezone
 from cw_platform.user_profile_avatars import profile_avatar_url
 from cw_platform.provider_instances import instances_for_user_profile, list_user_profiles, normalize_instance_id, provider_display_key
 from api.dashboardAPI import _dashboard_widgets_version
@@ -1659,7 +1659,7 @@ def api_profile_fix_match(request: Request, payload: dict[str, Any] = Body(...))
     instance = normalize_instance_id(payload.get("instance"))
     feature = str(payload.get("feature") or "").strip().lower()
     original = payload.get("original")
-    if action not in ("locate", "save") or not provider or not isinstance(original, dict):
+    if action not in ("locate", "save", "save_target") or not provider or not isinstance(original, dict):
         return _json_error("invalid_request", 400)
     if action == "locate":
         result = hub_fix_match.locate(cfg, request, provider, instance, feature, original)
@@ -1667,7 +1667,14 @@ def api_profile_fix_match(request: Request, payload: dict[str, Any] = Body(...))
         corrected = payload.get("item")
         if not isinstance(corrected, dict):
             return _json_error("invalid_request", 400)
-        result = hub_fix_match.save(cfg, request, provider, instance, feature, original, corrected)
+        if action == "save_target":
+            more = payload.get("more")
+            extra = more if isinstance(more, list) else []
+            changes = [(original, corrected)] + [(row["original"], row["item"]) for row in extra[:500]
+                                                 if isinstance(row, dict) and isinstance(row.get("original"), dict) and isinstance(row.get("item"), dict)]
+            result = hub_fix_match.save_for_target(cfg, request, provider, instance, feature, changes)
+        else:
+            result = hub_fix_match.save(cfg, request, provider, instance, feature, original, corrected, str(payload.get("pair_id") or "")[:256])
     if isinstance(result, JSONResponse):
         return result
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
@@ -1685,7 +1692,7 @@ def api_profile_tracker_reviews(request: Request, user_profile: str = Query(""),
 @background_view
 def api_profile_airing(request: Request, day: str = Query("", max_length=10), user_profile: str = Query(""), tracker_instance: str = Query("", max_length=64)) -> JSONResponse:
     from providers.metadata._meta_TMDB import TmdbProvider
-    from services.hub_airing import airing_payload
+    from services.hub_airing import airing_payload, pair_dropped_tokens
 
     ctx = _profile_context(request)
     if isinstance(ctx, JSONResponse):
@@ -1704,7 +1711,8 @@ def api_profile_airing(request: Request, day: str = Query("", max_length=10), us
     def annotate(shows: list[dict[str, Any]]) -> None:
         hub_tracker.attach_notes(cfg, request, shows, user_profile, tracker_instance)
 
-    return JSONResponse(airing_payload(indices, cfg, provider, today, annotate), headers={"Cache-Control": "no-store"})
+    dropped = pair_dropped_tokens(cfg, CONFIG_DIR, hub_accounts.scope(cfg, _history_user_filter(cfg, profile_id), "history"))
+    return JSONResponse(airing_payload(indices, cfg, provider, today, annotate, dropped), headers={"Cache-Control": "no-store"})
 
 
 @router.get("/history")
@@ -1829,6 +1837,66 @@ def api_profile_scrobbles_remove(request: Request, payload: dict[str, Any] = Bod
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
+@router.post("/history/acknowledge")
+def api_profile_history_acknowledge(request: Request, payload: dict[str, Any] = Body(...), user_profile: str = Query("")) -> JSONResponse:
+    import sqlite3
+
+    from cw_platform.orchestrator._reviewed import issue_title
+    from cw_platform.review_store import ReviewedIssueStore
+    from services.view_cache import CACHE
+
+    if not _origin_allowed(request):
+        return _origin_blocked_response()
+    ctx = _profile_context(request)
+    if isinstance(ctx, JSONResponse):
+        return ctx
+    cfg, _a, uid, _raw, user, token = ctx
+    if not managed_user_can_write(user):
+        return _json_error("profile_scope_denied", 403)
+    source = profile_history.normalize_source(payload.get("source"))
+    feature = profile_history.COVERAGE_FEATURES.get(source)
+    keys = payload.get("keys")
+    if not feature or not isinstance(keys, list) or not 1 <= len(keys) <= profile_history.SELECTION_MAX or any(not isinstance(key, str) or not key or len(key) > 512 for key in keys):
+        return _json_error("invalid_request", 400)
+    if source == "watchlist" and uid != ADMIN_USER_ID and not clean_managed_permissions(user.get("permissions")).get("watchlist"):
+        return _json_error("Watchlist access required", 403)
+    profile_id = str(effective_user_profile_id(cfg, token, user_profile) or "").strip()
+    index, _version = _profile_history_index(cfg, profile_id, source)
+    endpoints = [tuple(endpoint) for endpoint in index.get("endpoints") or []]
+    wanted = str(payload.get("endpoint") or "").strip()
+    if wanted:
+        provider, _sep, instance = wanted.partition(":")
+        endpoints = [endpoint for endpoint in endpoints if endpoint == (provider.upper(), instance or "default")]
+        if not endpoints:
+            return _json_error("invalid_request", 400)
+    undo = payload.get("undo") is True
+    lookup = set(keys)
+    rows = [row for row in index.get("rows") or [] if str(row.get("key") or "") in lookup]
+    signatures: list[dict[str, Any]] = []
+    changed: list[str] = []
+    for row in rows:
+        gaps = profile_history._row_gaps(row, endpoints)
+        if not gaps:
+            continue
+        changed.append(str(row.get("key") or ""))
+        title = issue_title(row, str(row.get("key") or ""))
+        signatures.extend({"signature": signature, "title": title, "reason": "hub_missing", "source": f"hub:{feature}"}
+                          for signature in profile_history.review_signatures(row, feature, gaps))
+    before = profile_history.reviewed_state()[1]
+    store = ReviewedIssueStore()
+    try:
+        if undo:
+            store.unreview_items(row["signature"] for row in signatures)
+        else:
+            store.review_items(signatures)
+    except (OSError, sqlite3.Error):
+        return _json_error("review_failed", 500)
+    if changed:
+        profile_history.refresh_acknowledged(index, changed, before, {row["signature"] for row in signatures}, undo)
+        CACHE.invalidate(Path(CONFIG_DIR))
+    return JSONResponse({"ok": True, "count": len(changed)}, headers={"Cache-Control": "no-store"})
+
+
 @router.get("/watchlist")
 @background_view
 def api_profile_watchlist(
@@ -1944,7 +2012,7 @@ def api_profile_update(request: Request, payload: dict[str, Any] = Body(default_
             incoming = (payload or {}).get("preferences")
             merged = dict(current)
             if isinstance(incoming, dict):
-                for key in ("playing_card", "quick_add", "timezone", "time_format", "media_card", "language", "theme"):
+                for key in ("playing_card", "quick_add", "timezone", "time_format", "date_format", "media_card", "language", "theme", *WIDGET_DISPLAY_KEYS):
                     if key in incoming:
                         merged[key] = bool(incoming[key]) if key in {"playing_card", "quick_add"} else incoming[key]
             raw["preferences"] = clean_user_preferences(merged)

@@ -678,6 +678,8 @@ async function saveSettings() {
       show_recent_history_widget: typeof serverCfg?.ui?.show_recent_history_widget === "boolean" ? !!serverCfg.ui.show_recent_history_widget : true,
       show_latest_ratings_widget: typeof serverCfg?.ui?.show_latest_ratings_widget === "boolean" ? !!serverCfg.ui.show_latest_ratings_widget : true,
       show_recent_scrobble_widget: typeof serverCfg?.ui?.show_recent_scrobble_widget === "boolean" ? !!serverCfg.ui.show_recent_scrobble_widget : true,
+      recent_history_display: normalizeUiDisplay(serverCfg?.ui?.recent_history_display, 3),
+      latest_ratings_display: normalizeUiDisplay(serverCfg?.ui?.latest_ratings_display, 3),
       recent_activity_display: normalizeUiDisplay(serverCfg?.ui?.recent_activity_display, Number(serverCfg?.ui?.recent_activity_limit)),
       recent_syncs_display: normalizeUiDisplay(serverCfg?.ui?.recent_syncs_display, Number(serverCfg?.ui?.recent_syncs_limit)),
       show_quick_add_desktop: typeof serverCfg?.ui?.show_quick_add_desktop === "boolean" ? !!serverCfg.ui.show_quick_add_desktop : true,
@@ -685,7 +687,7 @@ async function saveSettings() {
       media_card: serverCfg?.ui?.media_card === "compact" ? "compact" : "full",
       theme: (() => {
         const theme = _cwNorm(serverCfg?.ui?.theme).toLowerCase();
-        return theme === "flat-light" || theme === "original" ? theme : "flat-dark";
+        return theme === "flat-light" || theme === "original" || theme === "auto" ? theme : "flat-dark";
       })(),
       protocol: _cwNorm(serverCfg?.ui?.protocol).toLowerCase() === "https" ? "https" : "http"
     };
@@ -699,21 +701,21 @@ async function saveSettings() {
       mark();
     });
 
-    [["ui_recent_activity_display", "recent_activity_display", "recent_activity_limit"], ["ui_recent_syncs_display", "recent_syncs_display", "recent_syncs_limit"]].forEach(([id, key, limitKey]) => {
+    [["ui_recent_history_display", "recent_history_display", ""], ["ui_latest_ratings_display", "latest_ratings_display", ""], ["ui_recent_activity_display", "recent_activity_display", "recent_activity_limit"], ["ui_recent_syncs_display", "recent_syncs_display", "recent_syncs_limit"]].forEach(([id, key, limitKey]) => {
       const el = _cwEl(id);
       if (!el) return;
       const next = normalizeUiDisplay(el.value, 3);
       if (next === prevUi[key]) return;
       const uiCfg = ensureObj(cfg, "ui");
       uiCfg[key] = next;
-      uiCfg[limitKey] = displayLimit(next);
+      if (limitKey) uiCfg[limitKey] = displayLimit(next);
       mark();
     });
 
     const themeEl = _cwEl("ui_theme");
     if (themeEl) {
       const rawTheme = _cwNorm(themeEl.value).toLowerCase();
-      const nextTheme = rawTheme === "flat-light" || rawTheme === "original" ? rawTheme : "flat-dark";
+      const nextTheme = rawTheme === "flat-light" || rawTheme === "original" || rawTheme === "auto" ? rawTheme : "flat-dark";
       if (nextTheme !== prevUi.theme) {
         ensureObj(cfg, "ui").theme = nextTheme;
         try { window.CWTheme?.apply?.(nextTheme, { persist: true }); } catch {}

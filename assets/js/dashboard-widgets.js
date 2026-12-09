@@ -291,10 +291,42 @@
   }
 
   function widgetPageStep(key) {
-    if (profileGridLimitApplies(key)) return 3;
+    const fixed = fixedItemLimit(key);
+    if (fixed) return fixed;
     if (effectiveSize(key) === "large") return widgetView(key) === "media" ? MEDIA_PAGE_STEP : (key === "ratings" ? RATING_PAGE_STEP : PAGE_STEP);
     const step = widgetView(key) === "grid" ? GRID_PAGE_STEP : (key === "ratings" ? RATING_PAGE_STEP : PAGE_STEP);
     return effectiveSpan(key) === 2 ? step * 2 : step;
+  }
+
+  const DISPLAY_KEYS = { history: ["history_display", "recent_history_display"], ratings: ["ratings_display", "latest_ratings_display"], scrobble: ["scrobble_display", "recent_activity_display"] };
+
+  function recentDisplay(key) {
+    const [prefKey, uiKey] = DISPLAY_KEYS[key];
+    const ui = currentConfig?.ui || currentConfig?.user_interface || {};
+    const prefs = window.CW?.AuthState?.read?.()?.preferences || {};
+    const own = String(prefs[prefKey] || "").trim().toLowerCase();
+    const raw = own && own !== "auto" ? own : String(ui[uiKey] || "").trim().toLowerCase();
+    const count = /^count:(3|4|5)$/.exec(raw);
+    if (count) return { limit: Number(count[1]), since: 0 };
+    const hours = /^hours:(24|48|72)$/.exec(raw);
+    if (hours) return { limit: 5, since: Math.floor(Date.now() / 1000) - Number(hours[1]) * 3600 };
+    return { limit: 3, since: 0 };
+  }
+
+  function ownDisplaySignature() {
+    const prefs = window.CW?.AuthState?.read?.()?.preferences || {};
+    return Object.values(DISPLAY_KEYS).map(([prefKey]) => String(prefs[prefKey] || "auto")).join("|");
+  }
+
+  let ownDisplay = ownDisplaySignature();
+
+  function followsRecentDisplay(key) {
+    return !ON_PROFILE_PAGE && Object.hasOwn(DISPLAY_KEYS, key);
+  }
+
+  function fixedItemLimit(key) {
+    if (profileGridLimitApplies(key)) return 3;
+    return followsRecentDisplay(key) ? recentDisplay(key).limit : 0;
   }
 
   function profileGridLimitApplies(key) {
@@ -302,7 +334,7 @@
   }
 
   function widgetMaxItems(key) {
-    return profileGridLimitApplies(key) ? 3 : MAX_WIDGET_ITEMS;
+    return fixedItemLimit(key) || MAX_WIDGET_ITEMS;
   }
 
   function widgetTotal(key) {
@@ -1704,9 +1736,11 @@
     def.host?.classList.toggle("cw-widget-view-grid", view === "grid");
     const compact = profileGridLimitApplies(kind);
     const cardFn = compact ? def.list : view === "media" && def.media ? def.media : view === "icon" ? def.icon : def.list;
+    const since = followsRecentDisplay(kind) ? recentDisplay(kind).since : 0;
+    const items = latestItems[kind] || [];
     renderPagedList(
       def.host,
-      latestItems[kind] || [],
+      since ? items.filter((item) => Number(item?.sort_epoch || 0) >= since) : items,
       Math.max(visibleCounts[kind] || 0, widgetPageStep(kind)),
       cardFn,
       "",
@@ -2072,7 +2106,13 @@
       }
     });
     document.addEventListener("cw-mobile-navigation-ready", () => updateMobilePicker());
-    window.addEventListener('cw:auth-state-changed', () => updateMobilePicker());
+    window.addEventListener('cw:auth-state-changed', () => {
+      updateMobilePicker();
+      const next = ownDisplaySignature();
+      if (next === ownDisplay) return;
+      ownDisplay = next;
+      if (!ON_PROFILE_PAGE) markWidgetsDirty(0, { preserve: hasLoaded });
+    });
     window.addEventListener('storage', event => { if (event.key === 'cw.mobile.playingCard' || event.key === null) updateMobilePicker(); });
     document.addEventListener('config-saved', () => updateMobilePicker());
     document.addEventListener("tab-changed", (event) => {
