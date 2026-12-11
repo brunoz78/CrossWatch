@@ -1214,7 +1214,12 @@
       "sourceSelected": "Source selected",
       "targetSelected": "Target selected",
       "features": "Supported features",
-      "onlySource": "This provider can only be used as a source"
+      "onlySource": "This provider can only be used as a source",
+      "newPair": "New pair",
+      "newPairHint": "Choose a source and a target.",
+      "chooseSource": "Choose source",
+      "chooseTarget": "Choose target",
+      "changeSource": "Change source"
     },
     "pairs": {
       "edit": "Edit",
@@ -1589,7 +1594,7 @@
       "simkl": {
         "pinFailed": "Could not start SIMKL PIN: {{error}}",
         "pin": "Connected using PIN",
-        "old": "Old SIMKL login - reconnect before end of March 2027",
+        "oldStopped": "Old SIMKL login stopped working - reconnect SIMKL",
         "uriCopied": "Redirect URI copied",
         "opening": "Opening simkl.com/pin — enter this code there and approve CrossWatch.",
         "open": "Open simkl.com/pin and enter this code to approve CrossWatch.",
@@ -1872,6 +1877,8 @@
       "keyTitle": "Save changes to create a new watch sync key",
       "keyRevoked": "Key revoked",
       "pinSaved": "PIN saved",
+      "pinNeeded": "PIN needed",
+      "pinNeededTitle": "Enter the profile PIN and save changes",
       "profilePin": "Profile PIN",
       "pinIfNeeded": "PIN if needed",
       "search": "Search people",
@@ -1939,14 +1946,15 @@
         "matched": "matched",
         "proposed": "proposed",
         "updated": "updated",
-        "unchanged": "unchanged",
-        "excluded": "excluded",
-        "unmatched": "unmatched",
+        "unchanged": "already the same",
+        "excluded": "left as is",
+        "unmatched": "not on the destination",
         "recovered": "previous writes confirmed",
         "not_selected": "not selected",
         "unresolved": "review notices",
         "errors": "errors"
       },
+      "mapExcludedHint": "Not changed on purpose, for example because the destination already has it as completed, or the title is excluded or no longer on the source.",
       "hideNotices": "Hide notices",
       "showNotices_one": "Show {{count}} notice",
       "showNotices_other": "Show {{count}} notices",
@@ -2036,6 +2044,21 @@
       "collected": "Collected",
       "present": "Present",
       "statusMapping": "Status mapping",
+      "whatChanged": "What changed",
+      "nothingChanged": "Nothing changed.",
+      "summaryChanges_one": "{{count}} change was made.",
+      "summaryChanges_other": "{{count}} changes were made.",
+      "nothingToFix": "Nothing needs your attention.",
+      "allClear": "Nothing to fix. No errors and no blocked items.",
+      "technicalDetails": "Technical details",
+      "technicalHint": "Results by feature, selection, timing, API requests, conflicts and notices",
+      "toDestination": "To {{name}}",
+      "betweenEndpoints": "Between {{a}} and {{b}}",
+      "changeCount": {
+        "added": "{{count}} added",
+        "updated": "{{count}} updated",
+        "removed": "{{count}} removed"
+      },
       "state": {
         "notRun": "Not run",
         "checkIncomplete": "Check not completed",
@@ -2574,6 +2597,13 @@
       "watched": "Watched threshold (%)",
       "global": "Global",
       "watchedHint": "Progress percentage that counts an item as watched for this route.",
+      "watchPolicy": {
+        "fixed": "{{provider}} counts {{min}}% and up as watched, so this route cannot go lower.",
+        "follows": "{{provider}} uses this threshold as sent.",
+        "followsFrom": "{{provider}} uses this threshold from {{min}}%.",
+        "recommended": "Recommended: {{percent}}%.",
+        "below": "{{value}}% is below that, so {{min}}% is used."
+      },
       "finalStop": "Final-stop trust (%)",
       "finalStopHint": "At or above this progress, a final stop event is trusted for this route.",
       "progressStep": "Progress step (%)",
@@ -2789,6 +2819,21 @@
     }
   },
   "scheduler": {
+    "lastRunDone": "Completed",
+    "lastRunSkipped": "Skipped · another sync was running",
+    "mobile": {
+      "everyDay": "Every day",
+      "noTime": "No time set",
+      "every": "Every {{interval}}",
+      "dailyAt": "Daily at {{time}}",
+      "steps_one": "{{count}} step",
+      "steps_other": "{{count}} steps",
+      "afterStep": "After {{step}}",
+      "moveUp": "Move step up",
+      "moveDown": "Move step down",
+      "removeHint": "It is removed when you save.",
+      "triggerN": "Event trigger {{n}}"
+    },
     "help": {
       "stdEnabled": "Use standard plan:\nTurn on the standard timer-based scheduler.\nStandard and advanced plans can run together. Runs execute one at a time. When both are due, standard skips pairs already started by advanced for that run.",
       "stdFrequency": "Frequency:\nChoose how often the standard plan runs.\nUse Every hour, Every N hours, Daily at a fixed time, or a Custom interval.",
@@ -4667,6 +4712,7 @@
       "animeOnly": "Anime-only sync",
       "dropped": "Dropped shows",
       "rewatchReset": "Before a rewatch reset",
+      "providerSkipped": "Skipped by the provider",
       "excluded_one": "{{count}} excluded",
       "excluded_other": "{{count}} excluded"
     },

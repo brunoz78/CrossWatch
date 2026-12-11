@@ -77,6 +77,12 @@
       "removeAllFrom": "Remove all watches for this title from {{target}}",
       "removeCollection": "Remove from {{target}} collection",
       "removeWatchlist": "Remove from {{target}} watchlist",
+      "addCollectionHere": "Add to collection",
+      "addWatchlistHere": "Add to watchlist",
+      "removeRatingHere": "Remove rating",
+      "removeAllHere": "Remove all watches for this title",
+      "removeCollectionHere": "Remove from collection",
+      "removeWatchlistHere": "Remove from watchlist",
       "sameDate": "Same date",
       "noDates": "This account cannot store a watch date.",
       "sameDateHint": "Same date as the existing watch, {{date}}",
@@ -2072,7 +2078,9 @@
       "warning_one": "{{count}} warning",
       "warning_other": "{{count}} warnings",
       "target_one": "{{count}} target",
-      "target_other": "{{count}} targets"
+      "target_other": "{{count}} targets",
+      "item_one": "{{count}} item",
+      "item_other": "{{count}} items"
     },
     "checkedAt": "Checked {{time}}",
     "refreshedAt": "Refreshed {{time}}",
@@ -2245,6 +2253,8 @@
     },
     "simklWarning": "SIMKL status buckets are not true playlists. Changes may move or remove items from your SIMKL library. Use with caution. SIMKL custom lists need SIMKL PRO or VIP.",
     "privacy": {
+      "personal": "Personal",
+      "server": "Server (all users)",
       "public": "Public",
       "private": "Private",
       "unlisted": "Unlisted",
@@ -2568,6 +2578,7 @@
       "newListType": "New list type",
       "collectionsHint": "Collections group titles in the library, playlists keep their own order.",
       "privacy": "Privacy",
+      "savedAs": "Save as",
       "createPlaylist": "Create playlist",
       "playlistName": "Playlist name",
       "saveChanges": "Save changes",
@@ -3054,6 +3065,7 @@
       "editMapping": "Edit mapping",
       "searchIds": "Search and fill IDs",
       "origin": "Where does this come from?",
+      "openInHub": "Open in the Hub",
       "selectWatches": "Select every watch of this title",
       "hideWatches": "Hide watches",
       "showWatches": "Show watches"

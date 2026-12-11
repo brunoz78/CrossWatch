@@ -584,7 +584,7 @@ def _slim_sync_log_obj(obj: Any) -> dict[str, Any] | None:
     ev = str(obj.get("event") or "")
     if ev == "ui:spotlight":
         return {}
-    if ev == "apply:unresolved":
+    if ev in ("apply:unresolved", "status_mapping:skipped"):
         return {}
     if ev in ("archive:item_failures", "archive:item_successes"):
         return {}
@@ -836,6 +836,7 @@ def _run_pairs_thread(run_id: str, overrides: dict | None = None, *, interactive
     from cw_platform.log_context import log_run_id
     log_token = log_run_id.set(str(run_id))
     archived_run = None
+    run_totals: dict[str, int] = {}
     try:
         from services.log_archive import archive
         log_cfg = _env()[0]()
@@ -954,9 +955,9 @@ def _run_pairs_thread(run_id: str, overrides: dict | None = None, *, interactive
         if import_pair:
             cfg = {**cfg, "pairs": [dict(import_pair)]}
         if interactive is not None:
-            from cw_platform.orchestrator._interactive import fingerprint
+            from cw_platform.orchestrator._interactive import config_fingerprint
 
-            if fingerprint(cfg) != interactive.config_hash:
+            if config_fingerprint(cfg) != interactive.config_hash:
                 return
             if not interactive.preview and interactive.override_dry_run:
                 cfg = {**cfg, "sync": {**(cfg.get("sync") or {}), "dry_run": False}}
@@ -1131,6 +1132,7 @@ def _run_pairs_thread(run_id: str, overrides: dict | None = None, *, interactive
         unresolved = _merge_unresolved_total()
         errors = _merge_total("errors")
         blocked = _merge_total("blocked")
+        run_totals.update(added=added, removed=removed, updated=updated)
         guards = [dict(row) for row in (result.get("guards") or []) if isinstance(row, Mapping)]
         guarded = len(guards)
         for key, value in (("skipped", skipped), ("unresolved", unresolved), ("errors", errors), ("blocked", blocked),
@@ -1191,6 +1193,14 @@ def _run_pairs_thread(run_id: str, overrides: dict | None = None, *, interactive
                     snap,
                     log_fn=lambda msg: _append_log("SYNC", msg),
                 )
+        except Exception:
+            pass
+        try:
+            from services.scheduling import record_scheduler_item_run
+
+            snap = _summary_snapshot()
+            status = "cancelled" if was_cancelled else "failed" if snap.get("exit_code") not in (0, "0") or snap.get("errors") else "ok"
+            record_scheduler_item_run(scheduler_context, status=status, duration_sec=snap.get("duration_sec"), counts=run_totals)
         except Exception:
             pass
         clear_cancel()

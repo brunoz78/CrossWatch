@@ -61,6 +61,7 @@
   const TRACKER_PICK_KEY = "cw.hub.tracker-instance";
   const TRACKER_PICK_PATHS = new Set([...DISPLAY_TIME_PATHS, "/api/profile/tracker-reviews", "/api/profile/airing"]);
   const pickedTracker = () => { try { return window.localStorage?.getItem(TRACKER_PICK_KEY) || ""; } catch { return ""; } };
+  let hubLinkSearch = null;
   let hubLinkAction = (() => {
     const raw = String(window.location?.hash || "");
     const at = raw.indexOf("?");
@@ -68,13 +69,33 @@
     const query = new URLSearchParams(raw.slice(at + 1));
     const action = { tool: query.get("tool") || "", month: query.get("month") || "", year: query.get("year") || "" };
     const tracker = query.get("tracker") || "";
-    if (!tracker && !action.tool && !action.month && !action.year) return null;
+    const search = String(query.get("q") || "").trim().slice(0, 200);
+    if (!tracker && !search && !action.tool && !action.month && !action.year) return null;
     if (tracker) { try { window.localStorage?.setItem(TRACKER_PICK_KEY, tracker); } catch {} }
-    for (const name of ["tracker", "tool", "month", "year"]) query.delete(name);
+    if (search) hubLinkSearch = { tab: raw.slice(0, at).replace(/^#\/?/, "").split("/")[0].toLowerCase(), search, type: query.get("type") || "" };
+    for (const name of ["tracker", "tool", "month", "year", "q", ...(search ? ["type"] : [])]) query.delete(name);
     const rest = query.toString();
     try { window.history.replaceState(window.history.state, "", `${window.location.pathname}${window.location.search}${raw.slice(0, at)}${rest ? `?${rest}` : ""}`); } catch {}
     return action.tool || action.month || action.year ? action : null;
   })();
+  const takeHubSearch = (tab, types = []) => {
+    if (!hubLinkSearch || hubLinkSearch.tab !== tab || hubLinkSearch.taken) return { search: "", type: "" };
+    hubLinkSearch.taken = true;
+    return { search: hubLinkSearch.search, type: types.includes(hubLinkSearch.type) ? hubLinkSearch.type : "" };
+  };
+  const holdPrefs = (seeded, saved) => Object.fromEntries(Object.keys(seeded).filter((key) => seeded[key] !== saved[key]).map((key) => [key, [seeded[key], saved[key]]]));
+  const heldPrefs = (values, held) => {
+    if (!held) return values;
+    const out = { ...values };
+    for (const [key, [seeded, saved]] of Object.entries(held)) if (out[key] === seeded) out[key] = saved;
+    return out;
+  };
+  const pickHubSearch = (tab, panel) => {
+    if (!hubLinkSearch?.taken || hubLinkSearch.tab !== tab) return;
+    hubLinkSearch = null;
+    const cards = [...(panel?.querySelectorAll("article[data-timeline-key],article[data-playback-key],article[data-collection-key]") || [])];
+    if (cards.length === 1) hubSide()?.pick?.(cards[0]);
+  };
   const scopeUrl = (url) => {
     const text = String(url || "");
     const parsed = new URL(text, window.location.origin);
@@ -287,6 +308,7 @@
   function wireHubSummary() {
     window.addEventListener("cw:item-changed", queueHubChange);
     window.addEventListener("cw:manual-watched-saved", queueHubChange);
+    window.addEventListener("cw:editor-send-complete", queueHubChange);
     document.querySelectorAll('[id^="profile-"][id$="-metrics"]').forEach(host => {
       if (host.id === "profile-hub-metrics") return;
       host.hidden = true;
@@ -764,12 +786,23 @@
     }).filter(Boolean);
   };
   const routeSegmentHtml = (segment) => {
-    const arrow = `<span class="material-symbols-rounded cw-profile-activity-route-arrow" aria-hidden="true">${segment.both ? "sync_alt" : "chevron_right"}</span>`;
+    const arrow = `<span class="cw-route-arrow${segment.both ? " is-two" : ""} cw-profile-activity-route-arrow" aria-hidden="true"></span>`;
     const dests = segment.dests.map((dest) => activityProviderChip(dest) || `<span>${esc(dest)}</span>`).join("");
     const more = segment.more ? `<span>+${segment.more}</span>` : "";
     return `${activityProviderChip(segment.src) || esc(segment.src)}${arrow}${dests}${more}`;
   };
+  const routeTilesHtml = (route) => {
+    const source = route?.source || {};
+    const from = activityLogo(source.provider, "", source.instance);
+    const to = (Array.isArray(route?.destinations) ? route.destinations : []).map((dest) => activityLogo(dest?.provider, "", dest?.instance)).join("");
+    if (!from || !to) return "";
+    const arrow = `<span class="cw-route-arrow${route.both ? " is-two" : ""} cw-profile-activity-route-arrow" aria-hidden="true"></span>`;
+    const more = Number(route.more || 0) > 0 ? `<span>+${Number(route.more)}</span>` : "";
+    return `<span class="cw-profile-activity-route">${from}${arrow}${to}${more}</span>`;
+  };
   const syncActivityBits = (row) => {
+    const tiles = (Array.isArray(row?.routes) ? row.routes : []).map(routeTilesHtml).filter(Boolean);
+    if (tiles.length) return tiles.map((html) => ({ html }));
     const parts = [];
     const route = String(row?.route || "").trim();
     const summary = String(row?.summary || row?.meta || "").trim();
@@ -810,7 +843,7 @@
     if (parts.length < 2 || parts.some((part) => !activityProviderKey(part))) return "";
     const nodes = parts.map(activityProviderChip).filter(Boolean);
     if (nodes.length < 2) return "";
-    return nodes.map((node, index) => `${index ? `<span class="material-symbols-rounded cw-profile-activity-route-arrow" aria-hidden="true">chevron_right</span>` : ""}${node}`).join("");
+    return nodes.map((node, index) => `${index ? `<span class="cw-route-arrow cw-profile-activity-route-arrow" aria-hidden="true"></span>` : ""}${node}`).join("");
   };
   const activityChipHtml = (bit) => {
     if (bit && typeof bit === "object") return `<span class="cw-profile-activity-chip">${bit.html}</span>`;
@@ -937,12 +970,13 @@
     return CHANGE_KEYS[first] ? T(`profile.activity.change.${CHANGE_KEYS[first]}`) : "";
   };
 
-  const activityLogo = (provider, state = "") => {
+  const activityLogo = (provider, state = "", instance = "default") => {
     const label = visibleProviderLabel(provider);
     if (!label) return "";
     const logo = providerLogLogo(providerKey(provider));
     const status = DEST_STATUS[state];
-    const tip = status ? `${label} · ${T(`profile.activity.status.${status[0]}`)}` : label;
+    const name = accountName({ provider, instance: instance || "default" });
+    const tip = status ? `${name} · ${T(`profile.activity.status.${status[0]}`)}` : name;
     const mark = logo ? `<img src="${esc(logo)}" alt="" loading="lazy" onerror="this.onerror=null;this.hidden=true;this.nextElementSibling.hidden=false"><b hidden>${esc(label.slice(0, 2))}</b>` : `<b>${esc(label.slice(0, 2))}</b>`;
     return `<span class="cw-hub-act-logo" title="${esc(tip)}" aria-label="${esc(tip)}">${mark}${status ? `<i class="is-${state}" aria-hidden="true"><span class="material-symbols-rounded">${status[1]}</span></i>` : ""}</span>`;
   };
@@ -951,7 +985,7 @@
     const from = activityLogo(source);
     const to = dests.map((dest) => activityLogo(dest.provider, dest.state)).join("");
     if (!from && !to) return "";
-    const arrow = from && to ? `<span class="material-symbols-rounded cw-hub-act-arrow" aria-hidden="true">arrow_forward</span>` : "";
+    const arrow = from && to ? `<span class="cw-route-arrow cw-hub-act-arrow" aria-hidden="true"></span>` : "";
     return `<span class="cw-hub-act-route">${from ? `<span class="cw-hub-act-src">${from}${arrow}</span>` : ""}${to}</span>`;
   };
 
@@ -1779,6 +1813,7 @@
   const sideTypeKey = () => profileCacheKey("side.trending");
   const storedValue = (key) => { try { return window.localStorage?.getItem(key) || ""; } catch { return ""; } };
   const storeValue = (key, value) => { try { window.localStorage?.setItem(key, value); } catch {} };
+  const HISTORY_VIEW_KEY = "cw.history.view";
   const sideTrendType = () => storedValue(sideTypeKey()) === "show" ? "show" : "movie";
 
   const trendSpot = new Map();
@@ -2091,7 +2126,7 @@
     const sourceHtml = providerIconHtml(route.source);
     const sinkHtml = route.sinks.map(providerIconHtml).filter(Boolean).join("");
     const sep = sourceHtml && sinkHtml && route.routed
-      ? `<span class="cw-profile-provider-sep material-symbols-rounded" aria-hidden="true">chevron_right</span>`
+      ? `<span class="cw-route-arrow cw-profile-provider-sep" aria-hidden="true"></span>`
       : "";
     const badges = `${sourceHtml}${sep}${sinkHtml}`;
     const providerNode = $("#profile-now-provider");
@@ -2515,7 +2550,7 @@
 
   function saveCollectionPrefs() {
     try {
-      window.localStorage?.setItem(COLLECTION_PREFS_KEY, JSON.stringify({ type: collectionState.type, sort: collectionState.sort, trackerStatus: collectionState.trackerStatus, trackerTag: collectionState.trackerTag, view: collectionState.view, pageSize: collectionState.desktopPageSize, mobilePageSize: collectionState.mobilePageSize, cols: collectionState.cols, timeline: collectionState.timeline, zoom: collectionState.zoom, shelf: collectionState.shelf, display: collectionState.display, statsOpen: collectionState.statsOpen }));
+      window.localStorage?.setItem(COLLECTION_PREFS_KEY, JSON.stringify(heldPrefs({ type: collectionState.type, sort: collectionState.sort, trackerStatus: collectionState.trackerStatus, trackerTag: collectionState.trackerTag, view: collectionState.view, pageSize: collectionState.desktopPageSize, mobilePageSize: collectionState.mobilePageSize, cols: collectionState.cols, timeline: collectionState.timeline, zoom: collectionState.zoom, shelf: collectionState.shelf, display: collectionState.display, statsOpen: collectionState.statsOpen }, collectionState.linkHeld)));
     } catch {}
   }
 
@@ -3351,6 +3386,7 @@
     renderCollectionPager(data);
     collectionState.accounts = Array.isArray(data.providers) ? data.providers : [];
     hubSide()?.listChanged("collection");
+    if (collectionState.search) pickHubSearch("collection", $("#profile-panel-collection"));
     $("#profile-panel-collection")?.dispatchEvent(new CustomEvent("cw:records-loaded"));
   }
 
@@ -3450,6 +3486,16 @@
       Object.assign(collectionState, rememberedFilters(collectionPrefs, ["all", "movie", "show", "season", "episode"], sort));
       if (sort) sort.value = collectionState.sort;
       enhanceCollectionSortSelect();
+    }
+    const seeded = takeHubSearch("collection").search;
+    if (seeded) {
+      const cleared = { type: "all", trackerStatus: "", trackerTag: "" };
+      collectionState.linkHeld = holdPrefs(cleared, { type: collectionPrefs.type, trackerStatus: collectionPrefs.trackerStatus, trackerTag: collectionPrefs.trackerTag });
+      Object.assign(collectionState, { ...cleared, provider: "", search: seeded });
+      const search = $('#profile-collection-search');
+      if (search) search.value = seeded;
+      reset = true;
+      quiet = false;
     }
     if (reset) collectionState.page = 1;
     rememberMobileState('collection', collectionState, fields);
@@ -3819,7 +3865,7 @@
 
   function timelineChipTitle(ref, role, rating = null) {
     const name = visibleProviderLabel(ref.provider) || ref.provider;
-    const label = String(ref.instance || "default").toLowerCase() === "default" ? name : `${name} (${ref.instance})`;
+    const label = String(ref.instance || "default").toLowerCase() === "default" ? name : `${name} · ${window.CW?.ProviderMeta?.instanceLabel?.(ref.provider, ref.instance) || ref.instance}`;
     const verbs = { present: "profile.chips.on", missing: "profile.chips.notOn", acknowledged: "profile.chips.reviewed", source: "profile.chips.playedOn", sink: "profile.chips.sentTo" };
     return `${verbs[role] ? T(verbs[role], { name: label }) : label}${rating != null ? ` · ${rating}/10` : ""}`.trim();
   }
@@ -3943,7 +3989,7 @@
     const sinks = timelineEndpoints(item?.targets).filter((ref) => `${ref.provider}:${ref.instance}` !== sourceKey);
     const from = source ? timelineProviderChip(source, "source") : "";
     const to = sinks.length
-      ? `<span class="material-symbols-rounded cw-hist-route-arrow" aria-hidden="true">arrow_forward</span><span class="cw-hist-providers">${providerChipStrip(sinks.map((ref) => timelineChipEntry(ref, "sink")), "cw-hist-provider")}</span>`
+      ? `<span class="cw-route-arrow cw-hist-route-arrow" aria-hidden="true"></span><span class="cw-hist-providers">${providerChipStrip(sinks.map((ref) => timelineChipEntry(ref, "sink")), "cw-hist-provider")}</span>`
       : "";
     const label = sinks.length ? T("profile.scrobble.sentTo", { count: sinks.length }) : T("profile.scrobble.notSent");
     return `<span class="cw-hist-route${sinks.length ? "" : " is-unsent"}">${from}${to}${cardActionsButton("data-hub-route-actions", `${label}. Scrobble actions`)}</span>`;
@@ -4077,8 +4123,10 @@
 
   const HUB_ACCOUNT_TABS = { history: "profile.history.title", ratings: "profile.ratings.title", watchlist: "common.media.watchlist", collection: "profile.tabs.collection" };
   let accountsFeature = "";
+  let accountsCounts = null;
+  const accountKey = (row) => `${row.provider}:${row.instance}`;
 
-  function accountsMarkup(rows) {
+  function accountsMarkup(rows, attr = "account", checked = (row) => row.included !== false, preset = () => true) {
     const groups = new Map();
     rows.forEach((row) => {
       const key = String(row.provider || "").toLowerCase();
@@ -4087,9 +4135,26 @@
     });
     return [...groups.entries()].sort((a, b) => (visibleProviderLabel(a[0]) || a[0]).localeCompare(visibleProviderLabel(b[0]) || b[0])).map(([provider, list]) => {
       const logo = providerLogLogo(provider);
-      const options = list.map((row) => `<label class="pf-option"><input type="checkbox" data-account="${esc(`${row.provider}:${row.instance}`)}"${row.included !== false ? " checked" : ""}><span>${esc(row.instance === "default" ? T("common.labels.default") : row.label || row.instance)}</span></label>`).join("");
+      const options = list.map((row) => `<label class="pf-option"><input type="checkbox" data-${attr}="${esc(`${row.provider}:${row.instance}`)}" data-default="${preset(row) ? "1" : "0"}"${checked(row) ? " checked" : ""}><span>${esc(row.instance === "default" ? T("common.labels.default") : row.label || row.instance)}</span></label>`).join("");
       return `<section class="pf-provider"><div class="pf-provider-head"><h4>${logo ? `<img src="${esc(logo)}" alt="" onerror="this.remove()">` : ""}${esc(visibleProviderLabel(provider) || provider.toUpperCase())}</h4></div><span class="pf-options">${options}</span></section>`;
     }).join("") || `<div class="cw-tl-dialog-note">${TH("profile.accounts.none")}</div>`;
+  }
+
+  function readAccountCounts() {
+    if (!accountsCounts) return;
+    document.querySelectorAll("#profile-accounts-missing input[data-count-missing]").forEach((input) => accountsCounts.values.set(input.dataset.countMissing, input.checked));
+  }
+
+  function renderAccountCounts() {
+    const dialog = $("#profile-accounts-dialog");
+    const section = $("#profile-accounts-missing-section");
+    const list = $("#profile-accounts-missing");
+    if (!dialog || !section || !list) return;
+    readAccountCounts();
+    const shown = new Set([...dialog.querySelectorAll("input[data-account]")].filter((input) => input.checked).map((input) => input.dataset.account));
+    const rows = accountsCounts ? accountsCounts.rows.filter((row) => shown.has(accountKey(row))) : [];
+    section.hidden = rows.length < 2;
+    list.innerHTML = rows.length < 2 ? "" : accountsMarkup(rows, "count-missing", (row) => accountsCounts.values.get(accountKey(row)), (row) => !!row.count_missing_default);
   }
 
   async function openAccounts(feature) {
@@ -4101,8 +4166,15 @@
     $("#profile-accounts-intro").textContent = T("profile.accounts.intro", { tab });
     $("#profile-accounts-error").textContent = "";
     const submit = dialog.querySelector('[type="submit"]');
+    const missingSection = $("#profile-accounts-missing-section");
+    const missingList = $("#profile-accounts-missing");
     submit.disabled = true;
     list.innerHTML = `<div class="cw-tl-dialog-note">${TH("common.status.loading")}</div>`;
+    accountsCounts = null;
+    if (missingSection && missingList) {
+      missingSection.hidden = true;
+      missingList.innerHTML = "";
+    }
     if (!dialog.open && !window.CW?.MobileUI?.openDialog(dialog)) dialog.showModal();
     $("#profile-accounts-title")?.focus({ preventScroll: true });
     try {
@@ -4110,6 +4182,9 @@
       if (!dialog.open || accountsFeature !== feature) return;
       const rows = Array.isArray(data.accounts) ? data.accounts : [];
       list.innerHTML = accountsMarkup(rows);
+      const counted = rows.filter((row) => typeof row.count_missing === "boolean");
+      accountsCounts = counted.length ? { rows: counted, values: new Map(counted.map((row) => [accountKey(row), row.count_missing])) } : null;
+      renderAccountCounts();
       submit.disabled = !rows.length || data.can_edit === false;
     } catch (error) {
       list.innerHTML = `<div class="cw-tl-dialog-note">${esc(error?.message || T("common.status.failed"))}</div>`;
@@ -4121,8 +4196,13 @@
     const dialog = $("#profile-accounts-dialog");
     const feature = accountsFeature;
     const excluded = [...dialog.querySelectorAll("input[data-account]")].filter((input) => !input.checked).map((input) => input.dataset.account);
+    const body = { feature, excluded };
+    if (accountsCounts) {
+      readAccountCounts();
+      body.count_missing = [...accountsCounts.values].filter(([, on]) => on).map(([key]) => key);
+    }
     try {
-      await post("/api/profile/hub-accounts", { feature, excluded });
+      await post("/api/profile/hub-accounts", body);
       dialog.close();
       toast(T("profile.accounts.saved", { tab: T(HUB_ACCOUNT_TABS[feature]) }));
       invalidateLists();
@@ -4138,7 +4218,14 @@
     dialog.querySelector("form")?.addEventListener("submit", (event) => void saveAccounts(event));
     dialog.addEventListener("click", (event) => {
       if (event.target?.closest?.("[data-accounts-cancel]")) dialog.close();
-      if (event.target?.closest?.("[data-accounts-reset]")) dialog.querySelectorAll("input[data-account]").forEach((input) => { input.checked = true; });
+      if (!event.target?.closest?.("[data-accounts-reset]")) return;
+      dialog.querySelectorAll("input[data-account]").forEach((input) => { input.checked = input.dataset.default !== "0"; });
+      accountsCounts?.rows.forEach((row) => accountsCounts.values.set(accountKey(row), !!row.count_missing_default));
+      $("#profile-accounts-missing").innerHTML = "";
+      renderAccountCounts();
+    });
+    dialog.addEventListener("change", (event) => {
+      if (event.target?.matches?.("input[data-account]")) renderAccountCounts();
     });
     document.addEventListener("click", (event) => {
       const button = event.target?.closest?.("[data-hub-accounts]");
@@ -4819,6 +4906,11 @@
   function copyItemFor(kind) {
     return (entry) => {
       const { key, ...item } = removalItem(entry);
+      if (["episode", "season"].includes(String(item.type || "").toLowerCase())) {
+        for (const field of ["series_title", "series_year"]) if (entry[field] != null && entry[field] !== "") item[field] = entry[field];
+        const show = String(entry.title || "").trim();
+        if (kind !== "collection" && !item.series_title && show && !/^S\d+(E\d+)?$/i.test(show)) item.series_title = show;
+      }
       const epoch = Number(entry.sort_epoch) || 0;
       if (kind === "history" && epoch > 0) item.watched_at = new Date(epoch * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
       if (kind === "ratings" && entry.rating != null && entry.rating !== "") item.rating = Number(entry.rating);
@@ -4874,6 +4966,14 @@
         if (!fixed || !sent) return sent;
         const out = { ...sent };
         for (const field of ["type", "title", "year", "series_title", "show_title", "season", "episode", "ids", "show_ids"]) if (fixed[field] != null) out[field] = fixed[field];
+        if (["episode", "season"].includes(String(out.type || "").toLowerCase())) {
+          const showIds = fixed.show_ids && typeof fixed.show_ids === "object" ? fixed.show_ids : {};
+          const own = Object.fromEntries(Object.entries(fixed.ids && typeof fixed.ids === "object" ? fixed.ids : {})
+            .filter(([source, value]) => value != null && value !== "" && String(showIds[source] ?? "") !== String(value)));
+          if (Object.keys(own).length) out.ids = own; else delete out.ids;
+          const named = fixed.series_title || fixed.show_title || sent.series_title;
+          if (named) out.series_title = named;
+        }
         return out;
       },
       fetchJSON: removalFetch,
@@ -4917,7 +5017,7 @@
     if (String(raw.key || "").startsWith("scrobble:")) {
       const source = timelineEndpoints([raw.source])[0] || null;
       const sinks = timelineEndpoints(raw.targets).filter((ref) => !source || `${ref.provider}:${ref.instance}` !== `${source.provider}:${source.instance}`);
-      const arrow = `<span class="material-symbols-rounded cw-hist-route-arrow" aria-hidden="true">arrow_forward</span>`;
+      const arrow = `<span class="cw-route-arrow cw-hist-route-arrow" aria-hidden="true"></span>`;
       const to = sinks.length ? `${arrow}${providerChipStrip(sinks.map((ref) => timelineChipEntry(ref, "sink")), "cw-hist-provider")}` : `<span>${TH("profile.scrobble.notSent")}</span>`;
       return { route: true, html: `${source ? timelineProviderChip(source, "source") : ""}${to}` };
     }
@@ -5243,9 +5343,10 @@
     const missing = timelineEndpoints(item.missing).filter((ref) => !only || `${ref.provider}:${ref.instance}` === only);
     const reviewed = timelineEndpoints(item.acknowledged);
     const names = (refs) => refs.map(accountName).join(", ");
+    const logos = (refs) => refs.map((ref) => ({ src: providerLogo(ref.provider), name: accountName(ref) }));
     return [
-      ...(missing.length ? [{ label: T("profile.review.mark", { names: names(missing) }), icon: "notifications_off", run: () => void reviewGaps({ kind, keys: [item.key], endpoint: only, reload }) }] : []),
-      ...(reviewed.length ? [{ label: T("profile.review.unmark", { names: names(reviewed) }), icon: "notifications_active", run: () => void reviewGaps({ kind, keys: [item.key], undo: true, reload }) }] : []),
+      ...(missing.length ? [{ label: T("profile.review.markShort"), ariaLabel: T("profile.review.mark", { names: names(missing) }), logos: logos(missing), icon: "notifications_off", run: () => void reviewGaps({ kind, keys: [item.key], endpoint: only, reload }) }] : []),
+      ...(reviewed.length ? [{ label: T("profile.review.unmarkShort"), ariaLabel: T("profile.review.unmark", { names: names(reviewed) }), logos: logos(reviewed), icon: "notifications_active", run: () => void reviewGaps({ kind, keys: [item.key], undo: true, reload }) }] : []),
     ];
   }
 
@@ -5353,7 +5454,7 @@
 
     function savePrefs() {
       try {
-        window.localStorage?.setItem(cfg.prefsKey, JSON.stringify({ source: state.source, type: state.type, sort: state.sort, trackerStatus: state.trackerStatus, trackerTag: state.trackerTag, view: state.view, pageSize: state.desktopPageSize, mobilePageSize: state.mobilePageSize, zoom: state.zoom, showScores: state.showScores, timeline: state.timeline }));
+        window.localStorage?.setItem(cfg.prefsKey, JSON.stringify(heldPrefs({ source: state.source, type: state.type, sort: state.sort, trackerStatus: state.trackerStatus, trackerTag: state.trackerTag, view: state.view, pageSize: state.desktopPageSize, mobilePageSize: state.mobilePageSize, zoom: state.zoom, showScores: state.showScores, timeline: state.timeline }, state.linkHeld)));
       } catch {}
     }
 
@@ -5864,7 +5965,7 @@
       const select = q("coverage");
       if (!select) return;
       coverageOptions ??= select.innerHTML;
-      const rows = state.endpoints.length > 1 ? state.endpoints.filter((ref) => ref.missing != null) : [];
+      const rows = state.endpoints.length > 1 ? state.endpoints.filter((ref) => ref.missing != null && (Number(ref.missing) > 0 || endpointRef(ref) === state.missing)) : [];
       if (state.missing && !rows.some((ref) => endpointRef(ref) === state.missing)) state.missing = "";
       const html = coverageOptions + rows.map((ref) => `<option value="${esc(`missing:${endpointRef(ref)}`)}" data-provider="${esc(ref.provider)}">${esc(T("profile.side.missingOn", { name: accountName(ref) }))} (${esc(count(ref.missing))})</option>`).join("");
       if (select.dataset.signature !== html) {
@@ -6078,6 +6179,7 @@
         state.months = Array.isArray(data.months) ? data.months : [];
         renderTimeline(state.months);
         hubSide()?.listChanged(cfg.key, String(data.version || ""), state.source);
+        if (state.search) pickHubSearch(cfg.key, panel());
         panel()?.dispatchEvent(new CustomEvent("cw:records-loaded"));
       }, host);
       if (host && !quiet && !snapshot.restored) {
@@ -6144,12 +6246,21 @@
         syncSelects();
       }
       const wanted = fromHash ? sourceFromHash() : "";
+      const link = takeHubSearch(cfg.key, (cfg.sources[wanted || state.source]?.types || []).map(([key]) => key));
+      const seeded = link.search;
+      if (seeded) {
+        const cleared = { source: wanted || state.source, type: link.type || "all", trackerStatus: "", trackerTag: "" };
+        state.linkHeld = holdPrefs(cleared, { source: prefs.source, type: prefs.type, trackerStatus: prefs.trackerStatus, trackerTag: prefs.trackerTag });
+        Object.assign(state, { type: cleared.type, provider: "", coverage: "all", missing: "", rating: "", trackerStatus: "", trackerTag: "", search: seeded, page: 1 });
+        if (q("search")) q("search").value = seeded;
+        syncSelects();
+      }
       if (wanted && wanted !== state.source) {
         setSource(wanted);
       } else {
         syncSourceUi();
         writeHash();
-        if (!state.loaded) void load({ reset: !restored });
+        if (!state.loaded || seeded) void load({ reset: !restored || !!seeded });
         else void load({quiet:true});
       }
     }
@@ -6488,7 +6599,7 @@
 
     function savePrefs() {
       try {
-        window.localStorage?.setItem("cw.profile.playback", JSON.stringify({ type: state.filters.type, sort: state.filters.sort, trackerStatus: state.filters.trackerStatus, trackerTag: state.filters.trackerTag, view: state.view, pageSize: state.desktopPageSize, mobilePageSize: state.mobilePageSize, timeline: state.timeline, zoom: state.zoom }));
+        window.localStorage?.setItem("cw.profile.playback", JSON.stringify(heldPrefs({ type: state.filters.type, sort: state.filters.sort, trackerStatus: state.filters.trackerStatus, trackerTag: state.filters.trackerTag, view: state.view, pageSize: state.desktopPageSize, mobilePageSize: state.mobilePageSize, timeline: state.timeline, zoom: state.zoom }, state.linkHeld)));
       } catch {}
     }
 
@@ -7018,6 +7129,7 @@
         renderTimeline();
         renderSync();
         hubSide()?.listChanged("playback");
+        if (state.filters.search && !state.loading.length) pickHubSearch("playback", host);
       }, host);
       if (host && !state.loaded && !snapshot.restored) {
         timelineImages.release(host);
@@ -7386,8 +7498,17 @@
         enhanceSelects();
         syncFilterChrome();
       }
+      const seeded = takeHubSearch("playback").search;
+      if (seeded) {
+        state.linkHeld = holdPrefs({ type: "", trackerStatus: "", trackerTag: "" }, { type: prefs.type, trackerStatus: prefs.trackerStatus, trackerTag: prefs.trackerTag });
+        Object.assign(state.filters, { ...FILTER_DEFAULTS, type: "", sort: state.filters.sort, search: seeded });
+        for (const [key, control] of Object.entries({...selects(), search:q('search')})) if (control) control.value = state.filters[key];
+        enhanceSelects();
+        syncFilterChrome();
+        state.page = 1;
+      }
       renderSync();
-      if (!state.busy && (!state.loaded || state.loadedRevision !== state.revision || state.loading.length || Date.now() - state.syncedAt >= HUB_REFRESH_MS)) void load({background:state.loaded});
+      if (!state.busy && (seeded || !state.loaded || state.loadedRevision !== state.revision || state.loading.length || Date.now() - state.syncedAt >= HUB_REFRESH_MS)) void load({background:state.loaded});
       if (!state.clock) state.clock = window.setInterval(renderSync, 30000);
     }
 
@@ -8638,7 +8759,7 @@
     const newest = $("#my-history-newest");
     const updating = $("#my-history-updating");
     const journalRoot = $("#my-history .cw-journal");
-    const state = { type: "all", search: "", jumped: false, busy: 0, busyTimer: 0, page: 0, pageCount: 1, items: new Map(), months: {}, seq: 0, loading: false, period: "week", anchor: "", journal: null, journalSeq: 0, journalCache: new Map(), peekKey: null, periodTouch: false, lastDay: "", lastMonth: "", lastGroup: null, groups: new WeakMap(), dayItems: new Map(), milestones: new Map() };
+    const state = { type: "all", search: "", jumped: false, busy: 0, busyTimer: 0, page: 0, pageCount: 1, items: new Map(), months: {}, seq: 0, loading: false, period: "week", anchor: "", journal: null, journalSeq: 0, journalCache: new Map(), peekKey: null, periodTouch: false, lastDay: "", lastMonth: "", lastGroup: null, groups: new WeakMap(), dayItems: new Map(), milestones: new Map(), view: storedValue(HISTORY_VIEW_KEY) === "posters" ? "posters" : "list", tiles: new Map() };
     const timeFmt = timelineFormatter({ day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
     const clockFmt = timelineFormatter({ hour: "2-digit", minute: "2-digit" });
     const calendarDate = (day) => new Date(`${day}T12:00:00Z`);
@@ -8650,6 +8771,8 @@
     const rowItem = (node) => state.items.get(node?.closest?.("[data-timeline-key]")?.dataset.timelineKey || "");
     const refKey = (ref) => `${String(ref.provider || "").toUpperCase()}:${ref.instance || "default"}`;
     const today = () => profileDateTime.dayKey(Math.floor(Date.now() / 1000));
+    const ratedText = (score) => score == null ? "" : T("tracker.detail.ratedOutOf", { value: String(score) });
+    const scoreBadge = (score) => score == null ? "" : `<span class="cw-journal-score" title="${esc(ratedText(score))}" aria-hidden="true">${esc(score)}</span>`;
 
     function row(item, index, nested = false) {
       const posterKey = storePosterItem(item);
@@ -8662,10 +8785,10 @@
       const actionable = canWriteRecords() && !!window.CW?.ItemActions && String(item?.type || "") !== "show";
       return `<article class="cw-hist-row cw-tl-row cw-mrow${!nested && index >= 8 ? " is-deferred" : ""}" data-timeline-key="${esc(key)}" style="--cw-journal-i:${Math.min(index, 8)}">
           ${mediaRowBackdrop(item)}
-          <button class="cw-hist-cell cw-hist-cell--art cw-tl-open" type="button" data-profile-poster-key="${esc(posterKey)}" aria-label="Show details for ${esc(title)}">${mediaRowPoster(item)}</button>
+          <button class="cw-hist-cell cw-hist-cell--art cw-tl-open" type="button" data-profile-poster-key="${esc(posterKey)}" aria-label="${esc([`Show details for ${title}`, ratedText(score)].filter(Boolean).join(" · "))}">${mediaRowPoster(item)}${scoreBadge(score)}</button>
           <span class="cw-hist-cell cw-hist-cell--title"><span class="cw-tl-title-stack"><span class="cw-tl-title-line"><strong>${esc(title)}</strong>${code ? `<span class="cw-collection-pill">${esc(code)}</span>` : ""}${trackerBadges(item)}</span>${mediaRowMeta(item)}${note ? `<span class="cw-mrow-note">${esc(note)}</span>` : ""}</span></span>
           <span class="cw-hist-cell cw-hist-cell--when">${epoch ? `${mediaRowLabel(T("profile.rows.watched"))}<strong>${rewatchStamp(item)}${esc(timeFmt(epoch))}</strong><small>${esc(relTime(epoch))}</small>` : ""}</span>
-          <span class="cw-hist-cell cw-hist-cell--type">${score != null ? `${mediaRowLabel(T("profile.rows.rating"))}${mediaRowRating(score)}` : ""}</span>
+          <span class="cw-hist-cell cw-hist-cell--type"></span>
           <span class="cw-hist-cell cw-hist-cell--where">${mediaRowLabel(T("profile.rows.on"))}${timelineCoverage(item, false, actionable)}</span>
         </article>`;
     }
@@ -8753,7 +8876,84 @@
       }).join(""));
     }
 
+    function tileKey(item) {
+      const type = String(item?.type || "");
+      if (type === "episode" || type === "season") return `show:${showTmdbId(item) || item.series_title || titleOf(item)}`;
+      return `${type}:${item?.tmdb || `${titleOf(item)}|${yearOf(item) || ""}`}`;
+    }
+
+    function tileTarget(lead) {
+      const type = String(lead?.type || "");
+      const tmdb = showTmdbId(lead);
+      if ((type !== "episode" && type !== "season") || !tmdb) return lead;
+      const ids = { ...objectOf(objectOf(lead.ids).show_ids), ...objectOf(lead.show_ids), tmdb };
+      return { ...lead, type: "show", title: titleOf(lead), tmdb, ids, season: undefined, episode: undefined, episode_label: "", detail_view: null };
+    }
+
+    function paintTile(entry) {
+      const lead = entry.items[0];
+      const title = titleOf(lead);
+      const count = entry.items.length;
+      const score = entry.items.find((item) => item?.user_rating != null)?.user_rating;
+      const label = count > 1 ? `${title} · ${plays(count)}` : title;
+      timelineImages.release(entry.node);
+      entry.node.dataset.profilePosterKey = storePosterItem(tileTarget(lead));
+      entry.node.setAttribute("aria-label", [label, ratedText(score)].filter(Boolean).join(" · "));
+      entry.node.title = label;
+      entry.node.innerHTML = `${mediaRowPoster(lead)}${scoreBadge(score)}${count > 1 ? `<span class="cw-journal-poster-count">${esc(numberFmt.format(count))}×</span>` : ""}`;
+    }
+
+    function appendPosters(items) {
+      const touched = new Set();
+      items.forEach((item) => {
+        const key = String(item?.key || "");
+        if (!key || state.items.has(key)) return;
+        state.items.set(key, item);
+        const epoch = epochOf(item?.sort_epoch);
+        const day = epoch ? timelineDayKey(epoch) : "";
+        const month = day.slice(0, 7);
+        if (!feed.lastElementChild || state.lastMonth !== month) {
+          const section = monthNode(month);
+          section.insertAdjacentHTML("beforeend", `<div class="cw-journal-posters"></div>`);
+          feed.append(section);
+          state.lastMonth = month;
+        }
+        state.lastDay = day;
+        const id = `${month}|${tileKey(item)}`;
+        let entry = state.tiles.get(id);
+        if (!entry) {
+          const node = document.createElement("button");
+          node.type = "button";
+          node.className = "cw-journal-poster";
+          feed.lastElementChild.querySelector(".cw-journal-posters").append(node);
+          entry = { node, items: [] };
+          state.tiles.set(id, entry);
+        }
+        entry.items.push(item);
+        touched.add(entry);
+      });
+      touched.forEach(paintTile);
+      timelineImages.observe(feed);
+    }
+
+    function setView(view) {
+      document.querySelectorAll("[data-my-history-view]").forEach((node) => {
+        const on = node.dataset.myHistoryView === view;
+        node.classList.toggle("active", on);
+        node.setAttribute("aria-pressed", String(on));
+      });
+      feed.dataset.view = view;
+      if (view === state.view) return;
+      state.view = view;
+      storeValue(HISTORY_VIEW_KEY, view);
+      const items = [...state.items.values()];
+      if (!items.length) return;
+      clearFeed();
+      append(items);
+    }
+
     function append(items) {
+      if (state.view === "posters") return appendPosters(items);
       const groups = new Set();
       const touched = new Set();
       items.forEach((item) => {
@@ -8877,6 +9077,7 @@
     function clearFeed() {
       state.items.clear();
       state.dayItems.clear();
+      state.tiles.clear();
       state.lastDay = "";
       state.lastMonth = "";
       state.lastGroup = null;
@@ -8928,7 +9129,7 @@
     }
 
     async function jumpTo(day) {
-      const find = () => feed.querySelector(`[data-journal-day="${CSS.escape(day)}"]`);
+      const find = () => feed.querySelector(state.view === "posters" ? `[data-journal-section="${CSS.escape(day.slice(0, 7))}"]` : `[data-journal-day="${CSS.escape(day)}"]`);
       let node = find();
       if (!node) {
         await reload({ month: day.slice(0, 7) });
@@ -9211,6 +9412,8 @@
         });
         refilter();
       }));
+      setView(state.view);
+      document.querySelectorAll("[data-my-history-view]").forEach((button) => button.addEventListener("click", () => setView(button.dataset.myHistoryView === "posters" ? "posters" : "list")));
       newest.addEventListener("click", () => {
         if (state.jumped) void reload();
         window.scrollTo({ top: 0, behavior: reduced() ? "auto" : "smooth" });

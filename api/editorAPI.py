@@ -37,6 +37,7 @@ from providers.sync._mod_common import single_write
 from cw_platform.provider_instances import (
     build_provider_config_view,
     get_provider_block,
+    instance_display_label,
     list_instance_ids,
     normalize_instance_id,
     sanitize_instance_label,
@@ -252,6 +253,8 @@ def _shared_instance_note(cfg: Mapping[str, Any], provider: Any, instance: Any) 
 
 def _provider_instance_label(cfg: Mapping[str, Any], provider: str, instance: Any) -> str:
     inst = normalize_instance_id(instance)
+    if inst != "default":
+        return instance_display_label(cfg, provider, inst)
     block = get_provider_block(cfg, provider, inst)
     friendly = sanitize_instance_label(block.get("label") if isinstance(block, Mapping) else "")
     return friendly or ("Default" if inst == "default" else inst)
@@ -1466,7 +1469,7 @@ def _editor_send_targets(cfg: dict[str, Any], feature: str) -> list[dict[str, An
                 "instance": instance,
                 "label": label,
                 "instance_label": instance_label,
-                "display": label if instance == "default" else f"{label} ({instance_label})",
+                "display": label if instance == "default" else f"{label} · {instance_label}",
                 "feature": feat,
                 "history_enabled": bool(supported.get("history")),
                 "ratings_enabled": bool(supported.get("ratings")),
@@ -2090,6 +2093,10 @@ def api_editor_send(payload: dict[str, Any] = Body(...), request: Request = cast
         items.append(item)
     if not items:
         raise HTTPException(status_code=400, detail=f"No selected rows can be sent as {feature}")
+    if payload.get("source") in ("hub", "editor"):
+        from cw_platform.show_titles import fill_missing_show_titles
+
+        items = fill_missing_show_titles(items)
 
     selected_targets = payload.get("providers") or []
     if not isinstance(selected_targets, list) or not selected_targets:

@@ -1214,7 +1214,12 @@
       "sourceSelected": "Đã chọn nguồn",
       "targetSelected": "Đã chọn đích",
       "features": "Tính năng được hỗ trợ",
-      "onlySource": "Dịch vụ này chỉ có thể dùng làm nguồn"
+      "onlySource": "Dịch vụ này chỉ có thể dùng làm nguồn",
+      "newPair": "Cặp mới",
+      "newPairHint": "Chọn nguồn và đích.",
+      "chooseSource": "Chọn nguồn",
+      "chooseTarget": "Chọn đích",
+      "changeSource": "Đổi nguồn"
     },
     "pairs": {
       "edit": "Sửa",
@@ -1589,7 +1594,7 @@
       "simkl": {
         "pinFailed": "Không thể bắt đầu PIN SIMKL: {{error}}",
         "pin": "Đã kết nối bằng PIN",
-        "old": "Đăng nhập SIMKL cũ - hãy kết nối lại trước cuối tháng 3 năm 2027",
+        "oldStopped": "Đăng nhập SIMKL cũ đã ngừng hoạt động - hãy kết nối lại SIMKL",
         "uriCopied": "Đã sao chép URI chuyển hướng",
         "opening": "Đang mở simkl.com/pin — hãy nhập mã này ở đó và phê duyệt CrossWatch.",
         "open": "Mở simkl.com/pin và nhập mã này để phê duyệt CrossWatch.",
@@ -1872,6 +1877,8 @@
       "keyTitle": "Lưu thay đổi để tạo khóa đồng bộ xem mới",
       "keyRevoked": "Đã thu hồi khóa",
       "pinSaved": "Đã lưu PIN",
+      "pinNeeded": "Cần PIN",
+      "pinNeededTitle": "Nhập PIN hồ sơ và lưu thay đổi",
       "profilePin": "PIN hồ sơ",
       "pinIfNeeded": "PIN nếu cần",
       "search": "Tìm người",
@@ -1939,14 +1946,15 @@
         "matched": "đã khớp",
         "proposed": "được đề xuất",
         "updated": "đã cập nhật",
-        "unchanged": "không đổi",
-        "excluded": "đã loại trừ",
-        "unmatched": "chưa khớp",
+        "unchanged": "đã giống nhau",
+        "excluded": "giữ nguyên",
+        "unmatched": "không có ở đích",
         "recovered": "các lần ghi trước đã được xác nhận",
         "not_selected": "chưa chọn",
         "unresolved": "thông báo xem lại",
         "errors": "lỗi"
       },
+      "mapExcludedHint": "Cố ý không thay đổi, ví dụ vì đích đã ghi nhận là đã hoàn thành, hoặc tựa đã bị loại trừ hay không còn ở nguồn.",
       "hideNotices": "Ẩn thông báo",
       "showNotices_one": "Hiện {{count}} thông báo",
       "showNotices_other": "Hiện {{count}} thông báo",
@@ -2036,6 +2044,21 @@
       "collected": "Ngày sưu tập",
       "present": "Có mặt",
       "statusMapping": "Ánh xạ trạng thái",
+      "whatChanged": "Những gì đã thay đổi",
+      "nothingChanged": "Không có gì thay đổi.",
+      "summaryChanges_one": "Đã thực hiện {{count}} thay đổi.",
+      "summaryChanges_other": "Đã thực hiện {{count}} thay đổi.",
+      "nothingToFix": "Không có gì cần bạn chú ý.",
+      "allClear": "Không có gì cần sửa. Không có lỗi và không có mục bị chặn.",
+      "technicalDetails": "Chi tiết kỹ thuật",
+      "technicalHint": "Kết quả theo tính năng, lựa chọn, thời gian, yêu cầu API, xung đột và thông báo",
+      "toDestination": "Đến {{name}}",
+      "betweenEndpoints": "Giữa {{a}} và {{b}}",
+      "changeCount": {
+        "added": "Đã thêm {{count}}",
+        "updated": "Đã cập nhật {{count}}",
+        "removed": "Đã xóa {{count}}"
+      },
       "state": {
         "notRun": "Chưa chạy",
         "checkIncomplete": "Chưa kiểm tra xong",
@@ -2574,6 +2597,13 @@
       "watched": "Ngưỡng đã xem (%)",
       "global": "Toàn cục",
       "watchedHint": "Phần trăm tiến độ để tính một mục là đã xem cho tuyến này.",
+      "watchPolicy": {
+        "fixed": "{{provider}} tính là đã xem từ {{min}}% trở lên, nên tuyến này không thể đặt thấp hơn.",
+        "follows": "{{provider}} dùng ngưỡng này.",
+        "followsFrom": "{{provider}} dùng ngưỡng này từ {{min}}%.",
+        "recommended": "Khuyến nghị: {{percent}}%.",
+        "below": "{{value}}% thấp hơn mức đó, nên dùng {{min}}%."
+      },
       "finalStop": "Tin cậy lần dừng cuối (%)",
       "finalStopHint": "Từ mức tiến độ này trở lên, sự kiện dừng cuối được tin cậy cho tuyến này.",
       "progressStep": "Bước tiến độ (%)",
@@ -2789,6 +2819,21 @@
     }
   },
   "scheduler": {
+    "lastRunDone": "Hoàn tất",
+    "lastRunSkipped": "Đã bỏ qua · đang có lần đồng bộ khác chạy",
+    "mobile": {
+      "everyDay": "Mỗi ngày",
+      "noTime": "Chưa đặt giờ",
+      "every": "Mỗi {{interval}}",
+      "dailyAt": "Hằng ngày lúc {{time}}",
+      "steps_one": "{{count}} bước",
+      "steps_other": "{{count}} bước",
+      "afterStep": "Sau {{step}}",
+      "moveUp": "Chuyển bước lên",
+      "moveDown": "Chuyển bước xuống",
+      "removeHint": "Mục này sẽ bị gỡ khi bạn lưu.",
+      "triggerN": "Trình kích hoạt sự kiện {{n}}"
+    },
     "help": {
       "stdEnabled": "Dùng kế hoạch tiêu chuẩn:\nBật bộ lập lịch tiêu chuẩn theo hẹn giờ.\nKế hoạch tiêu chuẩn và nâng cao có thể chạy cùng nhau. Mỗi lần chỉ chạy một. Khi cả hai đến hạn, kế hoạch tiêu chuẩn bỏ qua các cặp đã được kế hoạch nâng cao chạy trong lần đó.",
       "stdFrequency": "Tần suất:\nChọn tần suất chạy kế hoạch tiêu chuẩn.\nDùng Mỗi giờ, Mỗi N giờ, Hằng ngày vào giờ cố định, hoặc Khoảng tùy chỉnh.",
@@ -4667,6 +4712,7 @@
       "animeOnly": "Đồng bộ chỉ anime",
       "dropped": "Phim bộ bỏ dở",
       "rewatchReset": "Trước khi đặt lại xem lại",
+      "providerSkipped": "Bị nhà cung cấp bỏ qua",
       "excluded_one": "{{count}} đã loại trừ",
       "excluded_other": "{{count}} đã loại trừ"
     },

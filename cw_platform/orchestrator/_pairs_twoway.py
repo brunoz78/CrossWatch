@@ -144,7 +144,7 @@ from ._history_rewatches import (
 )
 from ._history_copies import config_with_history_copies, copy_gap_adds, history_copies_requested, take_copy_gaps
 from ._history_resets import apply_reset_unwatches, load_reset_plan, preview_reset_unwatches
-from ._pair_skips import record_pair_skips
+from ._pair_skips import hold_previous_skips, previous_skips, progress_mark, record_pair_skips
 from ..history_dates import split_unknown_dates
 from ._continue_watching import requested as continue_watching_requested, sync_removals as sync_continue_watching_removals
 from ._pairs_utils import (
@@ -2188,7 +2188,10 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
 
     library_skipped_A: list[tuple[Any, str]] = []
     library_skipped_B: list[tuple[Any, str]] = []
+    library_absent: dict[tuple[str, str], list[str] | None] = {}
     if _library_presence.requested(feature, fcfg):
+        if _library_presence.supported(aops, feature):
+            library_absent[(a, src_inst)] = None if a_down else []
         if add_to_A and not a_down and _library_presence.supported(aops, feature):
             add_to_A, library_skipped_A, presence_error = _library_presence.split_absent(
                 aops, a_cfg, feature, add_to_A, call=provider_call,
@@ -2196,6 +2199,9 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
             )
             emit("debug", msg="library_only.filtered", feature=feature, dst=a, pair=f"{a}-{b}",
                  kept=len(add_to_A), skipped=len(library_skipped_A), error=presence_error or None)
+            library_absent[(a, src_inst)] = None if presence_error else _library_presence.absent_tokens(library_skipped_A)
+        if _library_presence.supported(bops, feature):
+            library_absent[(b, dst_inst)] = None if b_down else []
         if add_to_B and not b_down and _library_presence.supported(bops, feature):
             add_to_B, library_skipped_B, presence_error = _library_presence.split_absent(
                 bops, b_cfg, feature, add_to_B, call=provider_call,
@@ -2203,6 +2209,7 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
             )
             emit("debug", msg="library_only.filtered", feature=feature, dst=b, pair=f"{a}-{b}",
                  kept=len(add_to_B), skipped=len(library_skipped_B), error=presence_error or None)
+            library_absent[(b, dst_inst)] = None if presence_error else _library_presence.absent_tokens(library_skipped_B)
 
     add_to_A, unknown_add_to_A = split_unknown_dates(feature, aops, add_to_A, event_mode=history_event_mode,
         emit=emit, provider=a, instance=src_inst, operation="add")
@@ -2245,12 +2252,22 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
                 pass
 
     review = getattr(ctx, "interactive", None)
+    held_A: dict[str, Any] = {}
+    held_B: dict[str, Any] = {}
     if review is not None:
         review.discover_notice(feature, a, src_inst, a_cfg)
         review.discover_notice(feature, b, dst_inst, b_cfg)
         planned_A, planned_B = list(add_to_A), list(add_to_B)
         args_A = dict(source=b, source_instance=dst_inst, before=A_eff, down=a_down)
         args_B = dict(source=a, source_instance=src_inst, before=B_eff, down=b_down)
+        if feature == "progress":
+            def held_key(it: Mapping[str, Any]) -> str:
+                return _sync_key(_sync_minimal(it))
+            add_to_A, held_A = hold_previous_skips(add_to_A, previous_skips(ctx.state_store, feature, (a, src_inst)), held_key) if add_to_A else (add_to_A, {})
+            add_to_B, held_B = hold_previous_skips(add_to_B, previous_skips(ctx.state_store, feature, (b, dst_inst)), held_key) if add_to_B else (add_to_B, {})
+            for provider, instance, args, held in ((a, src_inst, args_A, held_A), (b, dst_inst, args_B, held_B)):
+                review.excluded(feature, provider, instance, "add", [(item, reason) for item, (_, reason) in held.values()],
+                                result="skipped", labelled=True, **args)
         review.excluded(feature, a, src_inst, "add", library_skipped_A, **args_A)
         review.excluded(feature, b, dst_inst, "add", library_skipped_B, **args_B)
         for provider, instance, args, groups_skipped in (
@@ -2552,6 +2569,8 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
                  result=resB_upd)
             cancelled = bool((resB_upd or {}).get("cancelled")) or bool(cancel_requested())
 
+    skipped_absent_A: dict[str, tuple[str, str]] = {k: hit for k, (_, hit) in held_A.items()}
+    skipped_absent_B: dict[str, tuple[str, str]] = {k: hit for k, (_, hit) in held_B.items()}
     if add_to_A and not cancelled:
         if a_down:
             record_unresolved(a, feature, add_to_A, hint="provider_down:add", instance=a_cfg.get("_cw_provider_instance"))
@@ -2687,6 +2706,12 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
                 for dk, item in baseline_writes_A:
                     A_eff[dk] = item
                 _bust_snapshot(a)
+            if feature == "progress" and skipped_keys_A:
+                alias_skip_A = _alias_index(A_eff)
+                sent_A = {_sync_key(_sync_minimal(it)): it for it in add_to_A}
+                reasons_A = (resA_add or {}).get("skipped_reasons") or {}
+                skipped_absent_A.update({k: (progress_mark(sent_A.get(k) or {}), str(reasons_A.get(k) or "")) for k in skipped_keys_A
+                                         if k not in A_eff and not (k in k2i_A and _find_in_idx(A_eff, alias_skip_A, k2i_A[k]))})
             post_apply_A_res = resA_add
             emit("two:apply:add:A:done", dst=a, feature=feature,
                  count=_confirmed(resA_add),
@@ -2833,6 +2858,12 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
                 for dk, item in baseline_writes_B:
                     B_eff[dk] = item
                 _bust_snapshot(b)
+            if feature == "progress" and skipped_keys_B:
+                alias_skip_B = _alias_index(B_eff)
+                sent_B = {_sync_key(_sync_minimal(it)): it for it in add_to_B}
+                reasons_B = (resB_add or {}).get("skipped_reasons") or {}
+                skipped_absent_B.update({k: (progress_mark(sent_B.get(k) or {}), str(reasons_B.get(k) or "")) for k in skipped_keys_B
+                                         if k not in B_eff and not (k in k2i_B and _find_in_idx(B_eff, alias_skip_B, k2i_B[k]))})
             post_apply_B_res = resB_add
             emit("two:apply:add:B:done", dst=b, feature=feature,
                  count=_confirmed(resB_add),
@@ -2920,7 +2951,9 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
                               emit=emit, review=review, src_inst=reset_src_inst, dst_inst=reset_dst_inst)
     if not (cancelled or dry_run_flag) and getattr(ctx, "write_state_json", True):
         record_pair_skips(ctx.state_store, feature, ((a, src_inst), (b, dst_inst)),
-                          dropped=set(dropped_A) | set(dropped_B), reset_plan=reset_plan, emit=emit)
+                          dropped=set(dropped_A) | set(dropped_B), reset_plan=reset_plan,
+                          skipped={(a, src_inst): skipped_absent_A, (b, dst_inst): skipped_absent_B} if feature == "progress" else None,
+                          absent=library_absent, emit=emit)
 
     try:
         if cancelled:

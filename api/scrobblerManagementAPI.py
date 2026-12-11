@@ -13,7 +13,7 @@ from fastapi.responses import JSONResponse
 from cw_platform.access_policy import managed_profile_id, profile_label_for_id, request_user, requested_assign_profile, route_effective_profile_id, sole_instance_owner_profile_id, user_can_access_instance, valid_user_profile_id, webhook_effective_profile_id
 from cw_platform.config_base import load_config, save_config
 from cw_platform.identity_links import WEBHOOK_IDENTITY_PROVIDERS, clean_identity_map
-from cw_platform.provider_instances import get_provider_block, list_instance_ids, list_user_profiles, normalize_instance_id, normalize_user_profile_id, sanitize_instance_label
+from cw_platform.provider_instances import get_provider_block, instance_display_label, list_instance_ids, list_user_profiles, normalize_instance_id, normalize_user_profile_id, sanitize_instance_label
 from cw_platform.user_profile_resources import webhook_assigned_profile_id, webhook_assignment_root, webhook_resource_id
 from cw_platform.provider_usage import WEBHOOK_SOURCE_PROVIDERS, provider_label, webhook_source_enabled
 from providers.auth import runtime as auth_runtime
@@ -28,6 +28,7 @@ from providers.scrobble.routes import (
     route_needs_account_filter,
     same_scrobble_endpoint,
 )
+from providers.scrobble._watched_gate import scrobble_watch_policy
 from providers.scrobble.plex.ratings_sync import RATING_SINKS
 from providers.scrobble.sources import legacy_mode_for_sources, scrobble_sources
 from providers.webhooks.config import (
@@ -140,6 +141,8 @@ def _instances(cfg: Mapping[str, Any], provider: str) -> list[str]:
 
 def _instance_display_label(cfg: Mapping[str, Any], provider: str, instance: Any) -> str:
     inst = normalize_instance_id(instance)
+    if inst != "default":
+        return instance_display_label(_dict(cfg), provider, inst)
     block = get_provider_block(_dict(cfg), provider, inst)
     friendly = sanitize_instance_label(block.get("label") if isinstance(block, Mapping) else "")
     if friendly:
@@ -616,6 +619,13 @@ def _summary(cfg: dict[str, Any], request: Request, webhooks: list[dict[str, Any
     }
 
 
+def _watch_policy(sink: str) -> dict[str, float | bool]:
+    policy = scrobble_watch_policy(sink)
+    if policy["recommended"] is None:
+        return {}
+    return {"minimum": policy["minimum"] or 0, "recommended": policy["recommended"], "follows": policy["provider_min"] is None}
+
+
 def build_overview(cfg: dict[str, Any], request: Request) -> dict[str, Any]:
     cfg = cfg if isinstance(cfg, dict) else {}
     sc0 = cfg.get("scrobble")
@@ -655,6 +665,7 @@ def build_overview(cfg: dict[str, Any], request: Request) -> dict[str, Any]:
             "pause_debounce_seconds": watch.get("pause_debounce_seconds"),
             "suppress_start_at": watch.get("suppress_start_at"),
         },
+        "watch_policies": {sink: policy for sink in sorted(ROUTE_SINKS) if (policy := _watch_policy(sink))},
         "webhook_defaults": {
             "pause_debounce_seconds": wh.get("pause_debounce_seconds"),
             "suppress_start_at": wh.get("suppress_start_at"),
@@ -820,6 +831,10 @@ def _validate_route(cfg: Mapping[str, Any], route: dict[str, Any]) -> dict[str, 
     _require_sink_profile(cfg, sink, str(normalized.get("sink_instance") or "default"))
     normalized["filters"] = _normalize_filters(normalized.get("filters"), provider, "filters")
     normalized["options"] = normalize_route_options(normalized.get("options"))
+    route_policy = normalized["options"].get("scrobble")
+    minimum = scrobble_watch_policy(sink)["minimum"] or 0
+    if isinstance(route_policy, dict) and route_policy.get("watched_at", 100) < minimum:
+        route_policy["watched_at"] = minimum
     if not sync_user_endpoints_supported(provider, normalized.get("provider_instance"), sink, normalized.get("sink_instance")):
         normalized.pop("match_users", None)
         normalized.pop("user_matches", None)

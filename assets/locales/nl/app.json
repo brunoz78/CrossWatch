@@ -1711,7 +1711,9 @@
       "title": "Getoonde accounts",
       "intro": "Kies welke accounts {{tab}} meeneemt. Sync en de Editor veranderen niet.",
       "none": "Nog geen account heeft hier gegevens.",
-      "saved": "Opgeslagen. {{tab}} toont nu de gekozen accounts."
+      "saved": "Opgeslagen. {{tab}} toont nu de gekozen accounts.",
+      "countMissing": "Ontbrekende titels",
+      "countMissingHelp": "Tel elke ontbrekende titel, ook als geen syncpaar die kan toevoegen"
     },
     "journal": {
       "summary": "Samenvatting geschiedenis",
@@ -1750,11 +1752,14 @@
       "periodCompare": "Vorige periode: {{plays}}",
       "periodMore": "+{{count}} meer",
       "periodEmpty": "Niets bekeken in deze periode",
-      "periodOpenMonth": "{{month}} openen"
+      "periodOpenMonth": "{{month}} openen",
+      "posterView": "Posterweergave"
     },
     "review": {
       "mark": "Ontbreken bij {{names}} als beoordeeld markeren",
       "unmark": "Ontbreken bij {{names}} weer melden",
+      "markShort": "Ontbreken als beoordeeld markeren",
+      "unmarkShort": "Ontbreken weer melden",
       "filter": "Beoordeeld als ontbrekend",
       "done_one": "{{count}} titel als beoordeeld gemarkeerd",
       "done_other": "{{count}} titels als beoordeeld gemarkeerd",

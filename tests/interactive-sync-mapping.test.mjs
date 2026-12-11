@@ -14,7 +14,7 @@ globalThis.window.__cwI18n ??= englishI18n();
 
 test("status conflicts show actual labels and default to leaving both sides unchanged", () => {
   const source = readFileSync(new URL("../assets/js/interactive-sync.js", import.meta.url), "utf8");
-  const render = source.slice(source.indexOf("  function closeButtonHTML()"), source.indexOf("  function reportHTML()")) + source.slice(source.indexOf("  function render()"), source.indexOf("  async function action("));
+  const render = source.slice(source.indexOf("  function closeButtonHTML("), source.indexOf("  function reportHTML()")) + source.slice(source.indexOf("  function render()"), source.indexOf("  async function action("));
   const value = source.slice(source.indexOf("  function value("), source.indexOf("  const duration ="));
   const row = {id:"status-1",result:"conflict",feature:"history",key:"private-scope-json",source:"AniList",target:"SIMKL",winner:"",
     left:{title:"Example",watch_status:"on_hold",_cw_status_mapping:true},right:{title:"Example",watch_status:"dropped",_cw_status_mapping:true}};
@@ -26,7 +26,7 @@ test("status conflicts show actual labels and default to leaving both sides unch
     pageData:{total:2,items:[row,update]},page:0,PAGE_SIZE:100,pageLoading:false,downloadOpen:false,downloading:false,
     query:"",feature:"",result:"",labels:{update:"Update"},pending:()=>false,origin:()=>["main","Main"],aiButton:()=>"",
     esc:value=>String(value ?? ""),endpoint:p=>p,progressHTML:()=>"",number:value=>Number(value || 0),title:item=>item.title,
-    reasonDetailsHTML:()=>"",noticesHTML:()=>""};
+    reasonDetailsHTML:()=>"",noticesHTML:()=>"",guardsHTML:()=>""};
   vm.createContext(context);
   vm.runInContext(value + render + "render();", context);
   assert.match(context.host.innerHTML,/AniList: On hold/);
@@ -37,8 +37,11 @@ test("status conflicts show actual labels and default to leaving both sides unch
   context.session.status_mappings = [{src:"TRAKT",dst:"WETRAKR",state:"complete",preview:true,matched:3,proposed:1,unchanged:2,updated:0}];
   vm.runInContext("render();", context);
   assert.match(context.host.innerHTML, /Status mapping/);
-  assert.match(context.host.innerHTML, /Preview checked/);
-  assert.match(context.host.innerHTML, /3 matched · 1 proposed · 2 unchanged/);
+  assert.match(context.host.innerHTML, /Preview checked · 3 matched/);
+  assert.doesNotMatch(context.host.innerHTML, /<span>matched<\/span>/);
+  assert.match(context.host.innerHTML, /<strong>1<\/strong><span>proposed<\/span>.*<strong>2<\/strong><span>already the same<\/span>/);
+  assert.match(context.host.innerHTML, /is-pagination[\s\S]*Status mapping[\s\S]*is-footer/);
+  assert.doesNotMatch(context.host.innerHTML, /Status mapping[\s\S]*is-pagination/);
   row.winner = "SIMKL";
   vm.runInContext("render();", context);
   assert.match(context.host.innerHTML,/<option value="SIMKL" selected>Use SIMKL<\/option>/);
@@ -426,7 +429,7 @@ test("failed plans identify partial progress proposals and expose failure detail
   const source = readFileSync(new URL("../assets/js/interactive-sync.js", import.meta.url), "utf8");
   const fn = source.slice(source.indexOf("  const noticeSubject"), source.indexOf("  function aiQuestion()"))
     + source.slice(source.indexOf("  function statusMappingHTML("), source.indexOf("  const duration ="))
-    + source.slice(source.indexOf("  function closeButtonHTML()"), source.indexOf("  function reportHTML()")) + source.slice(source.indexOf("  function render()"), source.indexOf("  async function action("));
+    + source.slice(source.indexOf("  function closeButtonHTML("), source.indexOf("  function reportHTML()")) + source.slice(source.indexOf("  function render()"), source.indexOf("  async function action("));
   const rows = [1,2].map(id => ({id:String(id), key:`movie:${id}`, item:{type:"movie",title:`Movie ${id}`},
     feature:"progress", operation:"add", result:"add", provider:"FLOPPY", instance:"default", selectable:true}));
   const context = {host:{contains:()=>false,querySelector:()=>null,innerHTML:""},document:{activeElement:null},window:{},
@@ -504,26 +507,26 @@ test("routine notices start collapsed and the status mapping count links to them
   vm.runInContext(fn + "globalThis.collapsed = noticesHTML(false, false); globalThis.summary = statusMappingHTML([{src:'WETRAKR',dst:'SCROB',matched:4,unresolved:2,state:'attention'}]);", context);
   assert.equal((context.collapsed.match(/<p>/g) || []).length, 0);
   assert.match(context.collapsed, /data-action="toggle-notices" aria-expanded="false">Show 8 notices<\/button>/);
-  assert.match(context.summary, /<button class="is-link" data-action="show-notices">2 review notices<\/button>/);
+  assert.match(context.summary, /<button class="is-smap-count" data-action="show-notices"><strong>2<\/strong><span>review notices<\/span><\/button>/);
   vm.runInContext("noticesExpanded = true; globalThis.expanded = noticesHTML(false, false); session.notices = session.notices.slice(0, 5); noticesExpanded = null; globalThis.few = noticesHTML(false, false);", context);
   assert.equal((context.expanded.match(/<p>/g) || []).length, 8);
   assert.match(context.expanded, /aria-expanded="true">Hide notices<\/button>/);
   assert.equal((context.few.match(/<p>/g) || []).length, 0);
   vm.runInContext("session.notices = []; globalThis.none = noticesHTML(false, false); globalThis.plain = statusMappingHTML([{src:'A',dst:'B',matched:1,unresolved:2}]);", context);
   assert.equal(context.none, "");
-  assert.match(context.plain, /2 review notices/);
+  assert.match(context.plain, /<strong>2<\/strong><span>review notices<\/span>/);
   assert.doesNotMatch(context.plain, /show-notices/);
 });
 
 test("completion report distinguishes cloud outcomes and escapes titles", () => {
   const source = readFileSync(new URL("../assets/js/interactive-sync.js", import.meta.url), "utf8");
   const fn = source.slice(source.indexOf("  function statusMappingHTML("), source.indexOf("  const duration ="))
-    + source.slice(source.indexOf("  function closeButtonHTML()"), source.indexOf("  function render()"));
+    + source.slice(source.indexOf("  function closeButtonHTML("), source.indexOf("  function render()"));
   const report = {outcome:"success", totals:{added:1,updated:0,removed:0}, features:[], cloud_results:
     ["dated","present","cached","plex_discover_date_pending"].map(outcome => ({title:"<Example>",key:"movie:1",provider:"PLEX",instance:"own",outcome}))};
   const context = {session:{report}, esc:value=>String(value ?? "").replaceAll("<","&lt;").replaceAll(">","&gt;"),
     number:value=>Number(value || 0), duration:()=>"", requestBreakdown:()=>"", endpoint:(p,i)=>`${p} (${i})`,
-    reportIssuesHTML:()=>"", pending:()=>false, origin:()=>["main","Main"]};
+    reportIssuesHTML:()=>"", guardsHTML:()=>"", syncUserName:(p,i)=>i, pending:()=>false, origin:()=>["main","Main"]};
   vm.createContext(context);
   vm.runInContext(fn + "globalThis.html = reportHTML();", context);
   assert.match(context.html, /watched and original date restored/);
@@ -544,24 +547,51 @@ test("completion report distinguishes cloud outcomes and escapes titles", () => 
   report.status_mappings = [{src:"TRAKT",src_instance:"default",dst:"WETRAKR",dst_instance:"<other>",state:"complete",matched:1,updated:1,proposed:1}];
   vm.runInContext("globalThis.html = reportHTML();", context);
   assert.match(context.html, /Status mapping/);
-  assert.match(context.html, /WETRAKR \(&lt;other&gt;\): Checked/);
-  assert.match(context.html, /1 updated/);
+  assert.match(context.html, /TRAKT \(default\) → WETRAKR \(&lt;other&gt;\)<\/span><span class="is-smap-state">Checked/);
+  assert.match(context.html, /title="WETRAKR · &lt;other&gt;"/);
+  assert.match(context.html, /<strong>1<\/strong><span>updated<\/span>/);
   report.status_mappings = [{state:"skipped",reason:"History is disabled. <not markup>"}];
   vm.runInContext("globalThis.html = reportHTML();", context);
   assert.match(context.html, /Not run/);
   assert.match(context.html, /History is disabled. &lt;not markup&gt;/);
-  assert.doesNotMatch(context.html, /0 matched/);
+  assert.doesNotMatch(context.html, /<strong>0<\/strong><span>matched/);
+  report.status_mappings = [];
+  report.pair = {source:"CROSSWATCH", target:"MOVIEPARADISE", mode:"one-way"};
+  report.features = [{feature:"ratings", added:1, updated:0, removed:0, skipped:3, destinations:[{provider:"MOVIEPARADISE", instance:"default", added:1, updated:0, removed:0, skipped:3}]},
+    {feature:"history", added:0, updated:0, removed:0, skipped:5, destinations:[{provider:"MOVIEPARADISE", instance:"default", added:0, updated:0, removed:0, skipped:5}]}];
+  report.totals = {added:1, updated:0, removed:0, skipped:8, unresolved:0, errors:0, blocked:0};
+  vm.runInContext("globalThis.html = reportHTML();", context);
+  assert.match(context.html, /1 change was made\. Nothing needs your attention\./);
+  assert.match(context.html, /<h2>What changed<\/h2><ul class="is-report-changes"><li><span class="cw-hub-act-logo" role="img" title="MOVIEPARADISE"/);
+  assert.match(context.html, /<strong>Ratings<\/strong><small>To MOVIEPARADISE<\/small><\/div><span class="is-change-counts"><span>1 added<\/span><\/span><\/li><\/ul>/);
+  assert.doesNotMatch(context.html, /<strong>History<\/strong>/);
+  assert.doesNotMatch(context.html, /is-report-distribution|is-report-checks/);
+  assert.match(context.html, /class="is-report-clear"[^]*Nothing to fix\. No errors and no blocked items\./);
+  assert.match(context.html, /<details class="is-report-details">[^]*Results by feature and destination[^]*<\/details>/);
+  report.totals = {added:1, updated:2, removed:0, skipped:0, unresolved:3, errors:0, blocked:0};
+  report.outcome = "attention";
+  vm.runInContext("globalThis.html = reportHTML();", context);
+  assert.match(context.html, /3 changes were made\. Some changes need attention/);
+  assert.match(context.html, /is-report-distribution/);
+  assert.match(context.html, /<div class="is-report-checks"><div class="needs-attention"><span>Unresolved items<\/span><strong>3<\/strong><\/div><\/div>/);
+  assert.doesNotMatch(context.html, /Provider errors|is-report-clear/);
+  report.pair = {source:"PLEX", target:"TRAKT", mode:"two-way"};
+  report.features = [{feature:"progress", added:2, updated:0, removed:0, skipped:0, destinations:[]}];
+  vm.runInContext("globalThis.html = reportHTML();", context);
+  assert.match(context.html, /<ul class="is-report-changes"><li><span class="cw-hub-act-route"><span class="cw-hub-act-logo" role="img" title="PLEX"[^]*<span class="cw-route-arrow is-two cw-hub-act-arrow" aria-hidden="true"><\/span><span class="cw-hub-act-logo" role="img" title="TRAKT"/);
+  assert.match(context.html, /<strong>Progress<\/strong><small>Between PLEX and TRAKT<\/small><\/div><span class="is-change-counts"><span>2 added<\/span><\/span><\/li>/);
+  assert.doesNotMatch(context.html, /<small>To /);
 });
 
 
 test("Tracker import reviews use the shared selection controls without permanent mapping edits", () => {
   const source = readFileSync(new URL("../assets/js/interactive-sync.js", import.meta.url), "utf8");
-  const fn = source.slice(source.indexOf("  function closeButtonHTML()"), source.indexOf("  function reportHTML()")) + source.slice(source.indexOf("  function render()"), source.indexOf("  async function action("));
+  const fn = source.slice(source.indexOf("  function closeButtonHTML("), source.indexOf("  function reportHTML()")) + source.slice(source.indexOf("  function render()"), source.indexOf("  async function action("));
   const context = {host:{contains:()=>false,querySelector:()=>null,innerHTML:""},document:{activeElement:null},window:{},
     session:{tracker_import:true,status:"review",pair:{source:"TRAKT",target:"CROSSWATCH"},counts:{changes:1,selected:1},features:["history"]},
     pageData:{total:1,items:[{id:"one",key:"tmdb:949",item:{type:"movie",title:"Heat"},feature:"history",operation:"add",result:"add",provider:"CROSSWATCH",selectable:true,selected:true}]},
     page:0,PAGE_SIZE:75,pageLoading:false,downloadOpen:false,query:"",feature:"",result:"",labels:{add:"Add"},pending:()=>false,
-    origin:()=>["tracker","Tracker"],aiButton:()=>"",esc:value=>String(value??""),endpoint:value=>value,progressHTML:()=>"",statusMappingHTML:()=>"",noticesHTML:()=>"",
+    origin:()=>["tracker","Tracker"],aiButton:()=>"",esc:value=>String(value??""),endpoint:value=>value,progressHTML:()=>"",statusMappingHTML:()=>"",noticesHTML:()=>"",guardsHTML:()=>"",
     number:value=>Number(value||0),title:item=>item.title,value:()=>"",reasonDetailsHTML:()=>""};
   vm.createContext(context);
   vm.runInContext(fn+"render();",context);
@@ -579,12 +609,12 @@ test("Tracker import reviews use the shared selection controls without permanent
 
 test("Review footer explains the one-time dry run confirmation", () => {
   const source = readFileSync(new URL("../assets/js/interactive-sync.js", import.meta.url), "utf8");
-  const fn = source.slice(source.indexOf("  function closeButtonHTML()"), source.indexOf("  function reportHTML()")) + source.slice(source.indexOf("  function render()"), source.indexOf("  async function action("));
+  const fn = source.slice(source.indexOf("  function closeButtonHTML("), source.indexOf("  function reportHTML()")) + source.slice(source.indexOf("  function render()"), source.indexOf("  async function action("));
   const context = {host:{contains:()=>false,querySelector:()=>null,innerHTML:""},document:{activeElement:null},window:{},
     session:{dry_run:true,status:"review",pair:{source:"WETRAKR",target:"FLOPPY"},counts:{changes:1,selected:1},features:["history"]},
     pageData:{total:1,items:[{id:"one",key:"tmdb:949",item:{type:"movie",title:"Heat"},feature:"history",operation:"add",result:"add",provider:"FLOPPY",selectable:true,selected:true}]},
     page:0,PAGE_SIZE:75,pageLoading:false,downloadOpen:false,query:"",feature:"",result:"",labels:{add:"Add"},pending:()=>false,
-    origin:()=>["sync","Synchronization"],aiButton:()=>"",esc:value=>String(value??""),endpoint:value=>value,progressHTML:()=>"",statusMappingHTML:()=>"",noticesHTML:()=>"",
+    origin:()=>["sync","Synchronization"],aiButton:()=>"",esc:value=>String(value??""),endpoint:value=>value,progressHTML:()=>"",statusMappingHTML:()=>"",noticesHTML:()=>"",guardsHTML:()=>"",
     number:value=>Number(value||0),title:item=>item.title,value:()=>"",reasonDetailsHTML:()=>""};
   vm.createContext(context);
   vm.runInContext(fn+"render();",context);
@@ -644,4 +674,65 @@ test("change summary reports a filled year", () => {
   assert.equal(changeSummary({type:"episode", series_title:"Show", year:2020, season:1, episode:1, show_ids:{tmdb:"1"}}, {type:"episode", series_title:"Show", year:2020, series_year:2020, season:1, episode:1, show_ids:{tmdb:"1"}}), "year");
   assert.equal(changeSummary(original, {...original, year:"2015"}), "year");
   assert.equal(changeSummary({...original, year:2015}, {...original, year:"2015"}), "");
+});
+
+test("review rows name instances, keep episode lines short and point the route the right way", () => {
+  const source = readFileSync(new URL("../assets/js/interactive-sync.js", import.meta.url), "utf8");
+  const fn = source.slice(source.indexOf("  function value("), source.indexOf("  const duration ="))
+    + source.slice(source.indexOf("  function closeButtonHTML("), source.indexOf("  function reportHTML()")) + source.slice(source.indexOf("  function render()"), source.indexOf("  async function action("));
+  const rows = [
+    {id:"1",key:"tmdb:213375#s01e02",feature:"progress",operation:"add",result:"add",provider:"MOVIEPARADISE",instance:"default",selectable:true,
+      item:{type:"episode",series_title:"VisionQuest",season:1,episode:2,year:2026}},
+    {id:"2",key:"tmdb:603",feature:"history",operation:"add",result:"add",provider:"MOVIEPARADISE",instance:"default",selectable:true,
+      item:{type:"movie",title:"The Matrix",year:1999}},
+  ];
+  const labelsByInstance = {P01:"Living room"};
+  const context = {host:{contains:()=>false,querySelector:()=>null,innerHTML:""},document:{activeElement:null},
+    window:{CW:{ProviderMeta:{label:p=>p,instanceLabel:(p,i)=>labelsByInstance[i] || i}}},
+    session:{status:"review",pair:{source:"PLEX",source_instance:"P01",target:"MOVIEPARADISE",mode:"one-way"},counts:{changes:2,selected:0,conflicts:0},features:["progress","history"]},
+    pageData:{total:2,items:rows},page:0,PAGE_SIZE:100,pageLoading:false,downloadOpen:false,downloading:false,
+    query:"",feature:"",result:"",labels:{add:"Add"},pending:()=>false,origin:()=>["main","Main"],aiButton:()=>"",
+    esc:value=>String(value ?? ""),endpoint:p=>p,progressHTML:()=>"",number:value=>Number(value || 0),
+    title:item=>item.series_title ? `${item.series_title} · S01E02` : item.title,
+    reasonDetailsHTML:()=>"",noticesHTML:()=>"",guardsHTML:()=>"",syncUserName:(p,i)=>`user ${i}`};
+  vm.createContext(context);
+  vm.runInContext(fn + "render(); globalThis.named = [accountLabel('PLEX','P01'), accountLabel('PLEX','P02')];", context);
+  const html = context.host.innerHTML;
+  assert.match(html, /<small>tmdb:213375#s01e02<\/small>/);
+  assert.match(html, /<small>1999 · tmdb:603<\/small>/);
+  assert.doesNotMatch(html, /episode|movie 1999/);
+  assert.match(html, /class="is-route"><strong>[^<]*<\/strong><span class="cw-route-arrow" aria-hidden="true"><\/span>/);
+  assert.deepEqual([...context.named], ["PLEX · Living room", "PLEX · user P02"]);
+  context.session.pair.mode = "two-way";
+  vm.runInContext("render();", context);
+  assert.match(context.host.innerHTML, /class="is-route"><strong>[^<]*<\/strong><span class="cw-route-arrow is-two" aria-hidden="true"><\/span>/);
+  vm.runInContext("globalThis.tile = statusMappingHTML([{src:'TRAKT',dst:'SIMKL',state:'complete',matched:5,excluded:2}]);", context);
+  assert.match(context.tile, /title="Not changed on purpose[^"]*"><strong>2<\/strong><span>left as is<\/span>/);
+  vm.runInContext("globalThis.checking = statusMappingHTML([{src:'TRAKT',dst:'SIMKL',state:'checking',matched:0}]);", context);
+  assert.match(context.checking, /is-smap-state">Check not completed<\/span>/);
+});
+
+test("the report keeps status mapping in technical details unless a write failed", () => {
+  const source = readFileSync(new URL("../assets/js/interactive-sync.js", import.meta.url), "utf8");
+  const fn = source.slice(source.indexOf("  function statusMappingHTML("), source.indexOf("  const duration ="))
+    + source.slice(source.indexOf("  function closeButtonHTML("), source.indexOf("  function render()"));
+  const report = {outcome:"success", totals:{added:1,updated:0,removed:0}, features:[],
+    status_mappings:[{src:"TRAKT",dst:"SIMKL",state:"complete",matched:5,updated:1}]};
+  const context = {session:{report}, esc:value=>String(value ?? ""), number:value=>Number(value || 0), duration:()=>"",
+    requestBreakdown:()=>"", endpoint:p=>p, reportIssuesHTML:()=>"", guardsHTML:()=>"", syncUserName:(p,i)=>i,
+    pending:()=>false, origin:()=>["main","Main"]};
+  vm.createContext(context);
+  vm.runInContext(fn + "globalThis.html = reportHTML();", context);
+  const attention = html => html.slice(html.indexOf("is-report-attention"), html.indexOf("is-report-details"));
+  assert.doesNotMatch(attention(context.html), /Status mapping/);
+  assert.match(context.html, /is-report-details-body">\s*<section class="is-notices is-smap"/);
+  report.status_mappings = [{src:"TRAKT",dst:"SIMKL",state:"attention",matched:5,errors:1}];
+  vm.runInContext("globalThis.html = reportHTML();", context);
+  assert.match(attention(context.html), /Status mapping/);
+  context.session.notices = [{feature:"history", reason:"Notice"}];
+  report.status_mappings = [{src:"TRAKT",dst:"SIMKL",state:"attention",matched:5,errors:1,unresolved:2}];
+  vm.runInContext("globalThis.html = reportHTML();", context);
+  assert.match(context.html, /<div class="is-smap-count"><strong>2<\/strong><span>review notices<\/span><\/div>/);
+  assert.doesNotMatch(context.html, /show-notices/);
+  assert.doesNotMatch(context.html.slice(context.html.indexOf("is-report-details-body")), /Status mapping/);
 });

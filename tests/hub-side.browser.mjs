@@ -82,7 +82,9 @@ async function fixture(t, {theme = "flat-dark", width = 1600, height = 900} = {}
       if (path === "/api/editor/origin/accounts") json = {ok:true, accounts:{history:[ref("SIMKL"), ref("PLEX")], watchlist:[ref("TRAKT"), ref("SIMKL")], ratings:[], collection:[ref("TRAKT")], progress:[]}};
       if (path === "/api/editor/origin") { state.origins = [...(state.origins || []), route.request().postDataJSON()]; json = {title:"You Can See Everything", sources:[], pairs:[], import_sources:[]}; }
       if (path === "/api/metadata/tmdb/season") json = {ok:true, episodes:Array.from({length:10}, (_, i) => ({episode:i + 1, name:`Part ${i + 1}`, air_date:"2025-07-0" + (i % 9 + 1), runtime:22, overview:"A long day in the mountains."}))};
-      if (path === "/api/profile/title/plays") json = {ok:true, plays:[{epoch:now - 86400, present:[ref("TRAKT"), ref("SIMKL")]}, {epoch:now - 90 * 86400, present:[ref("TRAKT")]}]};
+      const term = String(url.searchParams.get("search") || "").toLowerCase();
+      if (term && path !== "/api/profile/title" && Array.isArray(json.items)) json.items = json.items.filter(item => String(item.title).toLowerCase().includes(term));
+      if (path === "/api/profile/title/plays") json ={ok:true, plays:[{epoch:now - 86400, present:[ref("TRAKT"), ref("SIMKL")]}, {epoch:now - 90 * 86400, present:[ref("TRAKT")]}]};
       const feature = url.searchParams.get("feature");
       if (path === "/api/events/feed") json = {ok:true, items:!feature || feature === "collection" ? [] : Array.from({length:3}, (_, index) => ({id:String(index + 1), kind:"sync", title:"Sync run completed", feature, summary:`Sync run completed, Plex -> Trakt (${feature})`, created_at:Math.floor(Date.now() / 1000) - index * 3600, status:"completed"}))};
       return route.fulfill({json});
@@ -232,6 +234,26 @@ test("selecting titles uses the title cache and never reloads the list", async t
   assert.equal((await calls(page)).length, 2);
 });
 
+test("escape clears the selected title and the ticked titles, but not while a menu is open", async t => {
+  const {page, panel, side} = await fixture(t);
+  await card(panel, 1).click();
+  await side.getByText("2 plays", {exact:false}).waitFor();
+  await panel.locator("[data-timeline-select-item]").nth(2).check({force:true});
+  await panel.locator("[data-timeline-select-item]").nth(3).check({force:true});
+  const bar = page.locator("#profile-history-bulk");
+  await bar.waitFor({state:"visible"});
+  await panel.locator(".cw-hist-card").nth(4).locator(".cw-card-actions").click();
+  await page.locator(":popover-open").waitFor();
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.querySelector(":popover-open"));
+  assert.equal(await panel.locator(".is-side-selected").count(), 1);
+  assert.equal(await bar.isVisible(), true);
+  await page.keyboard.press("Escape");
+  await bar.waitFor({state:"hidden"});
+  assert.equal(await panel.locator(".is-side-selected").count(), 0);
+  assert.equal(await panel.locator("[data-timeline-select-item][aria-pressed=\"true\"], [data-timeline-select-item]:checked").count(), 0);
+});
+
 test("quick clicks only load the last title", async t => {
   const {page, panel, side, state, count} = await fixture(t);
   for (const index of [1, 2, 3, 4]) await card(panel, index).click({noWaitAfter:true, delay:0});
@@ -280,7 +302,7 @@ test("a change made in the media card refreshes the list and the block once", as
   await card(panel, 1).click();
   await side.getByText("2 plays", {exact:false}).waitFor();
   const read = () => ({title:count("/api/profile/title"), list:count("/api/profile/history")});
-  for (const name of ["cw:item-changed", "cw:manual-watched-saved"]) {
+  for (const name of ["cw:item-changed", "cw:manual-watched-saved", "cw:editor-send-complete"]) {
     const before = read();
     state.version = name;
     await page.evaluate(event => window.dispatchEvent(new CustomEvent(event, {detail:{}})), name);
@@ -535,9 +557,9 @@ test("every tab has the same small card menu and each choice opens Quick add on 
     return lastCall(page);
   };
   const expected = {
-    history:["View media details", "Log a rewatch", "Rate", "Add to watchlist", "Add to missing accounts", "Where does this come from?", "Fix match", "Mark missing on Plex as reviewed", "Remove watches"],
-    ratings:["View media details", "Rate", "Add watch", "Add to watchlist", "Add to missing accounts", "Fix match", "Mark missing on Plex as reviewed", "Remove rating"],
-    watchlist:["View media details", "Add watch", "Rate", "Add to missing accounts", "Where does this come from?", "Fix match", "Mark missing on Plex as reviewed", "Remove from watchlist"],
+    history:["View media details", "Log a rewatch", "Rate", "Add to watchlist", "Add to missing accounts", "Where does this come from?", "Fix match", "Mark missing as reviewed", "Remove watches"],
+    ratings:["View media details", "Rate", "Add watch", "Add to watchlist", "Add to missing accounts", "Fix match", "Mark missing as reviewed", "Remove rating"],
+    watchlist:["View media details", "Add watch", "Rate", "Add to missing accounts", "Where does this come from?", "Fix match", "Mark missing as reviewed", "Remove from watchlist"],
     collection:["View media details", "Add watch", "Rate", "Add to watchlist", "Add to my shelf", "Add to other accounts", "Where does this come from?", "Fix match", "Remove from collection"],
   };
   for (const [tab, labels] of Object.entries(expected)) {
@@ -550,6 +572,11 @@ test("every tab has the same small card menu and each choice opens Quick add on 
     assert.equal(count("/api/profile/title"), before);
   }
   await page.locator('[data-profile-tab="history"]').click();
+  await open("history", 1);
+  const reviewed = menu.getByRole("menuitem", {name:"Mark missing on Plex as reviewed", exact:true});
+  assert.equal(await reviewed.locator(".cw-card-action-logos img").count(), 1);
+  assert.equal(await reviewed.locator(".cw-card-action-logos img").getAttribute("title"), "Plex");
+  await page.keyboard.press("Escape");
   const movie = {item:"You Can See Everything", mode:"manage"};
   assert.deepEqual(await choose("history", 1, "Log a rewatch"), {quick:"history", action:"history", ...movie, direct:true, itemAccounts:[ref("TRAKT"), ref("SIMKL")]});
   assert.deepEqual(await choose("history", 1, "Rate"), {quick:"rating", action:"rating", ...movie, mode:"rate", itemAccounts:[ref("TRAKT"), ref("SIMKL")]});
@@ -596,6 +623,52 @@ test("the Hub reopens on the last tab, a direct link wins and overview stays pos
   await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith("cw.hub.tab.")).forEach(key => localStorage.setItem(key, "gone\"tab")));
   assert.equal(await visit("/hub"), "overview");
   assert.ok(state.queries.length > 0);
+});
+
+test("a link with a title fills in the search, clears hiding filters and selects a single match", async t => {
+  const {page, state, side} = await fixture(t);
+  const visit = async path => {
+    await page.goto("about:blank");
+    await page.goto(`https://hub-side.test${path}`);
+    await page.waitForFunction(() => !!document.body.dataset.profileView);
+  };
+  await page.evaluate(() => localStorage.setItem("cw.profile.history", JSON.stringify({source:"scrobble", type:"show"})));
+  state.queries.length = 0;
+  await visit("/hub#history/synced?q=Arrival&tracker=work");
+  const panel = page.locator("#profile-panel-history");
+  await panel.locator(".cw-hist-card.is-side-selected").waitFor();
+  assert.equal(new URL(page.url()).hash, "#history/synced");
+  assert.equal(await page.evaluate(() => localStorage.getItem("cw.hub.tracker-instance")), "work");
+  assert.equal(await page.locator("#profile-history-search").inputValue(), "Arrival");
+  const asked = state.queries.filter(query => query.path === "/api/profile/history");
+  assert.deepEqual(asked.map(query => [query.params.source, query.params.search, query.params.type]), [["synced", "Arrival", "all"]]);
+  assert.equal(await panel.locator(".cw-hist-card").count(), 1);
+  assert.match(await side.textContent(), /Arrival/);
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem("cw.profile.history")));
+  assert.deepEqual([(await saved()).source, (await saved()).type], ["scrobble", "show"]);
+  await panel.locator('[data-timeline-type="movie"]').evaluate(node => node.click());
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem("cw.profile.history")).type === "movie");
+  assert.equal((await saved()).source, "scrobble");
+  await page.evaluate(() => localStorage.setItem("cw.profile.history", JSON.stringify({source:"scrobble", type:"show"})));
+  state.queries.length = 0;
+  await visit("/hub#history/synced?q=South%20Park&type=show");
+  await panel.locator(".cw-hist-card.is-side-selected").waitFor();
+  assert.equal(new URL(page.url()).hash, "#history/synced");
+  assert.deepEqual(state.queries.filter(query => query.path === "/api/profile/history").map(query => [query.params.search, query.params.type]), [["South Park", "show"]]);
+  state.queries.length = 0;
+  await visit("/hub#history/synced?q=Arrival&type=nonsense");
+  await panel.locator(".cw-hist-card.is-side-selected").waitFor();
+  assert.deepEqual(state.queries.filter(query => query.path === "/api/profile/history").map(query => query.params.type), ["all"]);
+  await visit("/hub#collection?q=a");
+  const collection = page.locator("#profile-panel-collection");
+  await collection.locator("article[data-collection-key]").first().waitFor();
+  assert.equal(await page.locator("#profile-collection-search").inputValue(), "a");
+  assert.ok(await collection.locator("article[data-collection-key]").count() > 1);
+  assert.equal(await collection.locator(".is-side-selected").count(), 0);
+  await visit("/hub#playback?q=heat");
+  const playback = page.locator("#profile-panel-playback");
+  await playback.locator("article[data-playback-key].is-side-selected").waitFor();
+  assert.equal(await page.locator("#profile-playback-search").inputValue(), "heat");
 });
 
 test("the accounts show counts without bars and Progress only lists accounts with resume points", async t => {

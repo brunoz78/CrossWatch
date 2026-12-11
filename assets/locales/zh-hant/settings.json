@@ -1214,7 +1214,12 @@
       "sourceSelected": "已選擇來源",
       "targetSelected": "已選擇目標",
       "features": "支援的功能",
-      "onlySource": "此服務只能用作來源"
+      "onlySource": "此服務只能用作來源",
+      "newPair": "新增配對",
+      "newPairHint": "選擇來源和目標。",
+      "chooseSource": "選擇來源",
+      "chooseTarget": "選擇目標",
+      "changeSource": "變更來源"
     },
     "pairs": {
       "edit": "編輯",
@@ -1589,7 +1594,7 @@
       "simkl": {
         "pinFailed": "無法開始 SIMKL PIN：{{error}}",
         "pin": "已使用 PIN 連線",
-        "old": "舊的 SIMKL 登入 - 請在 2027 年 3 月底前重新連線",
+        "oldStopped": "舊的 SIMKL 登入已失效 - 請重新連線 SIMKL",
         "uriCopied": "已複製重新導向 URI",
         "opening": "正在開啟 simkl.com/pin — 在那裡輸入此代碼並核准 CrossWatch。",
         "open": "開啟 simkl.com/pin 並輸入此代碼以核准 CrossWatch。",
@@ -1872,6 +1877,8 @@
       "keyTitle": "儲存變更以建立新的觀看同步金鑰",
       "keyRevoked": "金鑰已撤銷",
       "pinSaved": "PIN 已儲存",
+      "pinNeeded": "需要 PIN",
+      "pinNeededTitle": "輸入個人檔案 PIN 並儲存變更",
       "profilePin": "個人檔案 PIN",
       "pinIfNeeded": "如有需要請輸入 PIN",
       "search": "搜尋人員",
@@ -1939,14 +1946,15 @@
         "matched": "已比對",
         "proposed": "建議",
         "updated": "已更新",
-        "unchanged": "未變更",
-        "excluded": "已排除",
-        "unmatched": "未比對",
+        "unchanged": "已相同",
+        "excluded": "保持不變",
+        "unmatched": "目標中沒有",
         "recovered": "先前的寫入已確認",
         "not_selected": "未選取",
         "unresolved": "審查通知",
         "errors": "錯誤"
       },
+      "mapExcludedHint": "有意未變更，例如目標已標記為已完成，或該標題已被排除或已不在來源中。",
       "hideNotices": "隱藏通知",
       "showNotices_one": "顯示 {{count}} 則通知",
       "showNotices_other": "顯示 {{count}} 則通知",
@@ -2036,6 +2044,21 @@
       "collected": "收藏日期",
       "present": "存在",
       "statusMapping": "狀態對應",
+      "whatChanged": "變更內容",
+      "nothingChanged": "沒有任何變更。",
+      "summaryChanges_one": "已完成 {{count}} 項變更。",
+      "summaryChanges_other": "已完成 {{count}} 項變更。",
+      "nothingToFix": "沒有需要你處理的內容。",
+      "allClear": "無需處理。沒有錯誤，也沒有被封鎖的項目。",
+      "technicalDetails": "技術詳情",
+      "technicalHint": "按功能的結果、選擇、時間、API 請求、衝突和通知",
+      "toDestination": "到 {{name}}",
+      "betweenEndpoints": "{{a}} 與 {{b}} 之間",
+      "changeCount": {
+        "added": "新增 {{count}}",
+        "updated": "更新 {{count}}",
+        "removed": "移除 {{count}}"
+      },
       "state": {
         "notRun": "未執行",
         "checkIncomplete": "檢查未完成",
@@ -2574,6 +2597,13 @@
       "watched": "已看門檻（%）",
       "global": "全域",
       "watchedHint": "此路由將項目算作已看的進度百分比。",
+      "watchPolicy": {
+        "fixed": "{{provider}} 在 {{min}}% 及以上算作已觀看，因此此路由不能設得更低。",
+        "follows": "{{provider}} 使用此閾值。",
+        "followsFrom": "{{provider}} 從 {{min}}% 起使用此閾值。",
+        "recommended": "建議：{{percent}}%。",
+        "below": "{{value}}% 低於該值，因此使用 {{min}}%。"
+      },
       "finalStop": "最終停止信任（%）",
       "finalStopHint": "達到或超過此進度時，此路由會信任最終的停止事件。",
       "progressStep": "進度步進（%）",
@@ -2789,6 +2819,21 @@
     }
   },
   "scheduler": {
+    "lastRunDone": "已完成",
+    "lastRunSkipped": "已略過 · 另一個同步正在執行",
+    "mobile": {
+      "everyDay": "每天",
+      "noTime": "未設定時間",
+      "every": "每 {{interval}}",
+      "dailyAt": "每天 {{time}}",
+      "steps_one": "{{count}} 個步驟",
+      "steps_other": "{{count}} 個步驟",
+      "afterStep": "在{{step}}之後",
+      "moveUp": "上移步驟",
+      "moveDown": "下移步驟",
+      "removeHint": "儲存後將被移除。",
+      "triggerN": "事件觸發器 {{n}}"
+    },
     "help": {
       "stdEnabled": "使用標準計畫：\n開啟標準的計時器排程。\n標準和進階計畫可以同時執行。每次只會執行一個。當兩者同時到期時，標準計畫會略過該次已由進階計畫開始的配對。",
       "stdFrequency": "頻率：\n選擇標準計畫的執行頻率。\n可使用每小時、每 N 小時、每天固定時間或自訂間隔。",
@@ -4667,6 +4712,7 @@
       "animeOnly": "僅動畫同步",
       "dropped": "已棄劇的劇集",
       "rewatchReset": "重看重設之前",
+      "providerSkipped": "被提供方跳過",
       "excluded_one": "已排除 {{count}} 個",
       "excluded_other": "已排除 {{count}} 個"
     },

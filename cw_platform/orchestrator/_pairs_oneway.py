@@ -328,7 +328,7 @@ from ._history_rewatches import (
 )
 from ._history_copies import config_with_history_copies, copy_gap_adds, history_copies_requested, take_copy_gaps
 from ._history_resets import apply_reset_unwatches, load_reset_plan, preview_reset_unwatches
-from ._pair_skips import record_pair_skips
+from ._pair_skips import hold_previous_skips, previous_skips, progress_mark, record_pair_skips
 from ..history_dates import split_unknown_dates
 from ._continue_watching import requested as continue_watching_requested, sync_removals as sync_continue_watching_removals
 
@@ -1889,14 +1889,18 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
             emit("debug", msg="anime_mapping.anime_only_filtered", feature=feature, dst=dst, skipped=anime_only_skipped)
 
     library_skipped: list[tuple[Any, str]] = []
-    if adds and not dst_down and _library_presence.requested(feature, fcfg) and _library_presence.supported(dst_ops, feature):
-        known_alias = _alias_index(dst_full) if feature == "progress" else {}
-        adds, library_skipped, presence_error = _library_presence.split_absent(
-            dst_ops, dst_cfg, feature, adds, call=provider_call,
-            known=(lambda it: _present(dst_full, known_alias, it)) if feature == "progress" else None,
-        )
-        emit("debug", msg="library_only.filtered", feature=feature, dst=dst,
-             kept=len(adds), skipped=len(library_skipped), error=presence_error or None)
+    library_absent: dict[tuple[str, str], list[str] | None] = {}
+    if _library_presence.requested(feature, fcfg) and _library_presence.supported(dst_ops, feature):
+        library_absent[(dst, dst_inst)] = None if dst_down else []
+        if adds and not dst_down:
+            known_alias = _alias_index(dst_full) if feature == "progress" else {}
+            adds, library_skipped, presence_error = _library_presence.split_absent(
+                dst_ops, dst_cfg, feature, adds, call=provider_call,
+                known=(lambda it: _present(dst_full, known_alias, it)) if feature == "progress" else None,
+            )
+            emit("debug", msg="library_only.filtered", feature=feature, dst=dst,
+                 kept=len(adds), skipped=len(library_skipped), error=presence_error or None)
+            library_absent[(dst, dst_inst)] = None if presence_error else _library_presence.absent_tokens(library_skipped)
 
     adds = filter_provider_adds(dst_ops, dst_cfg, feature, adds)
 
@@ -1924,10 +1928,15 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
         _note_blocked(phantom_input, adds)
 
     review = getattr(ctx, "interactive", None)
+    held_skips: dict[str, Any] = {}
     if review is not None:
         review.discover_notice(feature, dst, dst_inst, dst_cfg)
         planned_adds = list(adds)
         review_args = dict(source=src, source_instance=src_inst, before=dst_full, down=dst_down)
+        if feature == "progress" and adds:
+            adds, held_skips = hold_previous_skips(adds, previous_skips(ctx.state_store, feature, (dst, dst_inst)), _sync_key)
+            review.excluded(feature, dst, dst_inst, "add", [(item, reason) for item, (_, reason) in held_skips.values()],
+                            result="skipped", labelled=True, **review_args)
         review.excluded(feature, dst, dst_inst, "add", library_skipped, **review_args)
         for operation, skipped in (("add", unknown_adds), ("update", unknown_updates), ("remove", unknown_removes)):
             review.excluded(feature, dst, dst_inst, operation, skipped, result="skipped", **review_args)
@@ -2094,6 +2103,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
                     _bust_snapshot(dst)
             cancelled = bool((upd_res or {}).get("cancelled")) or bool(cancel_requested())
 
+    skipped_absent: dict[str, tuple[str, str]] = {k: hit for k, (_, hit) in held_skips.items()}
     if adds and not cancelled:
         if dst_down:
             record_unresolved(dst, feature, adds, hint="provider_down:add", instance=dst_cfg.get("_cw_provider_instance"))
@@ -2262,6 +2272,12 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
                     if feature == "history" and not history_event_mode:
                         dst_canonical[dk] = item
                 _bust_snapshot(dst)
+            if feature == "progress" and skipped_keys_set:
+                dst_alias_skip = _alias_index(dst_full)
+                sent = {_sync_key(it): it for it in adds}
+                reasons = (add_res or {}).get("skipped_reasons") or {}
+                skipped_absent.update({k: (progress_mark(sent.get(k) or {}), str(reasons.get(k) or "")) for k in skipped_keys_set
+                                       if k not in dst_full and not (k in key2item and _find_in_idx(dst_full, dst_alias_skip, key2item[k]))})
             post_apply_add_res = add_res
             cancelled = bool((add_res or {}).get("cancelled")) or bool(cancel_requested())
 
@@ -2456,7 +2472,8 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
     if not (cancelled or dry_run_flag) and getattr(ctx, "write_state_json", True):
         record_pair_skips(ctx.state_store, feature, ((src, src_inst), (dst, dst_inst)),
                           dropped=(set() if src_tags_dropped else set(src_dropped_tokens)) | set(dst_dropped_tokens),
-                          reset_plan=reset_plan, emit=emit)
+                          reset_plan=reset_plan, skipped={(dst, dst_inst): skipped_absent} if feature == "progress" else None,
+                          absent=library_absent, emit=emit)
 
     if (not cancelled) and getattr(ctx, "write_state_json", True):
         try:

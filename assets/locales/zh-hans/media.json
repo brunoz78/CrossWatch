@@ -77,6 +77,12 @@
       "removeAllFrom": "从 {{target}} 移除此作品的所有观看记录",
       "removeCollection": "从 {{target}} 收藏移除",
       "removeWatchlist": "从 {{target}} 待看清单移除",
+      "addCollectionHere": "加入收藏",
+      "addWatchlistHere": "加入待看清单",
+      "removeRatingHere": "移除评分",
+      "removeAllHere": "移除此作品的所有观看记录",
+      "removeCollectionHere": "从收藏移除",
+      "removeWatchlistHere": "从待看清单移除",
       "sameDate": "相同日期",
       "noDates": "此账户无法保存观看日期。",
       "sameDateHint": "与现有观看记录相同的日期，{{date}}",
@@ -2072,7 +2078,9 @@
       "warning_one": "{{count}} 个警告",
       "warning_other": "{{count}} 个警告",
       "target_one": "{{count}} 个目标",
-      "target_other": "{{count}} 个目标"
+      "target_other": "{{count}} 个目标",
+      "item_one": "{{count}} 个项目",
+      "item_other": "{{count}} 个项目"
     },
     "checkedAt": "{{time}}检查",
     "refreshedAt": "{{time}}已刷新",
@@ -2245,6 +2253,8 @@
     },
     "simklWarning": "SIMKL 状态分类不是真正的播放列表。变更可能会移动或移除你 SIMKL 媒体库中的项目。请谨慎使用。SIMKL 自订列表需要 SIMKL PRO 或 VIP。",
     "privacy": {
+      "personal": "个人",
+      "server": "服务器（所有用户）",
       "public": "公开",
       "private": "私人",
       "unlisted": "不公开列出",
@@ -2568,6 +2578,7 @@
       "newListType": "新列表类型",
       "collectionsHint": "收藏会在媒体库中将作品分组，播放列表则保留自己的顺序。",
       "privacy": "隐私",
+      "savedAs": "保存为",
       "createPlaylist": "创建播放列表",
       "playlistName": "播放列表名称",
       "saveChanges": "保存变更",
@@ -3054,6 +3065,7 @@
       "editMapping": "编辑映射",
       "searchIds": "搜索并填入 ID",
       "origin": "这是从哪里来的？",
+      "openInHub": "在 Hub 中打开",
       "selectWatches": "选取此作品的每次观看",
       "hideWatches": "隐藏观看记录",
       "showWatches": "显示观看记录"

@@ -1004,6 +1004,7 @@
         td.dataset.column = column;
         cells[column] = td;
       });
+      if (!Object.keys(cells).length) return;
       const frag = document.createDocumentFragment();
       if (selectCell) frag.appendChild(selectCell);
       if (actionCell && actionCell !== selectCell) frag.appendChild(actionCell);
@@ -1153,10 +1154,8 @@
       state.sortDir = "asc";
     }
     const hiddenCount = COLUMN_KEYS.filter(k => !isRequiredColumn(k) && state.columnVisibility[k] === false).length;
-    const customVisibility = COLUMN_KEYS.some(k => state.columnVisibility[k] !== DEFAULT_COLUMN_VISIBILITY[k]);
     const customOrder = orderedColumns().join("|") !== DEFAULT_COLUMN_ORDER.join("|");
     const customWidths = COLUMN_KEYS.some(k => columnWidth(k) !== DEFAULT_COLUMN_WIDTHS[k]);
-    columnsBtn.classList.toggle("active", customVisibility || customOrder || customWidths);
     columnsBtn.title = hiddenCount > 0 ? T("editor.cols.hidden", {count: hiddenCount}) : customOrder || customWidths ? T("editor.cols.custom") : T("editor.columns");
     COLUMN_KEYS.forEach(k => {
       if (isRequiredColumn(k)) state.columnVisibility[k] = true;
@@ -1361,6 +1360,12 @@
     raw.ids = ids;
     raw.key = String(row.key || "").trim();
     raw.type = row.type || raw.type || null;
+    const showIds = raw.show_ids && typeof raw.show_ids === "object" ? raw.show_ids : {};
+    if (["episode", "season"].includes(String(raw.type || "").toLowerCase()) && Object.keys(showIds).length) {
+      const own = Object.fromEntries(Object.entries(ids)
+        .filter(([source, value]) => value != null && value !== "" && String(showIds[source] ?? "") !== String(value)));
+      if (Object.keys(own).length) raw.ids = own; else delete raw.ids;
+    }
     raw.title = row.title || raw.title || raw.series_title || null;
     const y = String(row.year || "").trim();
     if (y) {
@@ -1736,6 +1741,10 @@
   }
 
   function openColumnPopup(anchor) {
+    if (activePopup?.node?.classList?.contains("cw-columns-pop")) {
+      closePopup();
+      return;
+    }
     openPopup(anchor, pop => {
       pop.classList.add("cw-columns-pop");
       renderColumnPopupContents(pop);

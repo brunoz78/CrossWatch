@@ -1711,7 +1711,9 @@
       "title": "Tài khoản hiển thị",
       "intro": "Chọn các tài khoản mà {{tab}} bao gồm. Đồng bộ và Trình chỉnh sửa không bị ảnh hưởng.",
       "none": "Chưa có tài khoản nào có dữ liệu ở đây.",
-      "saved": "Đã lưu. {{tab}} hiện hiển thị các tài khoản đã chọn."
+      "saved": "Đã lưu. {{tab}} hiện hiển thị các tài khoản đã chọn.",
+      "countMissing": "Tiêu đề còn thiếu",
+      "countMissingHelp": "Đếm mọi tiêu đề còn thiếu, kể cả khi không cặp đồng bộ nào có thể thêm"
     },
     "journal": {
       "summary": "Tóm tắt lịch sử",
@@ -1750,11 +1752,14 @@
       "periodCompare": "Kỳ trước: {{plays}}",
       "periodMore": "+{{count}} nữa",
       "periodEmpty": "Không xem gì trong khoảng thời gian này",
-      "periodOpenMonth": "mở {{month}}"
+      "periodOpenMonth": "mở {{month}}",
+      "posterView": "Chế độ áp phích"
     },
     "review": {
       "mark": "Đánh dấu thiếu trên {{names}} là đã xem xét",
       "unmark": "Báo lại thiếu trên {{names}}",
+      "markShort": "Đánh dấu thiếu là đã xem xét",
+      "unmarkShort": "Báo lại thiếu",
       "filter": "Đã xem xét là thiếu",
       "done_one": "Đã đánh dấu {{count}} tựa là đã xem xét",
       "done_other": "Đã đánh dấu {{count}} tựa là đã xem xét",

@@ -11,6 +11,7 @@ import time
 from typing import Any
 from collections.abc import Callable, MutableMapping
 
+from ..config_base import without_rotating_auth
 from ..id_map import canonical_key
 from ..library_presence import REASON as NOT_IN_LIBRARY
 from ..reason_labels import friendly_reason, reason_hint, reason_message
@@ -19,6 +20,10 @@ from ..matching_details import match_details
 
 def fingerprint(value: Any) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, default=str, separators=(",", ":")).encode()).hexdigest()
+
+
+def config_fingerprint(cfg: Any) -> str:
+    return fingerprint(without_rotating_auth(cfg))
 
 
 @dataclass
@@ -47,6 +52,7 @@ class InteractivePlan:
     completed_features: set[str] = field(default_factory=set)
     failed_features: set[str] = field(default_factory=set)
     override_dry_run: bool = False
+    history_adds: dict[tuple[str, str], list[Any]] = field(default_factory=dict)
 
     def discover_notice(self, feature, provider, instance, cfg):
         if feature != "history" or provider != "PLEX" or ((cfg.get("plex") or {}).get("history") or {}).get("discover_fallback") is not True:
@@ -128,6 +134,8 @@ class InteractivePlan:
                 self.rows[rid] = row
             if valid and not reason and rid in self.selected:
                 self.seen.add(rid)
+            if feature == "history" and operation == "add" and not reason and (self.preview or (rid in self.selected and valid)):
+                self.history_adds.setdefault((str(provider).upper(), str(instance or "default")), []).append(item)
             if not self.preview and rid in self.selected and not reason and valid:
                 kept.append(item)
             elif not self.preview and operation == "remove":
@@ -139,7 +147,7 @@ class InteractivePlan:
             report()
         return kept
 
-    def excluded(self, feature, provider, instance, operation, entries, *, result=NOT_IN_LIBRARY, source="", source_instance="default", before=None, scope="", down=False, destination_label=""):
+    def excluded(self, feature, provider, instance, operation, entries, *, result=NOT_IN_LIBRARY, source="", source_instance="default", before=None, scope="", down=False, destination_label="", labelled=False):
         if not self.record_rows or not entries:
             return
         for item, reason in entries:
@@ -148,10 +156,13 @@ class InteractivePlan:
                            item=item, before=(before or {}).get(key), scope=scope,
                            source=source, source_instance=source_instance, destination_label=destination_label)
             rid = fingerprint(payload)
-            self.rows[rid] = dict(deepcopy(payload) if self.copy_rows else payload,
-                                  id=rid, key=key, result=result, reason_code=reason,
-                                  reason=reason_message(reason, provider=provider, feature=feature) or reason,
-                                  selectable=False)
+            row = dict(deepcopy(payload) if self.copy_rows else payload,
+                       id=rid, key=key, result=result, reason_code=reason,
+                       reason=reason_message(reason, provider=provider, feature=feature) or reason,
+                       selectable=False)
+            if labelled:
+                row.update(explanation=row["reason"], reason=reason, reason_label=friendly_reason(reason))
+            self.rows[rid] = row
 
     def retain_deferred(self, feature, provider, instance, current, previous, key_fn=canonical_key):
         retained = False

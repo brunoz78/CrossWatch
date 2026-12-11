@@ -1214,7 +1214,12 @@
       "sourceSelected": "Bron gekozen",
       "targetSelected": "Doel gekozen",
       "features": "Ondersteunde functies",
-      "onlySource": "Deze provider kan alleen als bron worden gebruikt"
+      "onlySource": "Deze provider kan alleen als bron worden gebruikt",
+      "newPair": "Nieuw paar",
+      "newPairHint": "Kies een bron en een doel.",
+      "chooseSource": "Kies bron",
+      "chooseTarget": "Kies doel",
+      "changeSource": "Bron wijzigen"
     },
     "pairs": {
       "edit": "Bewerken",
@@ -1589,7 +1594,7 @@
       "simkl": {
         "pinFailed": "SIMKL-pincode kon niet starten: {{error}}",
         "pin": "Verbonden met pincode",
-        "old": "Oude SIMKL-aanmelding - verbind opnieuw vóór eind maart 2027",
+        "oldStopped": "Oude SIMKL-aanmelding werkt niet meer - verbind SIMKL opnieuw",
         "uriCopied": "Omleidings-URI gekopieerd",
         "opening": "simkl.com/pin openen — voer daar deze code in en keur CrossWatch goed.",
         "open": "Open simkl.com/pin en voer deze code in om CrossWatch goed te keuren.",
@@ -1872,6 +1877,8 @@
       "keyTitle": "Sla de wijzigingen op om een nieuwe kijksyncsleutel te maken",
       "keyRevoked": "Sleutel ingetrokken",
       "pinSaved": "Pincode opgeslagen",
+      "pinNeeded": "Pincode nodig",
+      "pinNeededTitle": "Voer de profielpincode in en sla de wijzigingen op",
       "profilePin": "Profielpincode",
       "pinIfNeeded": "Pincode indien nodig",
       "search": "Personen zoeken",
@@ -1939,14 +1946,15 @@
         "matched": "gematcht",
         "proposed": "voorgesteld",
         "updated": "bijgewerkt",
-        "unchanged": "ongewijzigd",
-        "excluded": "uitgesloten",
-        "unmatched": "niet gematcht",
+        "unchanged": "al gelijk",
+        "excluded": "ongemoeid gelaten",
+        "unmatched": "niet op de bestemming",
         "recovered": "eerdere schrijfacties bevestigd",
         "not_selected": "niet gekozen",
         "unresolved": "meldingen om te bekijken",
         "errors": "fouten"
       },
+      "mapExcludedHint": "Bewust niet gewijzigd, bijvoorbeeld omdat de bestemming het al als voltooid heeft, of omdat de titel is uitgesloten of niet meer bij de bron staat.",
       "hideNotices": "Meldingen verbergen",
       "showNotices_one": "{{count}} melding tonen",
       "showNotices_other": "{{count}} meldingen tonen",
@@ -2036,6 +2044,21 @@
       "collected": "In collectie",
       "present": "Aanwezig",
       "statusMapping": "Statuskoppeling",
+      "whatChanged": "Wat is er veranderd",
+      "nothingChanged": "Er is niets veranderd.",
+      "summaryChanges_one": "{{count}} wijziging doorgevoerd.",
+      "summaryChanges_other": "{{count}} wijzigingen doorgevoerd.",
+      "nothingToFix": "Niets vraagt je aandacht.",
+      "allClear": "Niets op te lossen. Geen fouten en niets geblokkeerd.",
+      "technicalDetails": "Technische details",
+      "technicalHint": "Resultaten per functie, selectie, tijden, API-verzoeken, conflicten en meldingen",
+      "toDestination": "Naar {{name}}",
+      "betweenEndpoints": "Tussen {{a}} en {{b}}",
+      "changeCount": {
+        "added": "{{count}} toegevoegd",
+        "updated": "{{count}} bijgewerkt",
+        "removed": "{{count}} verwijderd"
+      },
       "state": {
         "notRun": "Niet uitgevoerd",
         "checkIncomplete": "Controle niet voltooid",
@@ -2574,6 +2597,13 @@
       "watched": "Drempel voor bekeken (%)",
       "global": "Globaal",
       "watchedHint": "Voortgangspercentage waarop een item voor deze route als bekeken telt.",
+      "watchPolicy": {
+        "fixed": "{{provider}} telt {{min}}% en hoger als bekeken, dus lager kan deze route niet.",
+        "follows": "{{provider}} volgt deze drempel.",
+        "followsFrom": "{{provider}} volgt deze drempel vanaf {{min}}%.",
+        "recommended": "Aanbevolen: {{percent}}%.",
+        "below": "{{value}}% ligt daaronder, dus {{min}}% wordt gebruikt."
+      },
       "finalStop": "Vertrouwen bij laatste stop (%)",
       "finalStopHint": "Vanaf deze voortgang wordt een laatste stopgebeurtenis voor deze route vertrouwd.",
       "progressStep": "Voortgangsstap (%)",
@@ -2789,6 +2819,21 @@
     }
   },
   "scheduler": {
+    "lastRunDone": "Voltooid",
+    "lastRunSkipped": "Overgeslagen · er liep al een andere sync",
+    "mobile": {
+      "everyDay": "Elke dag",
+      "noTime": "Geen tijd ingesteld",
+      "every": "Elke {{interval}}",
+      "dailyAt": "Dagelijks om {{time}}",
+      "steps_one": "{{count}} stap",
+      "steps_other": "{{count}} stappen",
+      "afterStep": "Na {{step}}",
+      "moveUp": "Stap omhoog",
+      "moveDown": "Stap omlaag",
+      "removeHint": "Het wordt verwijderd zodra je opslaat.",
+      "triggerN": "Gebeurtenistrigger {{n}}"
+    },
     "help": {
       "stdEnabled": "Standaardplan gebruiken:\nZet de standaardplanner op basis van een timer aan.\nStandaard- en geavanceerde plannen kunnen samen draaien. Runs worden één voor één uitgevoerd. Als beide aan de beurt zijn, slaat het standaardplan paren over die het geavanceerde plan voor die run al heeft gestart.",
       "stdFrequency": "Frequentie:\nKies hoe vaak het standaardplan draait.\nGebruik Elk uur, Elke N uur, Dagelijks op een vast tijdstip of een Aangepast interval.",
@@ -4667,6 +4712,7 @@
       "animeOnly": "Alleen anime",
       "dropped": "Gestopte series",
       "rewatchReset": "Voor een herbekijkreset",
+      "providerSkipped": "Overgeslagen door de provider",
       "excluded_one": "{{count}} uitgesloten",
       "excluded_other": "{{count}} uitgesloten"
     },

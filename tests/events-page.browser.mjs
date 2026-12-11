@@ -40,7 +40,7 @@ for (const theme of ['original', 'flat-dark', 'flat-light']) test(`earlier activ
     await page.locator('#ev-detail').evaluate((el, width) => { el.style.width = `${width}px`; }, width);
     const measurements = await page.locator('[data-pane="earlier"] .ev-erow').evaluateAll(rows => rows.map(row => {
       const main = row.querySelector('.ev-erow-main').getBoundingClientRect(), time = row.querySelector('time').getBoundingClientRect(), dests = row.querySelector('.ev-tdests').getBoundingClientRect(), bounds = row.getBoundingClientRect();
-      return {separate: dests.top >= Math.max(main.bottom, time.bottom), textFits: main.right <= time.left, contained: [...row.querySelectorAll('.ev-dchip')].every(chip => { const box = chip.getBoundingClientRect(); return box.left >= bounds.left && box.right <= bounds.right; })};
+      return {separate: dests.top >= Math.max(main.bottom, time.bottom), textFits: main.right <= time.left, contained: [...row.querySelectorAll('.ev-tdests > *')].every(chip => { const box = chip.getBoundingClientRect(); return box.left >= bounds.left && box.right <= bounds.right; })};
     }));
     assert.ok(measurements.every(row => row.separate && row.textFits && row.contained), JSON.stringify({viewport, width, measurements}));
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -382,7 +382,9 @@ test('activity workspace keeps destination results, bulk review and large histor
   assert.ok(requests.some(row => row.activities === 'true'));
   assert.equal(await page.locator('.ev-delivery').count(), 3, await page.locator('#ev-detail').innerText());
   assert.equal(await page.locator('#ev-list .ev-row').count(), 10);
-  assert.match(await page.locator('#ev-list .ev-row').first().innerText(), /CROSSWATCH.*TRAKT.*SIMKL/s);
+  const routeTiles = page.locator('#ev-list .ev-row').first().locator('.ev-troute .ev-tlogo');
+  assert.match((await routeTiles.evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label')))).join(' | '), /CROSSWATCH.*TRAKT.*SIMKL/s);
+  assert.equal(await page.locator('#ev-list .ev-row').first().locator('.ev-troute [data-role="source"]').count(), 1);
   await page.locator('.ev-delivery summary').filter({hasText: 'SIMKL'}).click();
   assert.match(await page.locator('.ev-delivery[open]').innerText(), /Episode ratings are not supported/);
   await page.locator('#ev-detail .ev-tab[data-tab="raw"]').click();

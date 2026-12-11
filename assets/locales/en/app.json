@@ -1711,7 +1711,9 @@
       "title": "Accounts shown",
       "intro": "Choose which accounts {{tab}} includes. Sync and the Editor are not affected.",
       "none": "No account has data here yet.",
-      "saved": "Saved. {{tab}} now shows the chosen accounts."
+      "saved": "Saved. {{tab}} now shows the chosen accounts.",
+      "countMissing": "Missing counts",
+      "countMissingHelp": "Count every missing title, even ones no sync pair can add"
     },
     "journal": {
       "summary": "History summary",
@@ -1750,11 +1752,14 @@
       "periodCompare": "Previous period: {{plays}}",
       "periodMore": "+{{count}} more",
       "periodEmpty": "Nothing watched in this period",
-      "periodOpenMonth": "open {{month}}"
+      "periodOpenMonth": "open {{month}}",
+      "posterView": "Poster view"
     },
     "review": {
       "mark": "Mark missing on {{names}} as reviewed",
       "unmark": "Flag missing on {{names}} again",
+      "markShort": "Mark missing as reviewed",
+      "unmarkShort": "Flag missing again",
       "filter": "Reviewed as missing",
       "done_one": "{{count}} title marked reviewed",
       "done_other": "{{count}} titles marked reviewed",

@@ -201,6 +201,51 @@ def test_history_add_sends_dates_and_leaves_unknown_dates_out(api) -> None:
     assert result["count"] == 2
 
 
+def _merged_copy() -> dict[str, Any]:
+    return {"type": "movie", "title": "Arrival", "ids": {"tmdb": "329865"}, "watched": True, "watched_at": "2026-01-01T20:05:00Z"}
+
+
+def _merge_copy_into_first_play(api) -> None:
+    _, answers = api
+    answers.append(_Resp({"items": [{"index": 0, "status": "already", "play_id": "p:1"}], "complete": True}))
+    _module(_cw_history_rewatches=True).add("history", [_merged_copy()])
+
+
+def test_history_copy_merged_into_a_nearby_play_is_present_on_the_next_plan(api) -> None:
+    from cw_platform.history_events import history_sync_key
+    from cw_platform.orchestrator._history_rewatches import history_event_diff
+
+    _merge_copy_into_first_play(api)
+    index = _module(_cw_history_rewatches=True).build_index("history")
+    movies = {key: item for key, item in index.items() if item["type"] == "movie"}
+    assert sorted(item["watched_at"] for item in movies.values()) == [
+        "2026-01-01T20:00:00Z", "2026-01-01T20:05:00Z", "2026-02-01T20:00:00Z"]
+    source = [{"type": "movie", "title": "Arrival", "ids": {"tmdb": "329865"}, "watched": True, "watched_at": stamp}
+              for stamp in ("2026-01-01T20:00:00Z", "2026-02-01T20:00:00Z")] + [_merged_copy()]
+    tokens = lambda item: {f"tmdb:{(item.get('ids') or {}).get('tmdb')}"}
+    adds, removes = history_event_diff({history_sync_key(item, event_mode=True): item for item in source}, movies, tokens)
+    assert adds == [] and removes == []
+
+
+def test_history_merged_copy_removal_keeps_the_real_play(api) -> None:
+    writes, _ = api
+    _merge_copy_into_first_play(api)
+    module = _module(_cw_history_rewatches=True)
+    alias = next(item for item in module.build_index("history").values() if item.get("watched_at") == "2026-01-01T20:05:00Z")
+    result = module.remove("history", [alias])
+    assert result["count"] == 1
+    assert [w["path"] for w in writes] == ["/v1/sync/history"]
+    stamps = [item["watched_at"] for item in _module(_cw_history_rewatches=True).build_index("history").values() if item["type"] == "movie"]
+    assert sorted(stamps) == ["2026-01-01T20:00:00Z", "2026-02-01T20:00:00Z"]
+
+
+def test_history_merged_copy_is_not_remembered_without_rewatches(api, tmp_path) -> None:
+    _, answers = api
+    answers.append(_Resp({"items": [{"index": 0, "status": "already", "play_id": "p:1"}], "complete": True}))
+    _module().add("history", [_merged_copy()])
+    assert not (tmp_path / "feed.merged.json").exists()
+
+
 def test_history_remove_takes_every_play_rewatches_first(api) -> None:
     writes, answers = api
     answers += [_ok_all, _ok_all]
@@ -231,6 +276,33 @@ def test_history_remove_keeps_titles_with_plays_or_own_data_left(api, monkeypatc
     answers.append(_ok_all)
     module.remove("history", [movie])
     assert [w["path"] for w in writes] == ["/v1/sync/history/remove", "/v1/sync/history/remove"]
+
+
+def test_history_remove_untracks_titles_movie_paradise_put_back_on_the_watchlist(api, monkeypatch: pytest.MonkeyPatch) -> None:
+    from providers.sync.movieparadise import _common
+
+    writes, answers = api
+    page = _feed_page()
+    page["items"][1]["state"]["on_watchlist"] = True
+    monkeypatch.setattr(sys.modules[__name__], "_feed_page", lambda: copy.deepcopy(page))
+    fake = _common.request
+    recomputed = {"seq": 9, "entity": "title", "op": "upsert", "media_id": 778, "media": MOVIE,
+                  "state": _state(library={"status": "to_watch", "favorite": False, "rating": None}, on_watchlist=True)}
+
+    def request(adapter: Any, method: str, path: str, **kwargs: Any) -> Any:
+        if method == "GET" and kwargs.get("params", {}).get("cursor") and writes:
+            return _Resp({"items": [recomputed], "next_cursor": "c3", "caught_up": True, "as_of": "x"})
+        return fake(adapter, method, path, **kwargs)
+
+    monkeypatch.setattr(_common, "request", request)
+    answers += [_ok_all, _ok_all]
+    module = _module()
+    index = module.build_index("history")
+    movie = next(item for item in index.values() if item["type"] == "movie")
+    episode = next(item for item in index.values() if item["type"] == "episode")
+    module.remove("history", [movie, episode])
+    assert [w["path"] for w in writes] == ["/v1/sync/history/remove", "/v1/sync/library/remove"]
+    assert writes[1]["json"]["items"] == [{"type": "movie", "ref": "mp:778"}]
 
 
 def test_history_remove_in_rewatch_mode_takes_one_play(api) -> None:
@@ -334,6 +406,7 @@ def test_resume_points_skip_what_movie_paradise_would_refuse(api, monkeypatch: p
     ])
     assert writes == []
     assert [row["reason"] for row in result["results"]] == ["movieparadise_newer_position", "progress_unchanged"]
+    assert result["skipped_keys"] == ["tmdb:329865"] and result["presence_confirmed_keys"] == []
 
 
 def test_resume_point_before_the_last_play_is_skipped(api) -> None:
@@ -353,6 +426,7 @@ def test_resume_point_refusals_are_skips_not_failures(api) -> None:
     ])
     assert [row["reason"] for row in result["results"]] == ["movieparadise_cleared"]
     assert [row["reason"] for row in result["unresolved"]] == ["invalid_item"]
+    assert result["skipped_keys"] == ["tmdb:1"] and result["unresolved_keys"] == ["tmdb:2"]
     again = _module().add("progress", [
         {"type": "movie", "ids": {"tmdb": "1"}, "progress_ms": 6, "duration_ms": 10, "progress_at": "2026-11-30T08:00:00Z"},
     ])
@@ -411,7 +485,9 @@ def test_dropped_tag_marks_tracked_shows_and_skips_the_rest(api) -> None:
 
     writes, answers = api
     answers.append(_ok_all)
-    result = load_sync_ops("MOVIEPARADISE").tag_dropped_shows({"movieparadise": {"access_token": "x", "user_id": "1"}, "_cw_provider_instance": "default"}, [
+    ops = load_sync_ops("MOVIEPARADISE")
+    assert ops is not None
+    result = ops.tag_dropped_shows({"movieparadise": {"access_token": "x", "user_id": "1"}, "_cw_provider_instance": "default"}, [
         {"type": "show", "ids": {"tvdb": "393189"}}, {"type": "show", "ids": {"tmdb": "83867"}}, {"type": "show", "ids": {"tmdb": "5"}},
     ])
     assert writes[0]["json"]["items"] == [{"type": "show", "ref": "mp:812345", "state_to": "dropped", "if_current": {"status": "watching"}}]
@@ -432,10 +508,22 @@ def test_failed_library_cleanup_keeps_the_history_removal(api) -> None:
 def test_skipped_percent_only_pause_does_not_look_up_the_runtime(api, monkeypatch: pytest.MonkeyPatch) -> None:
     writes, answers = api
     item = {"type": "movie", "ids": {"tmdb": "1"}, "progress_percent": 25, "progress_at": "2026-11-30T10:00:00Z"}
-    answers += [_Resp({"media": {"runtime": 100}}), _Resp({"items": [{"index": 0, "status": "conflict", "reason": "before_connect"}], "complete": True})]
+    answers += [_Resp({"media": {"runtime": 100}}), _Resp({"items": [{"index": 0, "status": "conflict", "reason": "cleared"}], "complete": True})]
     _module().add("progress", [item])
     again = _module().add("progress", [item])
-    assert len(writes) == 2 and again["results"][0]["reason"] == "movieparadise_before_connect"
+    assert len(writes) == 2 and again["results"][0]["reason"] == "movieparadise_cleared"
+
+
+def test_old_before_connect_refusals_are_sent_again(api) -> None:
+    from providers.sync.movieparadise import _progress
+
+    writes, answers = api
+    item = {"type": "movie", "ids": {"tmdb": "1"}, "progress_percent": 25, "progress_at": "2026-11-30T10:00:00Z"}
+    answers += [_Resp({"media": {"runtime": 100}}), _Resp({"items": [{"index": 0, "status": "ok"}], "complete": True})]
+    adapter = _module()
+    _progress._memory_path(adapter).write_text('{"tmdb:1": [1796000000.0, "before_connect"]}', encoding="utf-8")
+    result = adapter.add("progress", [item])
+    assert writes[-1]["path"] == "/v1/sync/playback" and result["ok"] is True and not result.get("skipped_keys")
 
 
 def test_free_accounts_send_no_resume_points(api) -> None:

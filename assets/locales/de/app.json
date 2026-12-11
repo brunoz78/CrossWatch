@@ -70,7 +70,7 @@
       "label": "Handy-Navigation",
       "home": "Start",
       "more": "Mehr",
-      "closeMenu": "Menü schliessen",
+      "closeMenu": "Menü schließen",
       "settings": "Handy-Einstellungen"
     },
     "back": {
@@ -311,7 +311,7 @@
       },
       "loadMoreFailed": "Weitere Elemente konnten nicht geladen werden.",
       "shrink": "{{name}} verkleinern",
-      "enlarge": "{{name}} vergrössern",
+      "enlarge": "{{name}} vergrößern",
       "showNamed": "{{name}} anzeigen",
       "hideNamed": "{{name}} ausblenden",
       "providers": "Anbieter"
@@ -340,7 +340,7 @@
       "unhide_one": "{{count}} ausgeblendeten Block einblenden",
       "unhide_other": "{{count}} ausgeblendete Blöcke einblenden",
       "dragLane": "Ziehen, um {{name}} umzusortieren",
-      "makeLarge": "{{name}} gross anzeigen",
+      "makeLarge": "{{name}} groß anzeigen",
       "makeSmall": "{{name}} verkleinern",
       "hideLane": "{{name}} ausblenden",
       "hiddenBlocks": "Ausgeblendete Sync-Hub-Blöcke",
@@ -394,7 +394,7 @@
       "snap": {
         "kicker": "Snapshot-Auswahl",
         "titleFor": "Snapshot wählen für",
-        "close": "Snapshot-Auswahl schliessen",
+        "close": "Snapshot-Auswahl schließen",
         "setFailed": "Snapshot konnte nicht gesetzt werden. Prüfe die Server-Protokolle.",
         "instance": "Instanz",
         "loading": "Lade Snapshots...",
@@ -441,7 +441,7 @@
         "error": "Fehler",
         "synced": "Abgeglichen",
         "waiting": "Wartet",
-        "finalizing": "Schliesse ab",
+        "finalizing": "Schließe ab",
         "syncing": "Gleiche ab",
         "discovering": "Suche",
         "starting": "Startet",
@@ -449,7 +449,7 @@
       },
       "failedCode": "Abgleich fehlgeschlagen (Code {{code}})",
       "completed": "Erfolgreich abgeschlossen",
-      "wrappingUp": "Schliesse letzte Aufgaben ab",
+      "wrappingUp": "Schließe letzte Aufgaben ab",
       "reading": "{{target}} wird gelesen",
       "applying": "Änderungen werden in allen aktiven Funktionen übernommen",
       "scanning": "Prüfe den aktuellen Zustand, bevor Änderungen übernommen werden",
@@ -805,7 +805,7 @@
         "added": "Hinzugefügt",
         "type": "Typ"
       },
-      "resize": "Ziehen zum Ändern der Grösse, Doppelklick setzt zurück",
+      "resize": "Ziehen zum Ändern der Größe, Doppelklick setzt zurück",
       "noMatch": "Keine Sammlungselemente passen zu dieser Ansicht.",
       "loadFailed": "Sammlungen konnten nicht geladen werden.",
       "loadFailedToast": "Sammlungen konnten nicht geladen werden"
@@ -868,14 +868,14 @@
       "notOnServer": "Auf diesem Server nicht verfügbar",
       "replace": "Ersetzen",
       "plexTimeout": "Zeitüberschreitung bei der Plex-Verknüpfung",
-      "plexFinish": "Verknüpfung im Plex-Fenster abschliessen",
+      "plexFinish": "Verknüpfung im Plex-Fenster abschließen",
       "plexLinked": "Plex-Konto verknüpft",
       "plexLinkFailed": "Plex-Konto konnte nicht verknüpft werden",
       "confirmUnlink": "Trennen bestätigen",
       "plexUnlinked": "Plex-Konto getrennt",
       "plexUnlinkFailed": "Plex-Konto konnte nicht getrennt werden",
       "oidcTimeout": "Zeitüberschreitung bei der OIDC-Verknüpfung",
-      "oidcFinish": "Verknüpfung im OIDC-Fenster abschliessen",
+      "oidcFinish": "Verknüpfung im OIDC-Fenster abschließen",
       "oidcLinked": "OIDC-Konto verknüpft",
       "oidcLinkFailed": "OIDC-Konto konnte nicht verknüpft werden",
       "oidcUnlinked": "OIDC-Konto getrennt",
@@ -1110,7 +1110,7 @@
       "allResponding": "Alle antworten"
     },
     "filters": {
-      "close": "Filter schliessen",
+      "close": "Filter schließen",
       "removeNamed": "Filter {{name}} entfernen",
       "providersLoading": "Anbieter werden geladen",
       "providerAttention": "Anbieter braucht Aufmerksamkeit",
@@ -1128,7 +1128,7 @@
       "confirmRemove": "Entfernen bestätigen",
       "removed": "Profilbild entfernt",
       "removeFailed": "Profilbild konnte nicht entfernt werden",
-      "tooLarge": "Das Profilbild darf höchstens 5 MB gross sein",
+      "tooLarge": "Das Profilbild darf höchstens 5 MB groß sein",
       "types": "PNG, JPG oder WebP verwenden",
       "reading": "Lese Bild",
       "saving": "Speichere Bild",
@@ -1229,7 +1229,7 @@
         "collection": "Sammlung",
         "scrobbled": "Gescrobbelt"
       },
-      "close": "Schliessen",
+      "close": "Schließen",
       "untitled": "Ohne Titel",
       "loadingDetails": "Lade Details...",
       "noDescription": "Keine Beschreibung verfügbar.",
@@ -1485,7 +1485,7 @@
       },
       "claim": {
         "username": "Benutzername",
-        "usernameNote": "Wird bei der ersten Anmeldung mit genau diesem Benutzernamen verknüpft, inklusive Gross- und Kleinschreibung.",
+        "usernameNote": "Wird bei der ersten Anmeldung mit genau diesem Benutzernamen verknüpft, inklusive Groß- und Kleinschreibung.",
         "email": "E-Mail",
         "emailNote": "Wird bei der ersten Anmeldung mit dieser E-Mail verknüpft, sobald der Anbieter sie bestätigt hat.",
         "subject": "Subject",
@@ -1574,7 +1574,7 @@
       "createProfile": "Profil erstellen",
       "continue": "Weiter",
       "editProfile": "Profil bearbeiten",
-      "close": "Schliessen",
+      "close": "Schließen",
       "loadFailed": "Profile konnten nicht geladen werden",
       "enterName": "Profilnamen eingeben",
       "enterUsername": "Benutzernamen eingeben",
@@ -1586,7 +1586,7 @@
       "confirmRemoveLogin": "Entfernen des Logins bestätigen",
       "loginRemoved": "Login entfernt",
       "imageType": "Verwende ein PNG-, JPG- oder WebP-Bild",
-      "imageSize": "Das Bild darf höchstens 5 MB gross sein",
+      "imageSize": "Das Bild darf höchstens 5 MB groß sein",
       "saved": "Profil gespeichert",
       "created": "Profil erstellt",
       "deleteFailed": "Profil konnte nicht gelöscht werden",
@@ -1711,7 +1711,9 @@
       "title": "Angezeigte Konten",
       "intro": "Wähle, welche Konten {{tab}} einbezieht. Sync und der Editor bleiben unverändert.",
       "none": "Noch kein Konto hat hier Daten.",
-      "saved": "Gespeichert. {{tab}} zeigt jetzt die gewählten Konten."
+      "saved": "Gespeichert. {{tab}} zeigt jetzt die gewählten Konten.",
+      "countMissing": "Fehlende Titel",
+      "countMissingHelp": "Jeden fehlenden Titel zählen, auch wenn kein Sync-Paar ihn hinzufügen kann"
     },
     "journal": {
       "summary": "Verlaufsübersicht",
@@ -1750,11 +1752,14 @@
       "periodCompare": "Vorheriger Zeitraum: {{plays}}",
       "periodMore": "+{{count}} weitere",
       "periodEmpty": "In diesem Zeitraum nichts angesehen",
-      "periodOpenMonth": "{{month}} öffnen"
+      "periodOpenMonth": "{{month}} öffnen",
+      "posterView": "Posteransicht"
     },
     "review": {
       "mark": "Fehlen auf {{names}} als geprüft markieren",
       "unmark": "Fehlen auf {{names}} wieder melden",
+      "markShort": "Fehlen als geprüft markieren",
+      "unmarkShort": "Fehlen wieder melden",
       "filter": "Als fehlend geprüft",
       "done_one": "{{count}} Titel als geprüft markiert",
       "done_other": "{{count}} Titel als geprüft markiert",
@@ -1809,7 +1814,7 @@
     },
     "popup": {
       "done": "Fertig",
-      "close": "Du kannst dieses Fenster schliessen.",
+      "close": "Du kannst dieses Fenster schließen.",
       "plexComplete": "Plex-Anmeldung abgeschlossen",
       "oidcComplete": "OIDC-Verknüpfung abgeschlossen"
     },
@@ -1854,7 +1859,7 @@
     "askQuestions": "Fragen stellen und Hilfe erhalten",
     "noProviders": "Keine Anbieter",
     "aboutLabel": "Über CrossWatch",
-    "close": "Schliessen",
+    "close": "Schließen",
     "independent": "CrossWatch ist ein unabhängiges Community-Projekt. Es ist nicht verbunden mit, unterstützt von oder gesponsert von Plex, Jellyfin, Emby, Silo, Tofa, SIMKL, Floppy, FlickList, Trakt, AniList, TMDb, MDBList, Movie Paradise, PublicMetaDB, PunchPlay, BingeBase, Scrob, Tautulli, Tracearr, Kodi, Nuvio, Stremio, CW local tracker oder deren Eigentümern.",
     "anibridge": "CrossWatch nutzt die Datensätze AniBridge-Mappings und animeApi, um Anime-IDs und Episoden zu übersetzen, und darüber die CW Anime DB, um geprüfte Fehler zu korrigieren.",
     "names": "Namen, Logos, Marken und Warenzeichen gehören ihren jeweiligen Eigentümern und dienen nur der Kennzeichnung.",
