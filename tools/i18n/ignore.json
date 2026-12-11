@@ -509,5 +509,10 @@
  "Explain this CrossWatch Analyzer finding: {0}.{1}{2} Why is this happening and how do I fix it?",
  "tracker?view=history&instance={0}",
  "url(\"{0}&kind=backdrop&size=w780\"), url(\"{1}&size=w185{2}\")",
- "/hub?fix-match=1"
+ "/hub?fix-match=1",
+ "&tracker={0}",
+ "&type=show",
+ "/hub#{0}?q={1}{2}{3}",
+ "btn ghost sch-workflow-move {0}",
+ "input, textarea, select, [contenteditable]"
 ]
