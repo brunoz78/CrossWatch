@@ -417,7 +417,9 @@ DEFAULT_CFG: dict[str, Any] = {
         "history_chunk_size": 500,                      # Batch size for watched/unwatched writes
         "history_write_delay_ms": 600,                  # Optional pacing between writes
         "history_max_backoff_ms": 8000,                 # Max backoff time for retries
-        "history_since": "1900-01-01T00:00:02Z"         # First-run baseline; watermark overrides after
+        "history_since": "1900-01-01T00:00:02Z",        # First-run baseline; watermark overrides after
+
+        "collection_batch_size": 500
     },
 
         "publicmetadb": {
@@ -3427,6 +3429,9 @@ def _save_config_locked(cfg: dict[str, Any]) -> None:
     if json.dumps(final_data, ensure_ascii=False) == json.dumps(prev_raw, ensure_ascii=False):
         return
     _write_json_atomic(_cfg_file(), final_data)
+    from cw_platform.change_signal import notify as notify_change
+
+    notify_change("config")
 
 
 def update_config(mutator: Any) -> tuple[dict[str, Any], Any]:

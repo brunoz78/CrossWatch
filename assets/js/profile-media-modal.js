@@ -510,6 +510,13 @@
     window.addEventListener("cw:manual-watched-saved", () => {
       if (!root.hidden && !personView) void refreshPresence();
     });
+    window.addEventListener("cw:playlist-items-changed", (event) => {
+      const detail = event.detail || {};
+      if (root.hidden || !state.list || detail.endpoint !== state.list.endpoint || detail.op !== "remove") return;
+      if (!["removed", "absent"].includes(detail.outcome) || detail.tmdb !== state.list.tmdb) return;
+      state.list = null;
+      void scheduleRender();
+    });
     window.addEventListener("cw:shelf-changed", (event) => {
       if (root.hidden || personView || !state.item) return;
       if (event.detail?.loaded || event.detail?.id) void loadCollectionInfo(state.item, state.seq);
@@ -611,6 +618,7 @@
     state.stepLayers = [];
     void first?.dismiss();
     state.cw = options.cw || null;
+    state.list = options.list?.endpoint ? { endpoint: String(options.list.endpoint), name: String(options.list.name || ""), tmdb: tmdbOf(item), kind: kindOf(item) } : null;
     state.trail = [{ item: titleItem(item), view: viewOf(item, options.view || null), person: null, tab: "overview", scroll: 0 }];
     state.trailAt = 0;
     root.querySelectorAll("details[open]").forEach((details) => { details.open = false; });
@@ -779,6 +787,7 @@
     root.hidden = true;
     state.cw = null;
     state.cwNote = null;
+    state.list = null;
     if (root.parentNode !== document.body) document.body.appendChild(root);
     document.documentElement.classList.remove("cw-mm-open");
     const focus = state.lastFocus;
@@ -930,12 +939,27 @@
     </div>`;
   }
 
+  function listItemShown() {
+    return !!state.list && !!state.item && tmdbOf(state.item) === state.list.tmdb && kindOf(state.item) === state.list.kind;
+  }
+
+  function removeFromList() {
+    if (!listItemShown() || typeof window.openManualWatchedModal !== "function") return;
+    const item = state.item;
+    const meta = state.meta || {};
+    void window.openManualWatchedModal({
+      playlist: { endpoint: state.list.endpoint, op: "remove" },
+      item: { tmdb: tmdbOf(item), type: kindOf(item), title: meta.title || item.title || "", year: meta.year || item.year || "", imdb: meta.ids?.imdb || item.ids?.imdb || "" },
+    });
+  }
+
   function actions() {
     const { item, meta } = state;
     const tmdb = tmdbOf(item);
     const imdb = meta?.ids?.imdb || item?.ids?.imdb || "";
     const out = [];
     if (window.CW?.Trailer?.has?.(meta)) out.push(`<button class="cw-mm-btn" type="button" data-mm-trailer aria-label="${TH("profile.media.watchTrailer")}">${icon("play_arrow")}<span class="cw-mm-btn-label">${TH("profile.media.watchTrailer")}</span></button>`);
+    if (listItemShown()) out.push(`<button class="cw-mm-btn" type="button" data-mm-list-remove aria-label="${TH("playlists.quick.removeTitle")}">${icon("playlist_remove")}<span class="cw-mm-btn-label">${TH("playlists.quick.removeTitle")}</span></button>`);
     out.push(`<a class="cw-mm-btn" href="https://www.themoviedb.org/${artType(item)}/${encodeURIComponent(tmdb)}" target="_blank" rel="noopener">TMDB</a>`);
     if (imdb) out.push(`<a class="cw-mm-btn" href="https://www.imdb.com/title/${encodeURIComponent(imdb)}/" target="_blank" rel="noopener">IMDb</a>`);
     const score = Number(meta?.detail?.vote_average) || (Number(meta?.score) || 0) / 10;
@@ -1370,10 +1394,10 @@
       const epoch = epochOf(play);
       if (!epoch) return "";
       const date = new Date(epoch * 1000);
-      return time ? window.CW.ProfileDateTime.format(date, { hour: "2-digit", minute: "2-digit" }) : dateFmt.format(date);
+      return time ? window.CW.ProfileDateTime.html(date, { hour: "2-digit", minute: "2-digit" }) : esc(dateFmt.format(date));
     };
     const removable = sorted.some(canRemovePlay);
-    const rows = (state.historyExpanded ? sorted : sorted.slice(0, 5)).map((play) => `<li class="cw-mm-trk-play" data-mm-key="${esc(play.key || `${epochOf(play)}:${play.season ?? ""}:${play.episode ?? ""}`)}">${show ? `<b>${play.season != null ? esc(`S${play.season} E${play.episode}`) : ""}</b>` : ""}<span>${esc(when(play))}</span><span>${esc(when(play, true))}</span>${removable && canRemovePlay(play) ? `<button type="button" class="cw-mm-trk-icon is-danger" data-mm-play-remove="${esc(`${play.season ?? ""}:${play.episode ?? ""}:${play.epoch}`)}" aria-haspopup="dialog" title="${TH("profile.media.removePlay")}" aria-label="${play.season != null ? TH("profile.media.removePlayEpisode", {episode: episodeCode(play)}) : TH("profile.media.removePlay")}">${icon("delete")}</button>` : ""}</li>`).join("");
+    const rows = (state.historyExpanded ? sorted : sorted.slice(0, 5)).map((play) => `<li class="cw-mm-trk-play" data-mm-key="${esc(play.key || `${epochOf(play)}:${play.season ?? ""}:${play.episode ?? ""}`)}">${show ? `<b>${play.season != null ? esc(`S${play.season} E${play.episode}`) : ""}</b>` : ""}<span>${when(play)}</span><span>${when(play, true)}</span>${removable && canRemovePlay(play) ? `<button type="button" class="cw-mm-trk-icon is-danger" data-mm-play-remove="${esc(`${play.season ?? ""}:${play.episode ?? ""}:${play.epoch}`)}" aria-haspopup="dialog" title="${TH("profile.media.removePlay")}" aria-label="${play.season != null ? TH("profile.media.removePlayEpisode", {episode: episodeCode(play)}) : TH("profile.media.removePlay")}">${icon("delete")}</button>` : ""}</li>`).join("");
     const more = sorted.length > 5 ? `<button type="button" class="cw-mm-btn cw-mm-history-more" data-mm-history-more aria-expanded="${!!state.historyExpanded}">${state.historyExpanded ? T("profile.media.showLess") : TH("profile.media.showOlder", {count: sorted.length - 5})}</button>` : "";
     const message = state.presenceLoading ? T("profile.media.loadingHistory") : !Array.isArray(plays) ? T("profile.media.historyUnavailable") : T("profile.media.noHistoryYet");
     const heading = `<h4>${TH("profile.media.watchHistory")}</h4>`;
@@ -2007,6 +2031,10 @@
     }
     if (target?.closest?.("[data-mm-trailer]")) {
       void window.CW?.Trailer?.openFor?.(state.item, state.meta);
+      return;
+    }
+    if (target?.closest?.("[data-mm-list-remove]")) {
+      removeFromList();
       return;
     }
     if (target?.closest?.("[data-mm-seasons-all]")) {

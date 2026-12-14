@@ -162,6 +162,7 @@
     if (tab === "capture_compare") return "#capture_compare" + (window.location.hash.startsWith("#capture_compare?") ? window.location.hash.slice(window.location.hash.indexOf("?")) : "");
     if (tab === "events") return "#events" + (window.location.hash.startsWith("#events?") ? window.location.hash.slice(window.location.hash.indexOf("?")) : "");
     if (tab === "maintenance") return "#maintenance" + (window.location.hash.startsWith("#maintenance?") ? window.location.hash.slice(window.location.hash.indexOf("?")) : "");
+    if (tab === "playlists") return "#playlists" + (window.location.hash.startsWith("#playlists?") ? window.location.hash.slice(window.location.hash.indexOf("?")) : "");
     if (tab === "main") return "";
     if (tab === "settings") {
       const settingsPane = normalizeSettingsPane(pane || window.__cwSettingsPane || "overview");
@@ -526,6 +527,20 @@
     });
 
     return pairsMemory.pending;
+  }
+
+  const pairNumberTried = new Set();
+  function pairNumber(id) {
+    const key = String(id || "");
+    if (!key) return 0;
+    const live = Array.isArray(window.cx?.pairs) && window.cx.pairs.length ? window.cx.pairs : null;
+    const list = live || _loadPairsCache()?.pairs;
+    const index = Array.isArray(list) ? list.findIndex((pair) => String(pair?.id || "") === key) : -1;
+    if (index < 0 && !pairNumberTried.has(key)) {
+      pairNumberTried.add(key);
+      void _getPairsFresh(Array.isArray(list));
+    }
+    return index + 1;
   }
 
   window.addEventListener("cw:auth-state-changed", () => {
@@ -2247,6 +2262,8 @@ Object.assign(window, {
 });
 CW.checkForUpdate = checkForUpdate;
 CW.syncProfilePillHTML = syncProfilePillHTML;
+CW.syncInstanceLabel = syncMenuInstanceLabel;
+CW.pairNumber = pairNumber;
 CW.syncProfileRouteHTML = syncProfileRouteHTML;
 CW.syncFeatureDotsHTML = syncFeatureDotsHTML;
 CW.syncPairOptionData = syncPairOptionData;

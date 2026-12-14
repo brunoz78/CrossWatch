@@ -3,17 +3,25 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
+import json
 import os
+import re
+import threading
 import time
 import uuid
 from contextlib import contextmanager
+from pathlib import Path
 from typing import Any, Iterator, Mapping
 
 from _logging import log as _cw_log
+from cw_platform.config_base import CONFIG_BASE
+from cw_platform.history_dates import adapter_flag
+from cw_platform.id_map import any_key_overlap, typed_keys_for_item
 from cw_platform.playlists import (
     BUILTIN_RULESETS,
     PlaylistResource,
     PlaylistAuthError,
+    PlaylistItem,
     PlaylistLinkError,
     PlaylistPermissionError,
     PlaylistPlanError,
@@ -377,7 +385,7 @@ def _resource_with_manage_flags(resource: PlaylistResource, ops: Any) -> dict[st
     return data
 
 
-_SHARED_ENDPOINT_TYPES = {"collaboration", "followed_list", "liked_list", "public_list"}
+_SHARED_ENDPOINT_TYPES = {"collaboration", "followed_list", "liked_list", "public_list", "share_link"}
 
 
 def _resource_privacy(extra: Mapping[str, Any], values: list[str]) -> str:
@@ -510,10 +518,14 @@ def creatable_endpoint_types(ops: Any) -> list[str]:
 
 def list_endpoints(cfg: Mapping[str, Any]) -> list[dict[str, Any]]:
     provs = _providers()
+    previews = _endpoint_previews()
     out: list[dict[str, Any]] = []
     for ep in runner.list_endpoints(cfg):
         ep = dict(ep)
         ep["provider_label"] = _label_for(provs.get(str(ep.get("provider") or "").upper()), str(ep.get("provider") or ""))
+        preview = previews.get(str(ep.get("id") or ""))
+        if isinstance(preview, Mapping) and not ep.get("missing") and all(str(preview.get(k) or "") == v for k, v in _endpoint_source(ep).items()):
+            ep["preview"] = list(preview.get("items") or [])
         out.append(ep)
     return out
 
@@ -624,8 +636,20 @@ def _resource_meta_from(res: PlaylistResource) -> dict[str, Any]:
         "destructive_remove": bool(extra.get("destructive_remove")),
         "remove_warning": str(extra.get("remove_warning") or "").strip(),
         "warnings": [str(w) for w in (extra.get("warnings") or []) if str(w).strip()],
+        "privacy": _meta_privacy(extra),
     }
     return {k: v for k, v in out.items() if v not in ("", [], None)}
+
+
+def _meta_privacy(extra: Mapping[str, Any]) -> str:
+    privacy = str(extra.get("privacy") or "").strip().lower()
+    if privacy:
+        return privacy
+    if isinstance(extra.get("private"), bool):
+        return "private" if extra["private"] else "public"
+    if str(extra.get("endpoint_type") or "").strip().lower() == "public_list":
+        return "public"
+    return ""
 
 
 def _resource_meta(cfg: Mapping[str, Any], provider: str, instance: str, playlist_id: str, *, by_name: bool = False) -> dict[str, Any]:
@@ -663,12 +687,386 @@ def _refresh_endpoint_meta(cfg: dict[str, Any], endpoint_id: str) -> dict[str, A
             ep.update(meta)
             if missing:
                 ep["missing"] = True
+                _drop_items_cache(endpoint_id)
             if snap is not None:
                 ep["item_count"] = len(snap.items)
                 ep.pop("missing", None)
+                _write_items_cache(ep, snap)
             ep["last_synced"] = int(time.time())
             return dict(ep)
     return None
+
+
+_ITEM_FIELDS = ("type", "title", "year", "ids", "season", "episode", "show_ids", "series_title", "part")
+_PREVIEW_IDS = ("tmdb", "imdb", "tvdb")
+_PREVIEW_SIZE = 8
+_ITEMS_LOCK = threading.Lock()
+
+
+def _items_dir() -> Path:
+    return Path(CONFIG_BASE()) / ".cw_state" / "playlist_items"
+
+
+def _items_path(endpoint_id: Any) -> Path:
+    safe = re.sub(r"[^A-Za-z0-9_-]", "_", str(endpoint_id or ""))[:64] or "_"
+    return _items_dir() / f"{safe}.json"
+
+
+def _previews_path() -> Path:
+    return _items_dir() / "previews.json"
+
+
+def _write_json_atomic(path: Path, data: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), "utf-8")
+    tmp.replace(path)
+
+
+def _read_json_file(path: Path) -> Any:
+    try:
+        return json.loads(path.read_text("utf-8"))
+    except Exception:
+        return None
+
+
+def _item_row(it: Any) -> dict[str, Any]:
+    item = it.item if isinstance(getattr(it, "item", None), Mapping) else {}
+    row = {k: item[k] for k in _ITEM_FIELDS if item.get(k) not in (None, "", {}, [])}
+    if getattr(it, "key", ""):
+        row["key"] = it.key
+    return row
+
+
+def _preview_row(row: Mapping[str, Any]) -> dict[str, Any]:
+    out = {k: row[k] for k in ("type", "title", "year") if k in row}
+    field = "show_ids" if str(row.get("type") or "") in ("episode", "season") else "ids"
+    ids = row.get(field)
+    if isinstance(ids, Mapping):
+        out[field] = {k: ids[k] for k in _PREVIEW_IDS if ids.get(k) not in (None, "")}
+    return out
+
+
+def _endpoint_source(ep: Mapping[str, Any]) -> dict[str, str]:
+    return {
+        "provider": str(ep.get("provider") or "").strip().upper(),
+        "instance": normalize_instance_id(ep.get("instance")),
+        "playlist_id": str(ep.get("playlist_id") or ""),
+    }
+
+
+def _write_items_cache(ep: Mapping[str, Any], snap: Any) -> None:
+    eid = str(ep.get("id") or "")
+    if not eid:
+        return
+    rows = [_item_row(it) for it in (snap.items or [])]
+    source = _endpoint_source(ep)
+    fetched = int(time.time())
+    try:
+        with _ITEMS_LOCK:
+            _write_json_atomic(_items_path(eid), {**source, "endpoint_id": eid, "fetched_at": fetched, "items": rows})
+            previews = _read_json_file(_previews_path())
+            previews = previews if isinstance(previews, dict) else {}
+            previews[eid] = {**source, "items": [_preview_row(r) for r in rows[:_PREVIEW_SIZE]]}
+            _write_json_atomic(_previews_path(), previews)
+    except Exception as e:
+        _internal_playlist_error("items cache", e, endpoint_id=eid)
+
+
+def _drop_items_cache(endpoint_id: Any) -> None:
+    eid = str(endpoint_id or "")
+    try:
+        with _ITEMS_LOCK:
+            _items_path(eid).unlink(missing_ok=True)
+            previews = _read_json_file(_previews_path())
+            if isinstance(previews, dict) and eid in previews:
+                previews.pop(eid, None)
+                _write_json_atomic(_previews_path(), previews)
+    except Exception:
+        pass
+
+
+def _read_items_cache(ep: Mapping[str, Any]) -> dict[str, Any] | None:
+    data = _read_json_file(_items_path(ep.get("id")))
+    if not isinstance(data, dict) or not isinstance(data.get("items"), list):
+        return None
+    source = _endpoint_source(ep)
+    if any(str(data.get(k) or "") != v for k, v in source.items()):
+        return None
+    return {"items": data["items"], "fetched_at": int(data.get("fetched_at") or 0), "count": len(data["items"])}
+
+
+def _endpoint_previews() -> dict[str, Any]:
+    data = _read_json_file(_previews_path())
+    return data if isinstance(data, dict) else {}
+
+
+def endpoint_items(cfg: dict[str, Any], endpoint_id: str, *, refresh: bool = False) -> dict[str, Any]:
+    ep = runner.get_endpoint(cfg, endpoint_id)
+    if not ep:
+        return {"ok": False, "error": "endpoint not found"}
+    if not ep.get("playlist_id"):
+        return {"ok": False, "code": "not_ready", "error": "This list is not set up yet."}
+    if not refresh:
+        cached = _read_items_cache(ep)
+        if cached is not None:
+            return {"ok": True, "endpoint": ep, **cached}
+    started = int(time.time())
+    fresh = _refresh_endpoint_meta(cfg, endpoint_id)
+    if fresh is None:
+        return {"ok": False, "error": "endpoint not found"}
+    _save(cfg)
+    cached = _read_items_cache(fresh)
+    if fresh.get("missing"):
+        return {"ok": False, "code": "missing", "error": "This list no longer exists at the provider.", "endpoint": fresh}
+    if cached is None or cached["fetched_at"] < started:
+        return {"ok": False, "code": "unreadable", "error": "This list could not be read right now.", "endpoint": fresh}
+    return {"ok": True, "endpoint": fresh, **cached}
+
+
+_TITLE_KINDS = {"movie": "movie", "movies": "movie", "show": "show", "shows": "show", "tv": "show", "series": "show", "anime": "show"}
+_LIBRARY_LIST_TYPES = {"playlist", "collection"}
+
+
+def _title_kind(value: Any) -> str:
+    return _TITLE_KINDS.get(str(value or "").strip().lower(), "")
+
+
+def _title_tokens(item: Any) -> set[str]:
+    if not isinstance(item, Mapping):
+        return set()
+    kind = _title_kind(item.get("type"))
+    ids = item.get("ids")
+    if not kind or not isinstance(ids, Mapping):
+        return set()
+    return exclusions.item_tokens({"type": kind, "ids": ids})
+
+
+def _endpoint_kinds(ep: Mapping[str, Any]) -> list[str] | None:
+    raw = ep.get("media_types")
+    if not isinstance(raw, list) or not raw:
+        return None
+    return sorted({k for k in (_title_kind(t) for t in raw) if k})
+
+
+def _endpoint_ref(cfg: Mapping[str, Any], endpoint_id: str) -> dict[str, str]:
+    ep = runner.get_endpoint(cfg, endpoint_id) or {}
+    return {
+        "id": str(endpoint_id),
+        "name": str(ep.get("name") or ep.get("playlist_name") or endpoint_id),
+        "provider": str(ep.get("provider") or "").strip().upper(),
+    }
+
+
+def _merge_notes(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    out: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        entry = out.setdefault(row["code"], {"code": row["code"], "lists": []})
+        for ref in row["lists"]:
+            if all(r["id"] != ref["id"] for r in entry["lists"]):
+                entry["lists"].append(ref)
+    return list(out.values())
+
+
+def _endpoint_sync_effects(cfg: Mapping[str, Any], endpoint_id: str) -> dict[str, list[dict[str, Any]]]:
+    add: list[dict[str, Any]] = []
+    remove: list[dict[str, Any]] = []
+    mirrored: list[dict[str, str]] = []
+    for m in runner.list_mapping_profiles(cfg):
+        if not m.get("enabled", True):
+            continue
+        source = str(m.get("source_endpoint") or "").strip()
+        targets = _clean_target_ids(m)
+        ruleset_id = str(m.get("ruleset_id") or "").strip()
+        ruleset = runner.get_ruleset(cfg, ruleset_id) if ruleset_id else None
+        two_way = bool(ruleset) and str((ruleset or {}).get("direction") or "") == "bidirectional"
+        if source == endpoint_id and targets:
+            lists = [_endpoint_ref(cfg, t) for t in targets]
+            add.append({"code": "also_added", "lists": lists})
+            membership = str((ruleset or {}).get("membership") or m.get("membership") or "managed_only")
+            if membership != "add_only":
+                remove.append({"code": "also_removed", "lists": lists})
+        elif source and endpoint_id in targets:
+            src = [_endpoint_ref(cfg, source)]
+            if ruleset is None and str(m.get("membership") or "") == "mirror":
+                mirrored.extend(r for r in src if all(x["id"] != r["id"] for x in mirrored))
+            elif two_way:
+                add.append({"code": "also_added", "lists": src})
+                remove.append({"code": "also_removed", "lists": src})
+            elif ruleset is None:
+                remove.append({"code": "comes_back", "lists": src})
+    return {"add": _merge_notes(add), "remove": _merge_notes(remove), "mirrored": mirrored}
+
+
+def _endpoint_can(ep: Mapping[str, Any], ops: Any, name: str) -> bool:
+    if name in ep:
+        return bool(ep.get(name))
+    if not ops:
+        return False
+    return bool(playlist_capabilities(ops).get(name.removeprefix("can_"), True))
+
+
+def _endpoint_write_block(ep: Mapping[str, Any], ops: Any, effects: Mapping[str, Any]) -> str:
+    if ep.get("missing"):
+        return "missing"
+    if not str(ep.get("playlist_id") or "").strip():
+        return "not_ready"
+    kind = str(ep.get("playlist_type") or ep.get("source_kind") or "").strip().lower()
+    if not ops or ep.get("smart") or ep.get("discovery") or kind == "discovery":
+        return "read_only"
+    if not (_endpoint_can(ep, ops, "can_add") or _endpoint_can(ep, ops, "can_remove")):
+        return "read_only"
+    if effects.get("mirrored"):
+        return "mirror"
+    return ""
+
+
+def _library_only(ep: Mapping[str, Any], ops: Any) -> bool:
+    kind = str(ep.get("playlist_type") or "").strip().lower()
+    return bool(ops) and kind in _LIBRARY_LIST_TYPES and adapter_flag(ops, "library_presence")
+
+
+def endpoint_write_info(cfg: Mapping[str, Any], endpoint_id: str) -> dict[str, Any]:
+    if not runner.get_endpoint(cfg, endpoint_id):
+        return {"ok": False, "code": "not_found", "error": "endpoint not found"}
+    ep = _endpoint_resource_flags(cfg, endpoint_id)
+    eid = str(ep.get("id") or "")
+    provider = str(ep.get("provider") or "").strip().upper()
+    ops = _providers().get(provider)
+    effects = _endpoint_sync_effects(cfg, eid)
+    blocked = _endpoint_write_block(ep, ops, effects)
+    cached = _read_items_cache(ep)
+    rows = (cached or {}).get("items") or []
+    present = sorted({tok for row in rows for tok in _title_tokens(row)})
+    return {
+        "ok": True,
+        "endpoint": {
+            "id": eid,
+            "name": str(ep.get("name") or ep.get("playlist_name") or eid),
+            "playlist_name": str(ep.get("playlist_name") or ""),
+            "provider": provider,
+            "instance": normalize_instance_id(ep.get("instance")),
+            "item_count": ep.get("item_count"),
+        },
+        "kinds": _endpoint_kinds(ep),
+        "blocked": blocked,
+        "mirrored_by": effects["mirrored"],
+        "can_add": not blocked and _endpoint_can(ep, ops, "can_add"),
+        "can_remove": not blocked and _endpoint_can(ep, ops, "can_remove"),
+        "notes": {"add": effects["add"], "remove": effects["remove"]},
+        "remove_warning": str(ep.get("remove_warning") or ""),
+        "library_only": _library_only(ep, ops),
+        "present": present,
+        "cached": cached is not None,
+        "excluded": sorted(exclusions.entry_tokens(exclusions.list_entries(cfg))),
+    }
+
+
+def _store_snapshot(cfg: dict[str, Any], endpoint_id: str, snap: Any) -> dict[str, Any] | None:
+    root = runner.pl_root(cfg, create=True)
+    for ep in root["endpoints"]:
+        if isinstance(ep, dict) and str(ep.get("id") or "") == str(endpoint_id):
+            ep["item_count"] = len(snap.items)
+            ep.pop("missing", None)
+            ep["last_synced"] = int(time.time())
+            _write_items_cache(ep, snap)
+            return dict(ep)
+    return None
+
+
+def _unavailable_reason(exc: PlaylistUnavailableError) -> str:
+    if isinstance(exc, PlaylistReadOnlyError):
+        return "read_only"
+    if isinstance(exc, PlaylistPlanError):
+        return "plan"
+    if isinstance(exc, PlaylistAuthError):
+        return "auth"
+    if isinstance(exc, PlaylistPermissionError):
+        return "permission"
+    return "gone"
+
+
+def _record_item_change(ep: Mapping[str, Any], action: str, item: Mapping[str, Any]) -> None:
+    try:
+        from cw_platform.event_archive.recorder import make_event, record_events
+        from cw_platform.id_map import canonical_key
+
+        record_events([make_event(
+            hash_extra=time.time_ns(),
+            event_type=f"playlist_{action}",
+            feature="playlists",
+            operation=action,
+            direction="one_way",
+            destination_provider=str(ep.get("provider") or "").strip().upper(),
+            destination_instance=normalize_instance_id(ep.get("instance")),
+            item_key=canonical_key(item),
+            title=item.get("title"),
+            year=item.get("year"),
+            media_type=_title_kind(item.get("type")),
+            detail={"target_playlist": str(ep.get("playlist_id") or ""), "endpoint": str(ep.get("id") or "")},
+        )])
+    except Exception as e:
+        _internal_playlist_error("item event", e, endpoint_id=str(ep.get("id") or ""))
+
+
+def change_endpoint_item(cfg: dict[str, Any], endpoint_id: str, op: str, item: Mapping[str, Any]) -> dict[str, Any]:
+    action = "remove" if op == "remove" else "add"
+    info = endpoint_write_info(cfg, endpoint_id)
+    if not info.get("ok"):
+        return info
+    if info["blocked"]:
+        return {"ok": False, "code": "blocked", "blocked": info["blocked"], "error": "This list cannot be changed here."}
+    if not info["can_add" if action == "add" else "can_remove"]:
+        return {"ok": False, "code": "blocked", "blocked": "read_only", "error": "This list cannot be changed here."}
+    kind = _title_kind(item.get("type"))
+    tokens = _title_tokens(item)
+    if not kind or not tokens:
+        return {"ok": False, "code": "bad_item", "error": "A movie or show with a TMDB or IMDb id is required."}
+    kinds = info["kinds"]
+    if action == "add" and kinds is not None and kind not in kinds:
+        return {"ok": False, "code": "wrong_type", "error": "This list does not take this kind of title."}
+    ep = runner.get_endpoint(cfg, endpoint_id) or {}
+    provider = str(ep.get("provider") or "").strip().upper()
+    instance = normalize_instance_id(ep.get("instance"))
+    playlist_id = str(ep.get("playlist_id") or "")
+    ops = _providers().get(provider)
+    if not ops or not supports_playlists(ops):
+        return {"ok": False, "code": "blocked", "blocked": "read_only", "error": "This list cannot be changed here."}
+    view = build_provider_config_view(cfg, provider, instance)
+    try:
+        snap = ops.get_playlist_snapshot(view, playlist_id, instance=instance)
+    except PlaylistUnavailableError as e:
+        return {**_unavailable_error(e, "This list"), "code": "unavailable", "reason": _unavailable_reason(e)}
+    except Exception as e:
+        return {**_internal_playlist_error("item read", e, endpoint_id=endpoint_id, provider=provider), "code": "failed"}
+    want = {k.lower() for k in typed_keys_for_item(item)}
+    matches = [it for it in (snap.items or []) if _title_kind((it.item or {}).get("type")) == kind and any_key_overlap({k.lower() for k in runner._playlist_item_keys(it)}, want)]
+    result: dict[str, Any] = {"ok": True, "op": action, "endpoint_id": str(endpoint_id), "excluded": bool(tokens & set(info["excluded"]))}
+    if (action == "add" and matches) or (action == "remove" and not matches):
+        fresh = _store_snapshot(cfg, endpoint_id, snap)
+        _save(cfg)
+        return {**result, "outcome": "present" if action == "add" else "absent", "endpoint": fresh}
+    try:
+        if action == "add":
+            res = ops.add_playlist_items(view, playlist_id, [dict(item)], instance=instance) or {}
+        else:
+            res = ops.remove_playlist_items(view, playlist_id, [dict(it.item or {}) for it in matches], instance=instance) or {}
+    except PlaylistUnavailableError as e:
+        return {**_unavailable_error(e, "This list"), "code": "unavailable", "reason": _unavailable_reason(e)}
+    except Exception as e:
+        return {**_internal_playlist_error(f"item {action}", e, endpoint_id=endpoint_id, provider=provider), "code": "failed"}
+    count = int(res.get("count") or 0)
+    if count <= 0 or res.get("unresolved") or res.get("ok") is False or res.get("capacity"):
+        return {**result, "ok": False, "code": "not_taken", "library_only": info["library_only"], "endpoint": dict(ep), "error": "The service did not accept this change."}
+    if action == "add":
+        snap.items = [*(snap.items or []), PlaylistItem.from_media(item)]
+    else:
+        gone = {id(it) for it in matches}
+        snap.items = [it for it in (snap.items or []) if id(it) not in gone]
+    fresh = _store_snapshot(cfg, endpoint_id, snap)
+    _save(cfg)
+    _record_item_change(ep, action, item if action == "add" else (matches[0].item or item))
+    return {**result, "outcome": "added" if action == "add" else "removed", "endpoint": fresh}
 
 
 def sync_endpoint(cfg: dict[str, Any], endpoint_id: str) -> dict[str, Any]:
@@ -875,6 +1273,7 @@ def delete_endpoint(cfg: dict[str, Any], endpoint_id: str) -> dict[str, Any]:
     if len(root["endpoints"]) == before:
         return {"ok": False, "error": "endpoint not found"}
     _save(cfg)
+    _drop_items_cache(eid)
     return {"ok": True}
 
 

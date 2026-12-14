@@ -482,6 +482,7 @@ class WatchService:
         self._attempt = 0
         self._no_sessions_access = False  # True when token cannot access /status/sessions (shared server)
         self._max_seen: dict[str, float] = {}
+        self._play_state: dict[str, tuple[Any, float, bool, bool]] = {}
         self._first_seen: dict[str, float] = {}
         self._last_pause_ts: dict[str, float] = {}
         self._filtered_ts: dict[str, float] = {}
@@ -918,6 +919,23 @@ class WatchService:
             for other, ev in list(self._last_event.items())
         )
 
+    def _note_play_state(self, sk: str, item: Any, progress: float, playing: bool, stopped: bool) -> tuple[float, bool]:
+        state = self._play_state.pop(sk, None)
+        if state is None or state[0] != item or (state[3] and not stopped):
+            state = (item, progress, False, False)
+        state = (item, min(progress, state[1]), state[2] or playing, state[3] or stopped)
+        self._play_state[sk] = state
+        while len(self._play_state) > CLOSED_SESSIONS_MAX:
+            self._play_state.pop(next(iter(self._play_state)))
+        return state[1], state[2]
+
+    def _crosswatch_progress_write(self, ev: ScrobbleEvent, rating_key: Any, server_uuid: Any) -> bool:
+        state = self._play_state.get(str(ev.session_key or ""))
+        if state is not None and state[2]:
+            return False
+        now = time.time()
+        return written_by_crosswatch("plex", server_uuid or ev.server_uuid, rating_key, now, now)
+
     def _remember_closed(self, sk: str, ev: ScrobbleEvent) -> None:
         self._vanished_closed.pop(sk, None)
         self._vanished_closed[sk] = ev
@@ -937,6 +955,9 @@ class WatchService:
             ):
                 return False
             self._stop_sent.add(sk)
+            state = self._play_state.get(sk)
+            if state is not None:
+                self._play_state[sk] = (state[0], state[1], state[2], True)
             if expected is not None:
                 self._remember_closed(sk, base)
             seen = self._last_seen.get(sk, 0.0)
@@ -1152,6 +1173,9 @@ class WatchService:
             self._last_seen[sk] = now
             self._last_emit[sk] = ("start", pct_i)
             self._max_seen[sk] = max(pct_i, self._max_seen.get(sk, 0))
+            state = self._play_state.get(sk)
+            if state is not None:
+                self._play_state[sk] = (state[0], min(pct_i, state[1]), state[2], state[3])
         accepted = bool(self._dispatch.dispatch(ev2))
         if not accepted:
             self._throttled_route_filtered_log(ev2, "seek update", dispatched=True)
@@ -2071,6 +2095,9 @@ class WatchService:
             seen_rk = self._find_rating_key(ev.raw or {})
             if seen_rk:
                 self._marks.note_session(str(seen_rk), time.time())
+            if ev.action == "stop" and seen_rk and self._crosswatch_progress_write(ev, seen_rk, server_uuid):
+                self._dbg(f"drop stop for CrossWatch progress write rk={seen_rk} sess={ev.session_key}")
+                return
             fingerprint = self._playback_fingerprint(ev.raw or {}, ev.session_key)
             if ev.account:
                 fingerprint["account"] = str(ev.account).strip()
@@ -2233,8 +2260,11 @@ class WatchService:
                 ev = _with_progress(ev, best)
             if ev.action == "start" and ev.progress < 1:
                 ev = ScrobbleEvent(**{**ev.__dict__, "progress": 1})
+            minp, played = ev.progress, True
             if sk:
                 self._max_seen[sk] = max(ev.progress, self._max_seen.get(sk, 0))
+                playing = str((best_psn if isinstance(best_psn, dict) else alert).get("state") or "").lower() == "playing"
+                minp, played = self._note_play_state(sk, rk, ev.progress, playing, ev.action == "stop")
             sup_at = _watch_suppress_start_at(cfg)
             if ev.action == "start" and ev.progress >= sup_at:
                 self._dbg(f"suppress start at {ev.progress}% (>= {float(sup_at):.1f}%)")
@@ -2253,6 +2283,9 @@ class WatchService:
                 if ev.progress >= 98 and maxp < thr:
                     ev = _with_progress(ev, maxp, action="pause", raw={**(ev.raw or {}), "_cw_playback_action": "stop"})
                     self._dbg(f"demote stop/pause sess={skd} p={ev.progress} max_seen={maxp} thr={thr}")
+                elif sup_at and not played and minp >= max(sup_at, 98):
+                    ev = _with_progress(ev, ev.progress, action="pause", raw={**(ev.raw or {}), "_cw_playback_action": "stop"})
+                    self._dbg(f"demote stop/pause sess={skd} p={ev.progress} min_seen={minp} sup_at={sup_at} never played")
                 else:
                     first = self._first_seen.get(skd)
                     age = (now - first) if first else 999.0
