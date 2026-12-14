@@ -514,5 +514,16 @@
  "&type=show",
  "/hub#{0}?q={1}{2}{3}",
  "btn ghost sch-workflow-move {0}",
- "input, textarea, select, [contenteditable]"
+ "input, textarea, select, [contenteditable]",
+ "&episode=1",
+ "&view_version={0}",
+ "/art/lookup/{0}?{1}&size=w342{2}",
+ "/art/tmdb/tv/{0}?fallback=2&av={1}&size=w780&kind=still&season={2}&episode={3}",
+ "/art/tmdb/tv/{0}?fallback=2&kind=poster&size=w185{1}",
+ "/art/tmdb/tv/{0}?fallback=2&kind=still&season={1}&episode={2}&size=w300{3}",
+ "/art/tmdb/tv/{0}?kind=logo&av={1}&size=w500{2}",
+ "/art/tmdb/{0}/{1}?fallback=2&kind=backdrop&av={2}&size=w300&locale={3}{4}{5}",
+ "/art/tmdb/{0}/{1}?fallback=2&kind=poster&size=w342{2}{3}{4}",
+ "?refresh=1",
+ "playlists?list={0}"
 ]
