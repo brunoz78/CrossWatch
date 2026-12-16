@@ -11,6 +11,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any
 
 from ._common import (
+    status_hint,
     TraktPager,
     TraktPaginationError,
     ids_for_trakt,
@@ -352,7 +353,6 @@ def _dedupe_canonical(items: Iterable[dict[str, Any]]) -> dict[str, dict[str, An
 
 
 def build_index(adapter: Any, *, per_page: int = 250) -> dict[str, dict[str, Any]]:
-    per_page = int(getattr(adapter.cfg, "ratings_per_page", per_page) or per_page)
     per_page = max(1, min(per_page, _MAX_PAGE_SIZE))
 
     sess = adapter.client.session
@@ -703,7 +703,7 @@ def _post_rows(
                 failed.extend((it, "not_found") for it in _not_found_sources(d, bucket, part, written))
             else:
                 _warn("write_failed", op=op, status=r.status_code, body=((r.text or "")[:200]))
-                failed.extend((it, f"http:{r.status_code}") for _row, src in part for it in src)
+                failed.extend((it, status_hint(r.status_code)) for _row, src in part for it in src)
     return ok_total, failed
 
 
@@ -730,7 +730,7 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dic
         _info("write_skipped", op="add", reason="empty_payload", unresolved=len(unresolved))
         return 0, unresolved
 
-    chunk = int(getattr(adapter.cfg, "ratings_chunk_size", 100) or 100)
+    chunk = 500
     _dbg("write_prepare", op="add", movies=len(body.get("movies") or []), shows=len(body.get("shows") or []), seasons=len(body.get("seasons") or []), episodes=len(body.get("episodes") or []), chunk_size=chunk)
 
     ok_total, failed = _post_rows(sess, URL_UPSERT, headers, tmo, chunk, "add", body, sources, _added_total)
@@ -825,7 +825,7 @@ def remove(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[
         _info("write_skipped", op="remove", reason="empty_payload", unresolved=len(unresolved))
         return 0, unresolved
 
-    chunk = int(getattr(adapter.cfg, "ratings_chunk_size", 100) or 100)
+    chunk = 500
     ok_total, failed = _post_rows(sess, URL_UNRATE, headers, tmo, chunk, "remove", buckets, sources, _deleted_total)
     unresolved.extend(_unresolved(it, hint) for it, hint in failed)
     had_failure = bool(failed)

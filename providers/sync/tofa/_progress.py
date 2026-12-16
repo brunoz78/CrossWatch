@@ -6,11 +6,15 @@ from __future__ import annotations
 from typing import Any, Iterable, Mapping
 from urllib.parse import quote
 
+import requests
+
 from cw_platform.played_writes import note_write
 
 from ._history import write_groups
 from ._common import (
     MIN_POSITION_MS,
+    WATCHED_RULE_CHOICES,
+    FreshResolver,
     TofaSyncError,
     all_files,
     as_int,
@@ -22,13 +26,13 @@ from ._common import (
     error_of,
     iso_z,
     key_of,
-    library,
+    library_for,
     minimal_for,
-    resolve_item,
     safe_json,
     tofa_request,
     unresolved_entry,
     watch_state,
+    watched_rule_percent,
     _dbg,
     _info,
     _warn,
@@ -39,9 +43,21 @@ POSITION_TOLERANCE_MS = 2000
 _KINDS = ("movie", "episode")
 
 
+def _percent(item: Mapping[str, Any]) -> float | None:
+    value = item.get("progress_percent")
+    if value is None:
+        return None
+    try:
+        pct = float(value)
+    except (TypeError, ValueError):
+        return None
+    return pct if 0 < pct < 100 else None
+
+
 def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
-    lib = library(adapter, feature=FEATURE)
     state = watch_state(adapter, completed_only=False, feature=FEATURE)
+    lib = library_for(adapter, [fid for fid, row in state.items() if not row.get("completed") and (as_int(row.get("position_ms")) or 0) > 0],
+                      feature=FEATURE)
     best: dict[tuple[str, Any], tuple[int, str | None, str]] = {}
     unmatched = 0
     for fid, row in state.items():
@@ -79,17 +95,19 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
 
 
 def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
-    lib = library(adapter, feature=FEATURE)
+    fresh = FreshResolver(adapter, feature=FEATURE)
     state = completed_state(adapter, feature=FEATURE)
     profile = cfg_section(adapter).get("profile_id")
     unresolved: list[dict[str, Any]] = []
     confirmed: list[str] = []
     skipped: list[str] = []
+    pending: list[tuple[str, Mapping[str, Any], list[str], int, tuple[str, Any], float | None]] = []
     for item in items or []:
         key = key_of(item)
         if not key:
             continue
-        target, kind = resolve_item(lib, item)
+        target, kind = fresh.resolve(item)
+        lib = fresh.lib
         if kind not in _KINDS:
             unresolved.append(unresolved_entry(key, "unsupported_type", item))
             continue
@@ -98,18 +116,50 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
             _dbg(FEATURE, "item_unresolved_before_write", key=key, reason="not_in_library")
             unresolved.append(unresolved_entry(key, "not_in_library", item))
             continue
-        pos = as_int(item.get("progress_ms"))
-        if not pos or pos <= 0:
+        pos = as_int(item.get("progress_ms")) or 0
+        pct = _percent(item) if pos <= 0 else None
+        if pos <= 0 and pct is None:
             unresolved.append(unresolved_entry(key, "missing_position", item))
             continue
         if completed_editions(lib, kind, target, state) or any(fid in state for fid in files):
             skipped.append(key)
             _dbg(FEATURE, "write_skipped", key=key, reason="completed_on_server")
             continue
-        if pos < MIN_POSITION_MS:
+        if pct is None and pos < MIN_POSITION_MS:
             skipped.append(key)
             _dbg(FEATURE, "write_skipped", key=key, reason="below_server_minimum")
             continue
+        pending.append((key, item, files, pos, (kind, target), pct))
+    lengths: dict[str, int] = {}
+    if pending:
+        try:
+            lengths = durations(adapter, fresh.lib, [entry[4] for entry in pending], feature=FEATURE)
+        except (TofaSyncError, requests.RequestException) as exc:
+            _warn(FEATURE, "duration_lookup_failed", error=str(exc) or type(exc).__name__)
+    rule: dict[str, int | None] = {}
+    for key, item, files, wanted, _target, pct in pending:
+        length = lengths.get(files[0]) or as_int(item.get("duration_ms"))
+        if not length:
+            unresolved.append(unresolved_entry(key, "missing_duration", item))
+            continue
+        if pct is not None:
+            wanted = int(length * pct / 100)
+            if wanted < MIN_POSITION_MS:
+                skipped.append(key)
+                _dbg(FEATURE, "write_skipped", key=key, reason="below_server_minimum")
+                continue
+        if wanted * 100 >= length * min(WATCHED_RULE_CHOICES):
+            if "percent" not in rule:
+                rule["percent"] = watched_rule_percent(adapter)
+            percent = rule["percent"]
+            if percent is None:
+                unresolved.append(unresolved_entry(key, "watched_rule_unavailable", item))
+                continue
+            if wanted * 100 >= length * percent:
+                skipped.append(key)
+                _dbg(FEATURE, "write_skipped", key=key, reason="at_watched_rule")
+                continue
+        pos = wanted
         note_write("tofa", profile, files[0])
         resp = tofa_request(adapter, "PUT", f"/media/{quote(files[0], safe='')}/progress", json_body={"position_ms": pos})
         if resp.status_code == 401:
@@ -130,7 +180,7 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
 
 
 def remove(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
-    lib = library(adapter, feature=FEATURE)
+    fresh = FreshResolver(adapter, feature=FEATURE)
     state = completed_state(adapter, feature=FEATURE)
     unresolved: list[dict[str, Any]] = []
     skipped: list[str] = []
@@ -139,7 +189,8 @@ def remove(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
         key = key_of(item)
         if not key:
             continue
-        target, kind = resolve_item(lib, item)
+        target, kind = fresh.resolve(item)
+        lib = fresh.lib
         files = all_files(lib, kind, target) if kind in _KINDS and target else []
         if not files:
             unresolved.append(unresolved_entry(key, "not_in_library", item))

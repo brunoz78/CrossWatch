@@ -1183,6 +1183,11 @@
       "others": "Manage monitoring connections."
     },
     "scrobbleOnly": "Scrobble only (Watcher or Webhook)",
+    "slowWrites": "No bulk API: large syncs are sent one title at a time and can be slow",
+    "tier": {
+      "gold": "CrossWatch Gold: proven API with full feature support, tested with every release",
+      "silver": "CrossWatch Silver: stable, well-tested API, a developer who responds quickly to issues, or both"
+    },
     "profilesCopy": "Manage people and provider instances linked to Managed User accounts.",
     "footer": {
       "saveChanges": "Save changes",
@@ -1190,6 +1195,11 @@
       "confirmDelete": "Confirm delete",
       "removeInstancesFirst": "Remove the additional instances before deleting the main connection.",
       "adminOnly": "Only the administrator can change this connection."
+    },
+    "scopeEmpty": {
+      "title": "No accounts assigned",
+      "managed": "No provider accounts are assigned to your profile yet. Ask your administrator to assign them.",
+      "viewAs": "No provider accounts are assigned to {{name}} yet. Stop viewing as, add another instance of the provider, then assign it to {{name}} under Profiles. Default instances cannot be assigned."
     },
     "discover": {
       "none": "No providers discovered.",
@@ -2602,6 +2612,12 @@
       "watched": "Watched threshold (%)",
       "global": "Global",
       "watchedHint": "Progress percentage that counts an item as watched for this route.",
+      "advancedHint": "Event timing rules. Most setups never need these.",
+      "thresholdDefault": "Default {{percent}}%",
+      "thresholdGlobal": "Global {{percent}}%",
+      "thresholdCustom": "Set for this route",
+      "useGlobal": "Use global",
+      "useDefault": "Use default",
       "watchPolicy": {
         "fixed": "{{provider}} counts {{min}}% and up as watched, so this route cannot go lower.",
         "follows": "{{provider}} uses this threshold as sent.",
@@ -4718,6 +4734,7 @@
       "dropped": "Dropped shows",
       "rewatchReset": "Before a rewatch reset",
       "providerSkipped": "Skipped by the provider",
+      "rewatchWindow": "Same watch within 12 hours",
       "excluded_one": "{{count}} excluded",
       "excluded_other": "{{count}} excluded"
     },
@@ -4909,6 +4926,7 @@
       "recommendedTargets": "Recommended targets:",
       "experimental": "Experimental Module: {{name}}",
       "experimentalHint": "Not yet stable, with limited functionality. Use interactive sync and verify the results. Syncing in one direction only is strongly recommended.",
+      "slowWrites": "{{name}} has no bulk API for this feature. Each title is sent on its own, so large syncs can be slow and use many API requests.",
       "chooseSourceProvider": "Choose source provider",
       "chooseTargetProvider": "Choose target provider",
       "notConfigured": "{{name}} - not configured",
@@ -5151,10 +5169,7 @@
       "conflictPolicy": "Status conflict policy",
       "leave": "Leave unchanged",
       "reset": "Reset defaults",
-      "how": "How it works",
-      "help1": "This is the same switch as Status mapping in History options. History must be enabled for these rules to run.",
-      "help2": "Planned stays managed by Watchlist. Excluded statuses stay unchanged. Mappings never delete titles or create watched plays.",
-      "help3": "Rules apply to this pair only. Reset defaults applies to the selected direction and title type, and resets the conflict preference."
+      "slowWrites": "{{name}} does not support batch status updates. Each title is sent on its own, which can be very slow and cost many API requests. Use with caution."
     },
     "libs": {
       "missing": "Missing library ({{id}})",
@@ -5528,16 +5543,16 @@
         "conflict": "Updates from multiple providers",
         "loop": "Return route through additional pairs",
         "redundancy": "Potential redundant route",
-        "observation": "Consider simplifying your routes"
+        "observation": "Use a single source of truth"
       },
       "sharedTwoWay": "Shared two-way updates",
       "copy": {
         "twoWay": "{{node}} shares {{feature}} with {{count}} providers through two-way pairs. Changes can travel in either direction. This is expected for these pairs.",
         "conflict": "{{node}} receives {{feature}} updates from several providers. If they disagree about the same item, their updates may compete. Two-way pairs shown below also send changes back.",
-        "loop": "{{feature}} can return to its starting provider through separately configured pairs, beyond a two-way pair's normal return path.",
-        "redundancyPaths": "{{feature}} from {{from}} can reach {{to}} through multiple paths.",
+        "loop": "Changes to {{feature}} can return to their starting provider through separately configured pairs, beyond a two-way pair's normal return path.",
+        "redundancyPaths": "Changes to {{feature}} from {{from}} can reach {{to}} through multiple paths.",
         "redundancy": "Multiple pairs carry {{feature}} along the same route.",
-        "observation": "{{feature}} spans {{count}} provider instances. A central source may make these routes easier to maintain."
+        "observation": "Pick one provider as the center, such as CrossWatch or your main tracker. Let media servers and media agents feed it, and let it share with your other trackers. The pairs below go around the provider most of your routes already use."
       },
       "instances_one": "{{count}} provider instance",
       "instances_other": "{{count}} provider instances",
@@ -5554,7 +5569,7 @@
       "adviceConflict": "Review which provider should supply this feature. This is a potential conflict, not evidence that values have been overwritten.",
       "adviceLoop": "The example follows multiple pairs back to its starting provider. CrossWatch has safeguards, so this does not imply an infinite loop; the additional route may cause extra provider activity.",
       "adviceRedundancy": "CrossWatch can process this configuration, but the additional route may cause unnecessary provider activity.",
-      "adviceValid": "This topology is valid. Keep the routes you need and consider consolidating pairs that serve the same purpose.",
+      "adviceValid": "Each tracker then gets its updates from one source, so values do not compete or travel back, and a new tracker needs only one pair from the center.",
       "title": "Sync topology",
       "description": "Visualize how media state moves between your connected providers.",
       "close": "Close topology",

@@ -543,7 +543,11 @@ def _probe_key(provider_id: str, cfg: Mapping[str, Any]) -> str:
         user = str((kodi.get("username") or "")).strip()
         pw = str((kodi.get("password") or "")).strip()
         verified = "1" if kodi.get("connection_verified") is True else "0"
-        return f"kodi|srv:{_secret_cache_tag(server)}|user:{_secret_cache_tag(user)}|pw:{_secret_cache_tag(pw)}|verified:{verified}" if server else "kodi|unconfigured"
+        if not (server and verified == "1"):
+            hint = cfg.get("_cw_probe") if isinstance(cfg.get("_cw_probe"), Mapping) else {}
+            inst = normalize_instance_id((hint or {}).get("instance"))
+            return f"kodi|addon:{inst}|srv:{_secret_cache_tag(server)}"
+        return f"kodi|srv:{_secret_cache_tag(server)}|user:{_secret_cache_tag(user)}|pw:{_secret_cache_tag(pw)}|verified:{verified}"
 
     if p == "emby":
         em = cfg.get("emby") or {}
@@ -684,7 +688,7 @@ def _hdr_int(headers: Mapping[str, str], key: str) -> int | None:
         return None
 
 
-def _simkl_settings_post(
+def _simkl_settings_get(
     client_id: str,
     token: str,
     timeout: int = HTTP_TIMEOUT,
@@ -703,7 +707,7 @@ def _simkl_settings_post(
         "simkl-api-key": cid,
     }
     try:
-        response = paced_request(requests.post, "POST", url, headers=headers, data=b"{}", timeout=timeout)
+        response = paced_request(requests.get, "GET", url, headers=headers, timeout=timeout)
     except SIMKLQuotaError:
         return 429, b'{"error":"user_limit_exceeded"}'
     except requests.RequestException as exc:
@@ -908,7 +912,7 @@ def _simkl_settings(
                 tok = fresh_tok
 
         qkey = quota_account_key(s)
-        code, body = _simkl_settings_post(cid, tok, timeout=HTTP_TIMEOUT, quota_key=qkey)
+        code, body = _simkl_settings_get(cid, tok, timeout=HTTP_TIMEOUT, quota_key=qkey)
 
         if code == 401 and SIMKL_AUTH is not None and SIMKL_AUTH.auth_version(s) == 2:
             res = SIMKL_AUTH.PROVIDER.refresh(None, instance_id=inst)
@@ -916,7 +920,7 @@ def _simkl_settings(
                 fresh_tok = SIMKL_AUTH.ensure_fresh(inst)
                 if fresh_tok and fresh_tok != tok:
                     tok = fresh_tok
-                    code, body = _simkl_settings_post(cid, tok, timeout=HTTP_TIMEOUT, quota_key=qkey)
+                    code, body = _simkl_settings_get(cid, tok, timeout=HTTP_TIMEOUT, quota_key=qkey)
 
         data = (_json_loads(body) or {}) if code == 200 else {}
         if not isinstance(data, dict):
@@ -1905,8 +1909,42 @@ def _probe_flicklist_detail(cfg: dict[str, Any], max_age_sec: int = PROBE_TTL) -
     return ok, rsn
 
 
-@_persistent_probe("kodi")
+def _kodi_addon_detail(cfg: Mapping[str, Any]) -> tuple[bool, str] | None:
+    kodi = cfg.get("kodi") or {}
+    if str(kodi.get("server") or "").strip() and kodi.get("connection_verified") is True:
+        return None
+    from providers.scrobble.kodi import addon as kodi_addon
+    from providers.sync.kodi._addon_sync import addon_ready, device_of
+
+    hint = cfg.get("_cw_probe") if isinstance(cfg.get("_cw_probe"), Mapping) else {}
+    inst = normalize_instance_id((hint or {}).get("instance"))
+    full = dict(_load_config() or {})
+    if not kodi_addon.instance_enabled(full, device_of(inst)):
+        return None
+    if addon_ready(full, inst):
+        return True, ""
+    return False, "Kodi add-on: waiting for library upload"
+
+
 def _probe_kodi_detail(cfg: dict[str, Any], max_age_sec: int = PROBE_TTL) -> tuple[bool, str]:
+    kodi = cfg.get("kodi") or {}
+    server = str(kodi.get("server") or "").strip()
+    try:
+        addon = _kodi_addon_detail(cfg)
+    except Exception:
+        if not (server and kodi.get("connection_verified") is True):
+            return False, "Kodi add-on: status unavailable"
+        addon = None
+    if addon is not None:
+        stored = connection_status.peek("kodi", cfg) if addon[0] else {}
+        if stored.get("connected") is False and "missing server url" not in str(stored.get("reason") or "").lower():
+            connection_status.update("kodi", cfg, connected=True, reason="", boot_id="")
+        return addon
+    return _probe_kodi_jsonrpc_detail(cfg, max_age_sec=max_age_sec)
+
+
+@_persistent_probe("kodi")
+def _probe_kodi_jsonrpc_detail(cfg: dict[str, Any], max_age_sec: int = PROBE_TTL) -> tuple[bool, str]:
     key = _probe_key("kodi", cfg)
     bust_ts = _consume_bust("kodi")
     now = time.time()

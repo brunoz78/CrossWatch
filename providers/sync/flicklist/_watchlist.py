@@ -9,6 +9,7 @@ from ._common import (
     URL_WATCHLIST,
     chunk,
     classify_write,
+    resend_with,
     error_of,
     flicklist_request,
     has_write_counters,
@@ -17,7 +18,6 @@ from ._common import (
     read_minimal,
     safe_json,
     write_ident,
-    write_batch_size,
     _info,
     _warn,
 )
@@ -104,8 +104,7 @@ def _write(adapter: Any, method: str, items: Iterable[Mapping[str, Any]], *, dry
     ok = True
     if dry_run:
         return {"ok": True, "count": len(accepted), "confirmed_keys": [k for k, _ in accepted], "unresolved_keys": unresolved_keys, "unresolved": unresolved}
-    batch_size = write_batch_size(adapter, FEATURE)
-    for batch in chunk([{"key": k, "payload": p} for k, p in accepted], batch_size):
+    for batch in chunk([{"key": k, "payload": p} for k, p in accepted]):
         sent = [(str(row["key"]), row["payload"]) for row in batch]
         resp = flicklist_request(adapter, method, URL_WATCHLIST, json={"items": [p for _k, p in sent]})
         if ok_status(resp):
@@ -117,7 +116,7 @@ def _write(adapter: Any, method: str, items: Iterable[Mapping[str, Any]], *, dry
                     unresolved.append({"key": key, "status": "invalid_response", "error": "missing FlickList write counters"})
                 _warn(FEATURE, "write_invalid_response", method=method, status=int(resp.status_code), count=len(sent))
                 continue
-            yes, misses, miss_rows, counters = classify_write(sent, body, method=method)
+            yes, misses, miss_rows, counters = classify_write(sent, body, method=method, resend=resend_with(adapter, method, URL_WATCHLIST))
             if misses:
                 ok = False
                 _warn(FEATURE, "write_partial", method=method, sent=len(sent), confirmed=len(yes), unresolved=len(misses), **counters)

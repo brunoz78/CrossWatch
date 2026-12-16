@@ -145,6 +145,8 @@ from ._history_rewatches import (
 from ._history_copies import config_with_history_copies, copy_gap_adds, history_copies_requested, take_copy_gaps
 from ._history_resets import apply_reset_unwatches, load_reset_plan, preview_reset_unwatches
 from ._pair_skips import hold_previous_skips, previous_skips, progress_mark, record_pair_skips
+from ._playing_now import playing_tokens, split_playing
+from ._same_watch import same_watch_marks, split_same_watch
 from ..history_dates import split_unknown_dates
 from ._continue_watching import requested as continue_watching_requested, sync_removals as sync_continue_watching_removals
 from ._pairs_utils import (
@@ -507,12 +509,11 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
         emit("debug", msg="history.rewatches.disabled", a=a, b=b, reason="provider_capability")
 
     def _pause_for(pname: str, inst: str) -> int:
-        base = int(getattr(ctx, "apply_chunk_pause_ms", 0) or 0)
         rem = _rate_remaining(health_map.get(f"{pname}#{inst}") or health_map.get(pname))
         if rem is not None and rem < 10:
-            emit("rate:slow", provider=pname, remaining=rem, base_ms=base, extra_ms=1000)
-            return base + 1000
-        return base
+            emit("rate:slow", provider=pname, remaining=rem, extra_ms=1000)
+            return 1000
+        return 0
 
     def _bust_snapshot(pname: str) -> None:
         try:
@@ -2088,8 +2089,12 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
     use_phantoms = bool(bb.get("enabled") and bb.get("block_adds", True))
     bb_ttl_days = int(bb.get("cooldown_days") or 0) or None
 
-    add_to_A = filter_provider_adds(aops, a_cfg, feature, add_to_A)
-    add_to_B = filter_provider_adds(bops, b_cfg, feature, add_to_B)
+    add_to_A, same_watch_A = split_same_watch(ctx, aops, a_cfg, feature, add_to_A, event_mode=history_event_mode,
+                                              call=provider_call, provider=a, instance=src_inst,
+                                              prefilter=filter_provider_adds)
+    add_to_B, same_watch_B = split_same_watch(ctx, bops, b_cfg, feature, add_to_B, event_mode=history_event_mode,
+                                              call=provider_call, provider=b, instance=dst_inst,
+                                              prefilter=filter_provider_adds)
     guardA = PhantomGuard(src=b, dst=a, feature=feature, ttl_days=bb_ttl_days, enabled=use_phantoms, instance=a_cfg.get("_cw_provider_instance"))
     guardB = PhantomGuard(src=a, dst=b, feature=feature, ttl_days=bb_ttl_days, enabled=use_phantoms, instance=b_cfg.get("_cw_provider_instance"))
 
@@ -2237,6 +2242,22 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
     add_to_A, upd_to_A, rem_from_A = _pair_redates(add_to_A, upd_to_A, rem_from_A, "A")
     add_to_B, upd_to_B, rem_from_B = _pair_redates(add_to_B, upd_to_B, rem_from_B, "B")
 
+    playing_A: list[tuple[str, list[tuple[Any, str]]]] = []
+    playing_B: list[tuple[str, list[tuple[Any, str]]]] = []
+    if feature == "progress" and any((add_to_A, add_to_B, upd_to_A, upd_to_B)):
+        playing = playing_tokens(getattr(getattr(ctx, "state_store", None), "base_path", None))
+        if playing:
+            add_to_A, playing_add_A = split_playing(add_to_A, playing)
+            add_to_B, playing_add_B = split_playing(add_to_B, playing)
+            upd_to_A, playing_upd_A = split_playing(upd_to_A, playing)
+            upd_to_B, playing_upd_B = split_playing(upd_to_B, playing)
+            playing_A = [("add", playing_add_A), ("update", playing_upd_A)]
+            playing_B = [("add", playing_add_B), ("update", playing_upd_B)]
+            for provider, groups_playing in ((a, playing_A), (b, playing_B)):
+                playing_count = sum(len(skipped) for _, skipped in groups_playing)
+                if playing_count:
+                    emit("debug", msg="progress.playing_now_skipped", feature=feature, dst=provider, skipped=playing_count)
+
     emit("two:plan", a=a, b=b, feature=feature,
          add_to_A=len(add_to_A), add_to_B=len(add_to_B),
          upd_to_A=len(upd_to_A), upd_to_B=len(upd_to_B),
@@ -2285,6 +2306,11 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
         ):
             for operation, skipped in groups_skipped:
                 review.excluded(feature, provider, instance, operation, skipped, result="skipped", **args)
+        for provider, instance, args, groups_playing in ((a, src_inst, args_A, playing_A), (b, dst_inst, args_B, playing_B)):
+            for operation, skipped in groups_playing:
+                review.excluded(feature, provider, instance, operation, skipped, result="skipped", labelled=True, **args)
+        review.excluded(feature, a, src_inst, "add", same_watch_A, result="skipped", labelled=True, **args_A)
+        review.excluded(feature, b, dst_inst, "add", same_watch_B, result="skipped", labelled=True, **args_B)
         add_to_A = review.filter(feature, a, src_inst, "add", add_to_A, **args_A)
         add_to_B = review.filter(feature, b, dst_inst, "add", add_to_B, **args_B)
         upd_to_A = review.filter(feature, a, src_inst, "update", upd_to_A, **args_A)
@@ -2379,7 +2405,7 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
             resA_rem = apply_remove(
                 dst_ops=aops, cfg=a_cfg, dst_name=a, feature=feature, items=rem_from_A,
                 dry_run=dry_run_flag, emit=emit, dbg=dbg,
-                chunk_size=effective_chunk_size(ctx, a), chunk_pause_ms=_pause_for(a, src_inst),
+                chunk_size=effective_chunk_size(a), chunk_pause_ms=_pause_for(a, src_inst),
             )
             decA_rem = compute_effective_remove(
                 attempted_keys=remA_keys,
@@ -2428,7 +2454,7 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
             resB_rem = apply_remove(
                 dst_ops=bops, cfg=b_cfg, dst_name=b, feature=feature, items=rem_from_B,
                 dry_run=dry_run_flag, emit=emit, dbg=dbg,
-                chunk_size=effective_chunk_size(ctx, b), chunk_pause_ms=_pause_for(b, dst_inst),
+                chunk_size=effective_chunk_size(b), chunk_pause_ms=_pause_for(b, dst_inst),
             )
             decB_rem = compute_effective_remove(
                 attempted_keys=remB_keys,
@@ -2491,7 +2517,7 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
             resA_upd = apply_update(
                 dst_ops=aops, cfg=a_cfg, dst_name=a, feature=feature, items=upd_to_A,
                 dry_run=dry_run_flag, emit=emit, dbg=dbg,
-                chunk_size=effective_chunk_size(ctx, a), chunk_pause_ms=_pause_for(a, src_inst),
+                chunk_size=effective_chunk_size(a), chunk_pause_ms=_pause_for(a, src_inst),
             )
             unresolved_after_A = set(load_unresolved_keys(a, feature, cross_features=_cross_feature_unresolved(feature), instance=a_cfg.get("_cw_provider_instance")) or [])
             prov_unresolved_keys_A_raw = (resA_upd or {}).get("unresolved_keys")
@@ -2540,7 +2566,7 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
             resB_upd = apply_update(
                 dst_ops=bops, cfg=b_cfg, dst_name=b, feature=feature, items=upd_to_B,
                 dry_run=dry_run_flag, emit=emit, dbg=dbg,
-                chunk_size=effective_chunk_size(ctx, b), chunk_pause_ms=_pause_for(b, dst_inst),
+                chunk_size=effective_chunk_size(b), chunk_pause_ms=_pause_for(b, dst_inst),
             )
             unresolved_after_B = set(load_unresolved_keys(b, feature, cross_features=_cross_feature_unresolved(feature), instance=b_cfg.get("_cw_provider_instance")) or [])
             prov_unresolved_keys_B_raw = (resB_upd or {}).get("unresolved_keys")
@@ -2603,7 +2629,7 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
             resA_add = apply_add(
                 dst_ops=aops, cfg=a_cfg, dst_name=a, feature=feature, items=add_to_A,
                 dry_run=dry_run_flag, emit=emit, dbg=dbg,
-                chunk_size=effective_chunk_size(ctx, a), chunk_pause_ms=_pause_for(a, src_inst),
+                chunk_size=effective_chunk_size(a), chunk_pause_ms=_pause_for(a, src_inst),
             )
             unresolved_after_A = set(load_unresolved_keys(a, feature, cross_features=_cross_feature_unresolved(feature), instance=a_cfg.get("_cw_provider_instance")) or [])
             prov_unresolved_keys_A_raw = (resA_add or {}).get("unresolved_keys")
@@ -2755,7 +2781,7 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
             resB_add = apply_add(
                 dst_ops=bops, cfg=b_cfg, dst_name=b, feature=feature, items=add_to_B,
                 dry_run=dry_run_flag, emit=emit, dbg=dbg,
-                chunk_size=effective_chunk_size(ctx, b), chunk_pause_ms=_pause_for(b, dst_inst),
+                chunk_size=effective_chunk_size(b), chunk_pause_ms=_pause_for(b, dst_inst),
             )
             unresolved_after_B = set(load_unresolved_keys(b, feature, cross_features=_cross_feature_unresolved(feature), instance=b_cfg.get("_cw_provider_instance")) or [])
             prov_unresolved_keys_B_raw = (resB_add or {}).get("unresolved_keys")
@@ -2961,7 +2987,8 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
     if not (cancelled or dry_run_flag) and getattr(ctx, "write_state_json", True):
         record_pair_skips(ctx.state_store, feature, ((a, src_inst), (b, dst_inst)),
                           dropped=set(dropped_A) | set(dropped_B), reset_plan=reset_plan,
-                          skipped={(a, src_inst): skipped_absent_A, (b, dst_inst): skipped_absent_B} if feature == "progress" else None,
+                          skipped={(a, src_inst): skipped_absent_A, (b, dst_inst): skipped_absent_B} if feature == "progress" else
+                          {endpoint: same_watch_marks(found) for endpoint, found in (((a, src_inst), same_watch_A), ((b, dst_inst), same_watch_B)) if found} or None,
                           absent=library_absent, emit=emit)
 
     try:

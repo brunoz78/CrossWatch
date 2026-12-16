@@ -33,6 +33,7 @@ from ._common import (
     cfg_section,
     chunk,
     classify_write,
+    resend_with,
     error_of,
     flicklist_request,
     header_int,
@@ -41,7 +42,6 @@ from ._common import (
     read_minimal,
     safe_json,
     write_ident,
-    write_batch_size,
     _info,
     _warn,
 )
@@ -446,11 +446,11 @@ def _write_items(adapter: Any, method: str, playlist_id: Any, items: Sequence[Ma
     if not accepted:
         return {"ok": True, "count": 0, "confirmed_keys": confirmed, "unresolved_keys": unresolved_keys, "unresolved": unresolved}
     _memo_drop(adapter, lid)
-    for batch in chunk([{"key": k, "payload": p} for k, p in accepted], write_batch_size(adapter, FEATURE)):
+    for batch in chunk([{"key": k, "payload": p} for k, p in accepted]):
         sent = [(str(row["key"]), row["payload"]) for row in batch]
         resp = flicklist_request(adapter, method, URL_LIST_ITEMS.format(id=lid), json={"items": [payload for _key, payload in sent]})
         if ok_status(resp):
-            yes, misses, miss_rows, counters = classify_write(sent, safe_json(resp), method=method)
+            yes, misses, miss_rows, counters = classify_write(sent, safe_json(resp), method=method, resend=resend_with(adapter, method, URL_LIST_ITEMS.format(id=lid)))
             if misses:
                 ok = False
                 _warn(FEATURE, "write_items_partial", method=method, list_id=lid, sent=len(sent), confirmed=len(yes), unresolved=len(misses), **counters)

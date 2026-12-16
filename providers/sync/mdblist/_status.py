@@ -8,11 +8,24 @@ from collections.abc import Mapping
 from typing import Any
 
 from cw_platform.status_mapping import Capabilities, Status
-from providers.sync._status_mapping import NativeStatusAdapter, Record, digest, observation, skipped
-from ._common import status_pages
+from providers.sync._status_mapping import NativeStatusAdapter, Record, digest, echo_failures, observation, skipped, write_batches
+from ._common import (SHOW_BATCH_LIMIT, account_state_file, activity_stamps, drop_activity_cache, load_activity_cache,
+                      save_activity_cache, status_pages)
 
 
 BASE = "https://api.mdblist.com"
+LISTS = {
+    "watched": ("/sync/watched", {}),
+    "plays": ("/sync/watched", {"plays": "all"}),
+    "watchlist": ("/watchlist/items", {}),
+    "dropped": ("/sync/dropped", {}),
+    "seasons": ("/sync/seasons/dropped", {}),
+    "ratings": ("/sync/ratings", {}),
+    "collection": ("/sync/collection", {}),
+}
+LIST_STAMPS = ("watched_at", "episode_watched_at", "season_watched_at", "journal_at", "watchlisted_at",
+               "dropped_at", "rated_at", "collected_at", "paused_at", "episode_paused_at")
+PROTECTED = ("plays", "watchlist", "ratings", "collection", "seasons", "playback")
 
 
 def title(bucket, row):
@@ -44,13 +57,52 @@ def preserved(row):
     return result
 
 
-def activities(client):
+def feed(client):
     response = client.get(BASE + "/sync/last_activities")
     response.raise_for_status()
     data = response.json()
     if not isinstance(data, Mapping) or not {"watched_at", "watchlisted_at", "dropped_at"} <= data.keys():
         raise RuntimeError("mdblist_status_invalid_activities")
-    return {k: v for k, v in data.items() if k != "server_time"}
+    return dict(data)
+
+
+def activities(client, raw=None):
+    return {k: v for k, v in (feed(client) if raw is None else raw).items() if k in LIST_STAMPS}
+
+
+def playback_rows(client):
+    response = client.get(BASE + "/sync/playback")
+    response.raise_for_status()
+    playback = response.json()
+    if not isinstance(playback, list) or any(not isinstance(row, Mapping) for row in playback):
+        raise RuntimeError("mdblist_status_invalid_playback")
+    return playback
+
+
+def stored_lists(data):
+    if data is None or not isinstance(data.get("playback"), list) or any(not isinstance(row, Mapping) for row in data["playback"]):
+        return None
+    result = {}
+    for name in LISTS:
+        rows = data.get(name)
+        if not isinstance(rows, list) or any(not isinstance(pair, list) or len(pair) != 2 or not isinstance(pair[1], Mapping)
+                                             for pair in rows):
+            return None
+        result[name] = [(str(bucket), row) for bucket, row in rows]
+    return result, data["playback"]
+
+
+def read_lists(adapter, client, acts):
+    path = account_state_file(adapter, "mdblist_status.lists")
+    stamps = activity_stamps(acts, LIST_STAMPS)
+    found = stored_lists(load_activity_cache(path, stamps))
+    if found is not None:
+        return found
+    lists = {name: status_pages(client, url, **params) for name, (url, params) in LISTS.items()}
+    playback = playback_rows(client)
+    save_activity_cache(path, acts, stamps, {**{name: [list(pair) for pair in rows] for name, rows in lists.items()},
+                                             "playback": playback})
+    return lists, playback
 
 
 def states(client, titles):
@@ -84,8 +136,25 @@ def states(client, titles):
     return result
 
 
-def failures(value):
-    return any(failures(v) for v in value.values()) if isinstance(value, Mapping) else bool(value)
+def owner(bucket, row):
+    try:
+        return title(bucket, row)[0]
+    except RuntimeError as exc:
+        if str(exc) != "mdblist_status_missing_identity":
+            raise
+        return None
+
+
+def owned_digests(lists, playback):
+    result = {}
+    for name in PROTECTED[:-1]:
+        for bucket, row in lists[name]:
+            result.setdefault(owner(bucket, row), {}).setdefault(name, []).append(digest((bucket, preserved(row))))
+    for row in playback:
+        bucket = "movies" if row.get("type") == "movie" else "episodes"
+        value = digest(preserved({k: v for k, v in row.items() if k != "progress" or "progress_at_update" not in row}))
+        result.setdefault(owner(bucket, row), {}).setdefault("playback", []).append(value)
+    return result
 
 
 class StatusAdapter(NativeStatusAdapter):
@@ -107,24 +176,17 @@ class StatusAdapter(NativeStatusAdapter):
         return MDBLISTModule(self.cfg)
 
     def read(self):
-        client = self.adapter().client
-        before = activities(client)
-        watched = status_pages(client, "/sync/watched")
-        plays = status_pages(client, "/sync/watched", plays="all")
-        watchlist = status_pages(client, "/watchlist/items")
-        dropped = status_pages(client, "/sync/dropped")
-        seasons = status_pages(client, "/sync/seasons/dropped")
-        ratings = status_pages(client, "/sync/ratings")
-        collection = status_pages(client, "/sync/collection")
+        adapter = self.adapter()
+        client = adapter.client
+        raw = feed(client)
+        before = activities(client, raw)
+        lists, playback = read_lists(adapter, client, raw)
+        watched, plays, watchlist = lists["watched"], lists["plays"], lists["watchlist"]
+        dropped, seasons = lists["dropped"], lists["seasons"]
         if (any(bucket not in {"movies", "shows"} for bucket, _ in watchlist)
                 or any(bucket != "shows" for bucket, _ in dropped)
                 or any(bucket != "seasons" for bucket, _ in seasons)):
             raise RuntimeError("mdblist_status_invalid_bucket")
-        response = client.get(BASE + "/sync/playback")
-        response.raise_for_status()
-        playback = response.json()
-        if not isinstance(playback, list) or any(not isinstance(row, Mapping) for row in playback):
-            raise RuntimeError("mdblist_status_invalid_playback")
         titles, listed, hidden, season_hidden, held = {}, set(), set(), set(), set()
         bad = {}
         for rows, membership in ((watched, None), (plays, None), (watchlist, listed), (dropped, hidden), (seasons, season_hidden)):
@@ -157,10 +219,8 @@ class StatusAdapter(NativeStatusAdapter):
                 continue
             counts[key] += 1
         active = {found[0] for found in (self.identify("movies" if row.get("type") == "movie" else "episodes", row) for row in playback) if found}
-        protected = {name: sorted(digest((bucket, preserved(row))) for bucket, row in rows) for name, rows in
-                     (("plays", plays), ("watchlist", watchlist), ("ratings", ratings), ("collection", collection), ("seasons", seasons))}
-        protected["playback"] = sorted(digest(preserved({k: v for k, v in row.items()
-            if k != "progress" or "progress_at_update" not in row})) for row in playback)
+        protected = owned_digests(lists, playback)
+        shared = {name: sorted(rows) for name, rows in protected.get(None, {}).items()}
         native_states = states(client, titles)
         result = {}
         for key, item in titles.items():
@@ -182,7 +242,11 @@ class StatusAdapter(NativeStatusAdapter):
                       "completed" if completed else "on_hold" if key in held else "dropped" if key in hidden else
                       "watching" if partial and state["watched"] and counts[key] else
                       "caught_up" if caught_up else "untracked" if untracked else "unknown")
-            obs = observation(native, self.statuses, {**protected, "state": state}, watchlisted=key in listed)
+            own = protected.get(key, {})
+            obs = observation(native, self.statuses, {**{name: sorted(own.get(name, [])) for name in PROTECTED},
+                                                      "shared": shared,
+                                                      "state": {k: v for k, v in state.items() if k != "has_unwatched_aired"}},
+                              watchlisted=key in listed)
             result[key] = Record(key, "shows" if show else "movies", item, obs,
                 {"partial": partial, "completed": completed, "has_history": bool(counts[key]) and state["watched"],
                  "has_playback": key in active, "dropped_seasons": key in season_hidden})
@@ -215,16 +279,29 @@ class StatusAdapter(NativeStatusAdapter):
         return super().blockers(record, desired)
 
     def write(self, record, desired):
-        if desired not in self.capabilities[record.media].writable or self.blockers(record, desired):
-            raise RuntimeError("mdblist_status_transition_blocked")
-        path = {Status.WATCHING: "/sync/dropped/remove", Status.ON_HOLD: "/sync/onhold"}.get(desired, "/sync/dropped")
-        show: dict[str, Any] = {"ids": {"tmdb": int(record.item["ids"]["tmdb"])}}
-        if desired == Status.DROPPED:
-            show["on_hold"] = False
-        response = self.adapter().client.post(BASE + path, json={"shows": [show]}, max_retries=0)
-        response.raise_for_status()
-        body = response.json()
-        expected = ("removed", "deleted") if desired == Status.WATCHING else ("updated",)
-        if (not isinstance(body, Mapping) or not any(isinstance(body.get(key), Mapping) for key in expected)
-                or any(failures(body.get(k)) for k in ("errors", "error", "not_found"))):
-            raise RuntimeError("mdblist_status_write_rejected")
+        error = self.write_many([(record, desired)])[0]
+        if error is not None:
+            raise error
+
+    def write_many(self, entries):
+        adapter = self.adapter()
+
+        def row(record, desired):
+            if desired not in self.capabilities[record.media].writable or self.blockers(record, desired):
+                raise RuntimeError("mdblist_status_transition_blocked")
+            show: dict[str, Any] = {"ids": {"tmdb": int(record.item["ids"]["tmdb"])}}
+            if desired == Status.DROPPED:
+                show["on_hold"] = False
+            return {Status.WATCHING: "/sync/dropped/remove", Status.ON_HOLD: "/sync/onhold"}.get(desired, "/sync/dropped"), show
+
+        def send(path, rows):
+            drop_activity_cache(account_state_file(adapter, "mdblist_status.lists"))
+            response = adapter.client.post(BASE + path, json={"shows": rows}, max_retries=0)
+            response.raise_for_status()
+            body = response.json()
+            expected = ("removed", "deleted") if path.endswith("/remove") else ("updated",)
+            if not isinstance(body, Mapping) or not any(isinstance(body.get(key), Mapping) for key in expected):
+                raise RuntimeError("mdblist_status_write_rejected")
+            return echo_failures(rows, RuntimeError("mdblist_status_write_rejected"), *(body.get(key) for key in ("errors", "error", "not_found")))
+
+        return write_batches(entries, row, send, size=SHOW_BATCH_LIMIT)

@@ -329,6 +329,8 @@ from ._history_rewatches import (
 from ._history_copies import config_with_history_copies, copy_gap_adds, history_copies_requested, take_copy_gaps
 from ._history_resets import apply_reset_unwatches, load_reset_plan, preview_reset_unwatches
 from ._pair_skips import hold_previous_skips, previous_skips, progress_mark, record_pair_skips
+from ._playing_now import playing_tokens, split_playing
+from ._same_watch import same_watch_marks, split_same_watch
 from ..history_dates import split_unknown_dates
 from ._continue_watching import requested as continue_watching_requested, sync_removals as sync_continue_watching_removals
 
@@ -898,12 +900,11 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
         return str(feature_name or "").strip().lower() == "history"
 
     def _pause_for(pname: str, inst: str) -> int:
-        base = int(getattr(ctx, "apply_chunk_pause_ms", 0) or 0)
         rem = _rate_remaining(health_map.get(f"{pname}#{inst}") or health_map.get(pname))
         if rem is not None and rem < 10:
-            emit("rate:slow", provider=pname, remaining=rem, base_ms=base, extra_ms=1000)
-            return base + 1000
-        return base
+            emit("rate:slow", provider=pname, remaining=rem, extra_ms=1000)
+            return 1000
+        return 0
 
     def _bust_snapshot(pname: str) -> None:
         try:
@@ -1915,7 +1916,9 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
                  kept=len(adds), skipped=len(library_skipped), error=presence_error or None)
             library_absent[(dst, dst_inst)] = None if presence_error else _library_presence.absent_tokens(library_skipped)
 
-    adds = filter_provider_adds(dst_ops, dst_cfg, feature, adds)
+    adds, same_watch_skipped = split_same_watch(ctx, dst_ops, dst_cfg, feature, adds, event_mode=history_event_mode,
+                                                call=provider_call, provider=dst, instance=dst_inst,
+                                                prefilter=filter_provider_adds)
 
     adds, unknown_adds = split_unknown_dates(feature, dst_ops, adds, event_mode=history_event_mode,
         emit=emit, provider=dst, instance=dst_inst)
@@ -1924,6 +1927,17 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
     removes, unknown_removes = split_unknown_dates(feature, src_ops, removes, event_mode=history_event_mode,
         emit=emit, provider=dst, instance=dst_inst, operation="remove")
     unknown_skipped = len(unknown_adds) + len(unknown_updates) + len(unknown_removes)
+
+    playing_skipped: list[tuple[str, list[tuple[Any, str]]]] = []
+    if feature == "progress" and (adds or updates):
+        playing = playing_tokens(getattr(getattr(ctx, "state_store", None), "base_path", None))
+        if playing:
+            adds, playing_adds = split_playing(adds, playing)
+            updates, playing_updates = split_playing(updates, playing)
+            playing_skipped = [("add", playing_adds), ("update", playing_updates)]
+            playing_count = len(playing_adds) + len(playing_updates)
+            if playing_count:
+                emit("debug", msg="progress.playing_now_skipped", feature=feature, dst=dst, skipped=playing_count)
 
     emit("one:plan", src=src, dst=dst, feature=feature,
         adds=len(adds), removes=len(removes), updates=len(updates),
@@ -1953,6 +1967,9 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
         review.excluded(feature, dst, dst_inst, "add", library_skipped, **review_args)
         for operation, skipped in (("add", unknown_adds), ("update", unknown_updates), ("remove", unknown_removes)):
             review.excluded(feature, dst, dst_inst, operation, skipped, result="skipped", **review_args)
+        for operation, skipped in playing_skipped:
+            review.excluded(feature, dst, dst_inst, operation, skipped, result="skipped", labelled=True, **review_args)
+        review.excluded(feature, dst, dst_inst, "add", same_watch_skipped, result="skipped", labelled=True, **review_args)
         adds = review.filter(feature, dst, dst_inst, "add", adds, **review_args)
         updates = review.filter(feature, dst, dst_inst, "update", updates, **review_args)
         removes = review.filter(feature, dst, dst_inst, "remove", removes, **review_args)
@@ -2073,7 +2090,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
                 dry_run=dry_run_flag,
                 emit=emit,
                 dbg=dbg,
-                chunk_size=effective_chunk_size(ctx, dst),
+                chunk_size=effective_chunk_size(dst),
                 chunk_pause_ms=_pause_for(dst, dst_inst),
             )
             unresolved_after = set(load_unresolved_keys(dst, feature, cross_features=_cross_feature_unresolved(feature), instance=dst_cfg.get("_cw_provider_instance")) or [])
@@ -2134,7 +2151,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
                 dry_run=dry_run_flag,
                 emit=emit,
                 dbg=dbg,
-                chunk_size=effective_chunk_size(ctx, dst),
+                chunk_size=effective_chunk_size(dst),
                 chunk_pause_ms=_pause_for(dst, dst_inst),
             )
             unresolved_after = set(load_unresolved_keys(dst, feature, cross_features=_cross_feature_unresolved(feature), instance=dst_cfg.get("_cw_provider_instance")) or [])
@@ -2328,7 +2345,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
                 dry_run=dry_run_flag,
                 emit=emit,
                 dbg=dbg,
-                chunk_size=effective_chunk_size(ctx, dst),
+                chunk_size=effective_chunk_size(dst),
                 chunk_pause_ms=_pause_for(dst, dst_inst),
             )
             _rem_decision = compute_effective_remove(
@@ -2485,7 +2502,8 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
     if not (cancelled or dry_run_flag) and getattr(ctx, "write_state_json", True):
         record_pair_skips(ctx.state_store, feature, ((src, src_inst), (dst, dst_inst)),
                           dropped=(set() if src_tags_dropped else set(src_dropped_tokens)) | set(dst_dropped_tokens),
-                          reset_plan=reset_plan, skipped={(dst, dst_inst): skipped_absent} if feature == "progress" else None,
+                          reset_plan=reset_plan, skipped={(dst, dst_inst): skipped_absent} if feature == "progress" else
+                          {(dst, dst_inst): same_watch_marks(same_watch_skipped)} if same_watch_skipped else None,
                           absent=library_absent, emit=emit)
 
     if (not cancelled) and getattr(ctx, "write_state_json", True):

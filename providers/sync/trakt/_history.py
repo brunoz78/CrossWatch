@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
 from ._common import (
+    status_hint,
     TraktPager,
     key_of,
     ids_for_trakt,
@@ -23,6 +24,7 @@ from ._common import (
     _is_capture_mode,
     _now_iso,
     _last_limit_path,
+    real_total,
     _record_limit_error,
     headers_for_adapter,
     scalar_ids,
@@ -30,7 +32,7 @@ from ._common import (
 )
 from .._mod_common import request_with_retries
 from cw_platform import manual_mode
-from cw_platform.history_events import has_history_watch
+from cw_platform.history_events import has_history_watch, history_epoch_from_item
 from cw_platform.id_map import minimal as id_minimal, canonical_key
 from .._log import log as cw_log
 
@@ -1267,17 +1269,6 @@ def _cache_remove_source_items(adapter: Any, items: Iterable[Mapping[str, Any]])
         _warn("cache_save_failed", cache="index", op="remove", error=str(e))
 
 
-
-def _hdr_int(headers: Mapping[str, Any], name: str) -> int | None:
-    try:
-        for k, v in (headers or {}).items():
-            if str(k).lower() == name.lower():
-                return int(str(v).strip())
-    except Exception:
-        return None
-    return None
-
-
 def _preflight_total(
     sess: Any,
     headers: Mapping[str, Any],
@@ -1286,29 +1277,20 @@ def _preflight_total(
     per_page: int,
     timeout: float,
     max_retries: int,
-    exact: bool = False,
 ) -> int | None:
-    try:
-        r = request_with_retries(
+    def get(page: int, limit: int) -> Any:
+        return request_with_retries(
             sess,
             "GET",
             url,
             headers=headers,
-            params={"page": 1, "limit": per_page},
+            params={"page": page, "limit": limit},
             timeout=timeout,
             max_retries=max_retries,
         )
-        if r.status_code != 200:
-            return None
-        item_count = _hdr_int(r.headers, "X-Pagination-Item-Count")
-        if item_count is None and not exact:
-            page_count = _hdr_int(r.headers, "X-Pagination-Page-Count")
-            limit_hdr = _hdr_int(r.headers, "X-Pagination-Limit") or per_page
-            if page_count is not None and limit_hdr:
-                item_count = int(page_count) * int(limit_hdr)
-        if item_count is None:
-            return None
-        return int(item_count)
+
+    try:
+        return real_total(get, per_page)
     except Exception:
         return None
 
@@ -1518,8 +1500,7 @@ def build_index(adapter: Any, *, per_page: int = 250) -> dict[str, dict[str, Any
     headers = headers_for_adapter(adapter)
     timeout = float(_cfg_num(adapter, "timeout", 10, float))
     retries = int(_cfg_num(adapter, "max_retries", 3, int))
-    cfg_per_page = int(_cfg_num(adapter, "history_per_page", per_page, int))
-    cfg_per_page = max(1, min(250, cfg_per_page))
+    cfg_per_page = max(1, min(250, int(per_page)))
 
     epi_extended = _episodes_extended()
 
@@ -1660,8 +1641,14 @@ def build_index(adapter: Any, *, per_page: int = 250) -> dict[str, dict[str, Any
                 _dbg("index_fetch_counts", source="cache_delta", added=added, count=len(idx))
 
                 count_ok = True
-                api_mov = _preflight_total(sess, headers, URL_HIST_MOV, per_page=cfg_per_page, timeout=timeout, max_retries=retries)
-                api_epi = _preflight_total(sess, headers, URL_HIST_EPI, per_page=cfg_per_page, timeout=timeout, max_retries=retries)
+                if added == 0:
+                    _dbg("index_reconcile", reason="activity_without_new_plays", strategy="full_fetch", cached=len(idx))
+                    _bust_index_cache(reason="activity_without_new_plays")
+                    count_ok = False
+                    api_mov = api_epi = None
+                else:
+                    api_mov = _preflight_total(sess, headers, URL_HIST_MOV, per_page=cfg_per_page, timeout=timeout, max_retries=retries)
+                    api_epi = _preflight_total(sess, headers, URL_HIST_EPI, per_page=cfg_per_page, timeout=timeout, max_retries=retries)
                 if api_mov is not None and api_epi is not None:
                     api_total = int(api_mov) + int(api_epi)
                     if api_total != len(idx) + gap:
@@ -1692,8 +1679,8 @@ def build_index(adapter: Any, *, per_page: int = 250) -> dict[str, dict[str, Any
         _info("index_done", count=len(cached_items), source="cache")
         return cached_items
 
-    total_mov = _preflight_total(sess, headers, URL_HIST_MOV, per_page=cfg_per_page, timeout=timeout, max_retries=retries, exact=True)
-    total_epi = _preflight_total(sess, headers, URL_HIST_EPI, per_page=cfg_per_page, timeout=timeout, max_retries=retries, exact=True)
+    total_mov = _preflight_total(sess, headers, URL_HIST_MOV, per_page=cfg_per_page, timeout=timeout, max_retries=retries)
+    total_epi = _preflight_total(sess, headers, URL_HIST_EPI, per_page=cfg_per_page, timeout=timeout, max_retries=retries)
     announced_total: int | None = None
     if total_mov is not None and total_epi is not None:
         announced_total = int(total_mov) + int(total_epi)
@@ -2980,6 +2967,63 @@ def _retry_failed_episodes(
     return recovered, {k: v for k, v in destinations.items() if k in recovered}, searches
 
 
+_WINDOW_IDS = ("tmdb", "imdb", "tvdb", "trakt")
+
+
+def _window_tokens(item: Mapping[str, Any]) -> set[str]:
+    kind = str(item.get("type") or "").lower()
+    if kind == "movie":
+        ids = item.get("ids")
+        if not isinstance(ids, Mapping):
+            ids = {}
+        return {f"movie|{k}:{str(ids[k]).strip().lower()}" for k in _WINDOW_IDS if str(ids.get(k) or "").strip()}
+    if kind != "episode":
+        return set()
+    show = item.get("show_ids")
+    if not isinstance(show, Mapping):
+        show = {}
+    try:
+        slot = f"#{int(item['season'])}x{int(item['episode'])}"
+    except (KeyError, TypeError, ValueError):
+        return set()
+    return {f"episode|{k}:{str(show[k]).strip().lower()}{slot}" for k in _WINDOW_IDS if str(show.get(k) or "").strip()}
+
+
+def _note_window_play(plays: dict[str, list[int]], item: Mapping[str, Any]) -> None:
+    epoch = history_epoch_from_item(item)
+    if epoch is None:
+        return
+    for token in _window_tokens(item):
+        plays.setdefault(token, []).append(epoch)
+
+
+def same_watch_adds(items: list[Mapping[str, Any]], window: int) -> tuple[list[Mapping[str, Any]], list[Mapping[str, Any]]]:
+    if window <= 0 or not items:
+        return list(items), []
+    plays: dict[str, list[int]] = {}
+    for row in (_load_cache_doc().get("items") or {}).values():
+        if isinstance(row, Mapping):
+            _note_window_play(plays, row)
+    if not plays:
+        return list(items), []
+    merged: set[int] = set()
+    for index in sorted(range(len(items)), key=lambda n: history_epoch_from_item(items[n]) or 0):
+        item = items[index]
+        if not isinstance(item, Mapping):
+            continue
+        epoch = history_epoch_from_item(item)
+        if epoch is None:
+            continue
+        if any(abs(epoch - other) < window for token in _window_tokens(item) for other in plays.get(token, ())):
+            merged.add(index)
+        else:
+            _note_window_play(plays, item)
+    if not merged:
+        return list(items), []
+    return ([item for n, item in enumerate(items) if n not in merged],
+            [item for n, item in enumerate(items) if n in merged])
+
+
 def _collapse_rewatch_plays(items: list[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
     newest: dict[str, Mapping[str, Any]] = {}
     order: list[str] = []
@@ -3278,7 +3322,7 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
                             max_retries=retries,
                         )
                         if rc.status_code == 420:
-                            _warn("rate_limit", op="add", target="collection", status=420)
+                            _warn("account_limit", op="add", target="collection", status=420)
                             _record_limit_error("collection")
                         elif rc.status_code not in (200, 201):
                             _warn("write_failed", op="add", target="collection", status=rc.status_code, body=((rc.text or "")[:200]))
@@ -3293,7 +3337,7 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
         return _result()
 
     if r.status_code == 420:
-        _warn("rate_limit", op="add", status=420)
+        _warn("account_limit", op="add", status=420)
         _record_limit_error("history")
         for k in sent_keys:
             unresolved.append({"item": id_minimal(_src(k)), "hint": "trakt_limit", "key": k})
@@ -3301,7 +3345,7 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
 
     _warn("write_failed", op="add", status=r.status_code, body=((r.text or "")[:200]))
     for k in sent_keys:
-        unresolved.append({"item": id_minimal(_src(k)), "hint": f"http:{r.status_code}", "key": k})
+        unresolved.append({"item": id_minimal(_src(k)), "hint": status_hint(r.status_code), "key": k})
     return _result()
 
 
@@ -3340,7 +3384,7 @@ def _remove_exact(
             _warn("write_failed", op="remove", mode="exact_ids", status=r.status_code, body=((r.text or "")[:200]))
             for hid in batch:
                 entry = by_id[hid]
-                unresolved.append({"item": entry["item"], "hint": f"http:{r.status_code}", "key": entry["source_key"]})
+                unresolved.append({"item": entry["item"], "hint": status_hint(r.status_code), "key": entry["source_key"]})
             continue
         try:
             payload = r.json() or {}
@@ -3403,7 +3447,7 @@ def remove(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     headers = headers_for_adapter(adapter)
     timeout = float(_cfg_num(adapter, "timeout", 10, float))
     retries = int(_cfg_num(adapter, "max_retries", 3, int))
-    chunk_size = int(_cfg_num(adapter, "history_chunk_size", 100, int))
+    chunk_size = 500
     items_list = list(items or [])
     if not items_list:
         _info("write_skipped", op="remove", reason="empty_payload", unresolved=0)
@@ -3628,7 +3672,7 @@ def _remove_by_coordinates(
                 for hid in raw_key_by_id:
                     unresolved.append({
                         "item": dict(raw_minimal_by_id.get(hid) or {}),
-                        "hint": f"http:{r_ids.status_code}",
+                        "hint": status_hint(r_ids.status_code),
                         "key": raw_key_by_id.get(hid, ""),
                     })
 
@@ -3709,7 +3753,7 @@ def _remove_by_coordinates(
                         continue
                     mk = str(key_of(m) or "")
                     if mk and mk not in raw_keys:
-                        unresolved.append({"item": m, "hint": f"http:{r_coord.status_code}", "key": mk})
+                        unresolved.append({"item": m, "hint": status_hint(r_coord.status_code), "key": mk})
 
         confirmed_raw_keys = [raw_key_by_id.get(hid, "") for hid in confirmed_ids]
         confirmed_raw_keys = [k for k in confirmed_raw_keys if k]

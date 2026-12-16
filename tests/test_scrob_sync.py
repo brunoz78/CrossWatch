@@ -274,6 +274,7 @@ def test_history_index_reads_past_old_page_cap(total: int):
         start = (number - 1) * size
         return ResponseStub(200, {
             "results": [history_row(id=i + 1) for i in range(start, min(start + size, total))],
+            "page": number,
             "total_pages": (total + size - 1) // size,
             "total_results": total,
         })
@@ -671,6 +672,32 @@ def test_progress_add_requires_duration():
     adapter = FakeAdapter()
     result = _progress.add(adapter, [{"type": "movie", "ids": {"tmdb": "550"}, "progress_percent": 40.0}])
     assert result["unresolved"][0]["status"] == "missing_duration_or_percent"
+    assert [c["path"] for c in adapter.calls] == ["media/movie/550"]
+
+
+def test_progress_add_with_only_a_percent_uses_the_scrob_runtime():
+    from providers.sync.scrob import _common
+
+    _common._SHOW_TVDB.clear()
+    adapter = FakeAdapter({
+        ("POST", "webhooks/kodi"): ResponseStub(200, {"status": "ok"}),
+        ("GET", "media/movie/550"): ResponseStub(200, {"tmdb_id": 550, "runtime": 139}),
+        ("GET", "shows/69478"): ResponseStub(200, {"tmdb_id": 69478, "tvdb_id": 321239}),
+        ("GET", "shows/69478/season/6/2"): ResponseStub(200, {"canonical_season_number": 6, "canonical_episode_number": 2, "runtime": 56}),
+    })
+    items = [
+        {"type": "movie", "ids": {"tmdb": "550"}, "progress_percent": 40.0},
+        {"type": "episode", "ids": {}, "show_ids": {"tmdb": "69478"}, "season": 6, "episode": 2, "progress_percent": 25.0},
+        {"type": "movie", "ids": {"tmdb": "551"}, "progress_percent": 2.0},
+    ]
+
+    result = _progress.add(adapter, items)
+
+    bodies = [c["json"] for c in adapter.calls if c["method"] == "POST"]
+    assert [(b["total_seconds"], b["position_seconds"]) for b in bodies] == [(8340, 3336), (3360, 840)]
+    assert len(result["confirmed_keys"]) == 2 and result["unresolved"][0]["status"] == "outside_supported_progress_window"
+    assert "media/movie/551" not in [c["path"] for c in adapter.calls]
+    _common._SHOW_TVDB.clear()
 
 
 def test_progress_remove_uses_scrob_media_id():
@@ -1123,6 +1150,7 @@ def test_watchlist_add_creates_the_list_once():
 
     adapter = FakeAdapter({
         ("GET", "lists"): ResponseStub(200, {"lists": []}),
+        ("GET", "lists/watchlist"): ResponseStub(422, {"detail": "invalid list id"}),
         ("POST", "lists"): create,
         ("POST", "lists/9/items"): ResponseStub(201, {"id": 1}),
     })

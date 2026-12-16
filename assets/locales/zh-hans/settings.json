@@ -1183,6 +1183,11 @@
       "others": "管理监控连接。"
     },
     "scrobbleOnly": "仅限播放记录上报（播放监控或事件回调）",
+    "slowWrites": "无批量 API：大量同步会逐个作品发送，可能较慢",
+    "tier": {
+      "gold": "CrossWatch 金牌：成熟可靠的 API，功能支持完整，每个版本都经过测试",
+      "silver": "CrossWatch 银牌：稳定且经过充分测试的 API，或开发者能快速响应问题，或两者兼具"
+    },
     "profilesCopy": "管理链接到受管理用户账号的人员和服务实例。",
     "footer": {
       "saveChanges": "保存变更",
@@ -1190,6 +1195,11 @@
       "confirmDelete": "确认删除",
       "removeInstancesFirst": "删除主要连接前，请先移除额外的实例。",
       "adminOnly": "只有管理员可以变更此连接。"
+    },
+    "scopeEmpty": {
+      "title": "尚未指派账号",
+      "managed": "你的个人资料尚未指派任何提供者账号。请联系管理员为你指派。",
+      "viewAs": "{{name}} 尚未指派任何提供者账号。请停止以此身分查看，为该提供者新增另一个实例，然后在个人资料中将其指派给 {{name}}。默认实例无法指派。"
     },
     "discover": {
       "none": "未发现任何服务。",
@@ -2602,6 +2612,12 @@
       "watched": "已看门槛（%）",
       "global": "全局",
       "watchedHint": "此路由将项目算作已看的进度百分比。",
+      "advancedHint": "事件时间规则。大多数设置都不需要更改。",
+      "thresholdDefault": "默认 {{percent}}%",
+      "thresholdGlobal": "全局 {{percent}}%",
+      "thresholdCustom": "为此路由设置",
+      "useGlobal": "使用全局",
+      "useDefault": "使用默认值",
       "watchPolicy": {
         "fixed": "{{provider}} 在 {{min}}% 及以上算作已观看，因此此路由不能设得更低。",
         "follows": "{{provider}} 使用此阈值。",
@@ -4718,6 +4734,7 @@
       "dropped": "已弃剧的剧集",
       "rewatchReset": "重看重置之前",
       "providerSkipped": "被提供方跳过",
+      "rewatchWindow": "12 小时内的同一次观看",
       "excluded_one": "已排除 {{count}} 个",
       "excluded_other": "已排除 {{count}} 个"
     },
@@ -4909,6 +4926,7 @@
       "recommendedTargets": "建议的目标：",
       "experimental": "实验性模块：{{name}}",
       "experimentalHint": "尚未稳定，功能有限。请使用交互式同步并确认结果。强烈建议只单向同步。",
+      "slowWrites": "{{name}} 的此功能没有批量 API。每个作品都会单独发送，因此大量同步可能较慢，并消耗大量 API 请求。",
       "chooseSourceProvider": "选择来源服务",
       "chooseTargetProvider": "选择目标服务",
       "notConfigured": "{{name}} - 未设置",
@@ -5151,10 +5169,7 @@
       "conflictPolicy": "状态冲突政策",
       "leave": "保持不变",
       "reset": "恢复默认值",
-      "how": "运作方式",
-      "help1": "这与观看记录选项中的「状态映射」是同一个开关。必须启用观看记录，这些规则才会运行。",
-      "help2": "「计划观看」仍由待看清单管理。排除的状态保持不变。映射永远不会删除作品或创建已看的播放记录。",
-      "help3": "规则只套用到此配对。「恢复默认值」会套用到所选的方向和作品类型，并重置冲突偏好。"
+      "slowWrites": "{{name}} 不支持批量更新状态。每个作品都会单独发送，可能非常慢，并消耗大量 API 请求。请谨慎使用。"
     },
     "libs": {
       "missing": "缺少的媒体库（{{id}}）",
@@ -5528,7 +5543,7 @@
         "conflict": "来自多个服务的更新",
         "loop": "通过其他配对的返回路由",
         "redundancy": "可能重复的路由",
-        "observation": "考虑简化你的路由"
+        "observation": "使用单一可信来源"
       },
       "sharedTwoWay": "共用的双向更新",
       "copy": {
@@ -5537,7 +5552,7 @@
         "loop": "{{feature}}可以通过分别设置的配对回到其起始服务，超出双向配对的正常返回路径。",
         "redundancyPaths": "来自 {{from}} 的{{feature}}可以通过多条路径到达 {{to}}。",
         "redundancy": "多个配对沿着相同路由传递{{feature}}。",
-        "observation": "{{feature}}跨越 {{count}} 个服务实例。使用一个中央来源可能会让这些路由更容易维护。"
+        "observation": "选择一个服务作为中心，例如 CrossWatch 或你的主要追踪器。让媒体服务器和媒体代理把数据发送给它，再由它分享给你的其他追踪器。下面的配对绕过了你大多数路由已经经过的那个服务。"
       },
       "instances_one": "{{count}} 个服务实例",
       "instances_other": "{{count}} 个服务实例",
@@ -5554,7 +5569,7 @@
       "adviceConflict": "请检查应由哪个服务提供此功能。这是潜在的冲突，并非值已被覆写的证据。",
       "adviceLoop": "此范例沿着多个配对回到其起始服务。CrossWatch 有保护机制，因此这不代表会无限循环；额外的路由可能会造成额外的服务活动。",
       "adviceRedundancy": "CrossWatch 可以处理此设置，但额外的路由可能会造成不必要的服务活动。",
-      "adviceValid": "此拓扑是有效的。保留你需要的路由，并考虑合并用途相同的配对。",
+      "adviceValid": "这样每个追踪器只从一个来源获取更新，数值不会互相竞争或回传，新增追踪器也只需要一个来自中心的配对。",
       "title": "同步拓扑",
       "description": "以可视化方式呈现媒体状态如何在你已连接的服务之间流动。",
       "close": "关闭拓扑",

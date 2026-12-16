@@ -25,6 +25,7 @@ from fastapi import APIRouter, Body, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 
 from cw_platform.app_version import user_agent as http_user_agent
+from cw_platform.public_url import public_url_allowed
 
 from api.appAuthAPI import (
     ADMIN_USER_ID,
@@ -287,6 +288,20 @@ def _avatar_url(raw: dict[str, Any], user_id: Any = "") -> str:
     return f"/api/profile/avatar?ts={version}"
 
 
+class _LinkedAvatarRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req: urllib.request.Request, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> urllib.request.Request | None:
+        if not public_url_allowed(newurl, ("https",)):
+            return None
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_LINKED_AVATAR_OPENER = urllib.request.build_opener(_LinkedAvatarRedirectHandler)
+
+
+def _open_linked_avatar(req: urllib.request.Request) -> Any:
+    return _LINKED_AVATAR_OPENER.open(req, timeout=8)
+
+
 def _avatar_response(raw: dict[str, Any]) -> Response:
     avatar = raw.get("avatar")
     path = _avatar_path(avatar.get("file") if isinstance(avatar, dict) else "")
@@ -296,21 +311,20 @@ def _avatar_response(raw: dict[str, Any]) -> Response:
             cached = _linked_avatar_cache_path(linked_url, version)
             if cached is not None:
                 return _avatar_file_response(cached, _avatar_media_type_for_path(cached))
-            try:
-                # The URL comes from the identity provider: every redirect hop must stay public https.
-                from cw_platform.url_validation import guarded_request
-                with guarded_request("GET", linked_url, field_name="avatar", allow_cross_host=True, require_public=True,
-                                     headers={"User-Agent": http_user_agent()}, timeout=8, stream=True) as res:
-                    content_type = str(res.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
-                    if content_type in AVATAR_TYPES:
-                        data = res.raw.read(MAX_AVATAR_BYTES + 1, decode_content=True)
-                        if len(data) <= MAX_AVATAR_BYTES:
-                            cached = _linked_avatar_cache_path(linked_url, version, content_type)
-                            if cached is not None and _write_linked_avatar_cache(cached, data):
-                                return _avatar_file_response(cached, content_type)
-                            return Response(content=data, media_type=content_type, headers=AVATAR_CACHE_HEADERS)
-            except Exception:
-                pass
+            if public_url_allowed(linked_url, ("https",)):
+                try:
+                    req = urllib.request.Request(linked_url, headers={"User-Agent": http_user_agent()})
+                    with _open_linked_avatar(req) as res:
+                        content_type = str(res.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+                        if content_type in AVATAR_TYPES:
+                            data = res.read(MAX_AVATAR_BYTES + 1)
+                            if len(data) <= MAX_AVATAR_BYTES:
+                                cached = _linked_avatar_cache_path(linked_url, version, content_type)
+                                if cached is not None and _write_linked_avatar_cache(cached, data):
+                                    return _avatar_file_response(cached, content_type)
+                                return Response(content=data, media_type=content_type, headers=AVATAR_CACHE_HEADERS)
+                except Exception:
+                    pass
         return Response(content=DEFAULT_AVATAR_SVG, media_type="image/svg+xml", headers={"Cache-Control": "no-store"})
     media_type = str((avatar or {}).get("content_type") or "image/png") if isinstance(avatar, dict) else "image/png"
     return _avatar_file_response(path, media_type)
@@ -690,12 +704,10 @@ def collection_cache_fingerprint() -> tuple:
 
     from cw_platform.local_db import manual_policy as sqlite_manual_policy
 
+    from services.view_cache import config_file_digest
+
     stamp = (sqlite_state.fingerprint(CONFIG_DIR, {"collection"}), sqlite_manual_policy.fingerprint(CONFIG_DIR, {"collection"}))
-    try:
-        cfg_stamp = (Path(CONFIG_DIR) / "config.json").stat().st_mtime_ns
-    except OSError:
-        cfg_stamp = 0
-    return (stamp, cfg_stamp)
+    return (stamp, config_file_digest(CONFIG_DIR))
 
 
 def _collection_month(item: dict[str, Any], display_tz: str = "UTC") -> str:
@@ -2037,8 +2049,9 @@ def api_profile_scrobbles_remove(request: Request, payload: dict[str, Any] = Bod
     except PermissionError:
         return _json_error("profile_scope_denied", 403)
     if result["events_removed"]:
-        profile_history.clear_history_cache()
-        CACHE.invalidate(Path(CONFIG_DIR))
+        profile_history.drop_source_indexes("scrobble")
+        CACHE.drop({"/api/profile/history"}, lambda arguments: profile_history.normalize_source(arguments.get("source")) == "scrobble")
+        CACHE.drop({"/api/dashboard/widgets"})
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
@@ -2098,7 +2111,8 @@ def api_profile_history_acknowledge(request: Request, payload: dict[str, Any] = 
         return _json_error("review_failed", 500)
     if changed:
         profile_history.refresh_acknowledged(index, changed, before, {row["signature"] for row in signatures}, undo)
-        CACHE.invalidate(Path(CONFIG_DIR))
+        CACHE.drop({"/api/profile/history", "/api/profile/ratings", "/api/profile/watchlist"},
+                   lambda arguments: profile_history.normalize_source(arguments.get("source")) != "scrobble")
     return JSONResponse({"ok": True, "count": len(changed)}, headers={"Cache-Control": "no-store"})
 
 

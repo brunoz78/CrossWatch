@@ -9,6 +9,7 @@ import re
 import threading
 import time
 from collections import Counter
+from dataclasses import replace
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Mapping, cast
@@ -46,7 +47,6 @@ LOG = BASE_LOG.child("PLAYBACK")
 CACHE_TTL_SECONDS = 300.0
 SNAPSHOT_RETENTION_SECONDS = 24 * 60 * 60
 MAX_WORKERS = 6
-DEFAULT_PROVIDER_TIMEOUT_SECONDS = 20.0
 FIRST_RESPONSE_SECONDS = 2.5
 GROUP_PROGRESS_TOLERANCE = 2.0
 PHASE1_PROVIDERS = ("crosswatch", "trakt", "simkl", "mdblist", "publicmetadb", "wetrakr", "movieparadise", "punchplay", "flicklist", "plex", "emby", "jellyfin", "nuvio", "kodi", "stremio", "floppy", "scrob", "silo", "tofa")
@@ -859,6 +859,35 @@ def _validated_progress_percent(value: Any, *, max_exclusive: float = EDITABLE_P
     return round(progress, 2), ""
 
 
+def _watched_item(record: Mapping[str, Any], watched_at: str) -> dict[str, Any]:
+    meta = _as_mapping(record.get("provider_metadata"))
+    history = meta.get("history_item")
+    if isinstance(history, Mapping):
+        item = dict(history)
+    else:
+        media_type = str(record.get("media_type") or "").lower()
+        item = {
+            "type": "episode" if media_type in {"episode", "anime_episode"} else "movie",
+            "title": record.get("episode_title") or record.get("title") or record.get("series_title"),
+            "series_title": record.get("series_title"),
+            "year": record.get("year"),
+            "season": record.get("season"),
+            "episode": record.get("episode"),
+            "ids": dict(_as_mapping(record.get("ids"))),
+        }
+        show_ids = _as_mapping(meta.get("show_ids"))
+        if show_ids:
+            item["show_ids"] = dict(show_ids)
+    item["watched_at"] = watched_at
+    return clean_mapping({key: value for key, value in item.items() if value not in (None, "")})
+
+
+def _same_record(item: Any, remote_id: str, key: str) -> bool:
+    if remote_id:
+        return str(getattr(item, "remote_id", "") or "") == remote_id
+    return bool(key) and str(getattr(item, "canonical_key", "") or "") == key
+
+
 def _instance_label(cfg: Mapping[str, Any], provider: str, instance_id: str) -> str:
     block = get_provider_block(cfg, provider, instance_id)
     label = configured_label(block, "Default" if instance_id == "default" else instance_id)
@@ -977,14 +1006,6 @@ def _profile_included(cfg: Mapping[str, Any], provider: Any, instance_id: Any) -
     return _profile_key(provider, instance_id) not in _disabled_profiles(cfg)
 
 
-def _provider_timeout_seconds(cfg: Mapping[str, Any]) -> float:
-    try:
-        raw = float(_playback_settings(cfg).get("provider_timeout_seconds") or DEFAULT_PROVIDER_TIMEOUT_SECONDS)
-    except Exception:
-        raw = DEFAULT_PROVIDER_TIMEOUT_SECONDS
-    return max(3.0, min(raw, 60.0))
-
-
 def _capability_error(cap: PlaybackCapabilities) -> dict[str, Any]:
     reason = str(cap.reason or "").strip()
     error_code = "unsupported" if cap.configured else "not_configured"
@@ -1044,7 +1065,7 @@ class PlaybackProgressService:
         self._cache: dict[tuple[str, str, str], dict[str, Any]] = {}
         self._generations: dict[tuple[str, str], int] = {}
         self._lock = threading.RLock()
-        self._inflight: dict[tuple[str, str, str], tuple[Future[PlaybackListResult], float]] = {}
+        self._inflight: dict[tuple[str, str, str], Future[PlaybackListResult]] = {}
         self._pool = ThreadPoolExecutor(max_workers=MAX_WORKERS * 2, thread_name_prefix="playback-list")
 
     def _adapter(self, provider: str) -> PlaybackProgressAdapter | None:
@@ -1121,22 +1142,53 @@ class PlaybackProgressService:
                 self._inflight.pop(key, None)
         LOG.debug(f"cache invalidated provider={provider} instance={normalize_instance_id(instance_id)}")
 
-    def _submit_list(self, cfg: Mapping[str, Any], spec: Mapping[str, str], force_refresh: bool) -> tuple[Future[PlaybackListResult], float]:
+    def _submit_list(self, cfg: Mapping[str, Any], spec: Mapping[str, str], force_refresh: bool) -> Future[PlaybackListResult]:
         key = self._cache_key(spec["provider"], spec["instance_id"], self._adapter(spec["provider"]))
         with self._lock:
             running = self._inflight.get(key)
-            if running and not running[0].done():
+            if running and not running.done():
                 return running
-            entry = (self._pool.submit(self._list_one, cfg, spec, force_refresh), time.monotonic())
+            entry = self._pool.submit(self._list_one, cfg, spec, force_refresh)
             self._inflight[key] = entry
 
         def _release(future: Future[PlaybackListResult]) -> None:
             with self._lock:
-                if self._inflight.get(key, (None, 0.0))[0] is future:
+                if self._inflight.get(key) is future:
                     self._inflight.pop(key, None)
 
-        entry[0].add_done_callback(_release)
+        entry.add_done_callback(_release)
         return entry
+
+    def forget_record(self, provider: str, instance_id: str, record: Mapping[str, Any]) -> None:
+        prefix = (str(provider).lower(), normalize_instance_id(instance_id))
+        remote_id, key = str(record.get("remote_id") or ""), str(record.get("canonical_key") or "")
+        with self._lock:
+            entries = [entry for cache_key, entry in self._cache.items() if cache_key[:2] == prefix]
+            running = any(not future.done() for cache_key, future in self._inflight.items() if cache_key[:2] == prefix)
+            usable = (remote_id or key) and not running and all(
+                isinstance(entry.get("result"), PlaybackListResult) and entry["result"].ok and not entry.get("stale") for entry in entries)
+            if usable:
+                for entry in entries:
+                    result = entry["result"]
+                    entry["result"] = replace(result, items=[item for item in result.items if not _same_record(item, remote_id, key)])
+        if not usable:
+            self.invalidate(provider, instance_id)
+            return
+        from services.hub_changes import mark_changed
+
+        mark_changed(provider, instance_id)
+
+    def _remember_watch(self, provider: str, instance_id: str, record: Mapping[str, Any], watched_at: str | None) -> None:
+        from api.editorAPI import remember_sent_items
+
+        when = watched_at or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        item = _watched_item(record, when)
+        if not item.get("ids"):
+            return
+        try:
+            remember_sent_items(str(provider).upper(), normalize_instance_id(instance_id), "history", [item], {"ok": True, "confirmed": 1})
+        except Exception as exc:
+            LOG.warn(f"mark watched not saved provider={provider} instance={instance_id} error={type(exc).__name__}")
 
     def mark_stale(self, provider: str, instance_id: str = "default") -> None:
         prefix = (str(provider).lower(), normalize_instance_id(instance_id))
@@ -1179,7 +1231,7 @@ class PlaybackProgressService:
         key = self._cache_key(spec["provider"], spec["instance_id"], self._adapter(spec["provider"]))
         with self._lock:
             running = self._inflight.get(key)
-            if running and not running[0].done():
+            if running and not running.done():
                 return None
             cached = self._cache.get(key) or {}
             result = cached.get("result")
@@ -1237,14 +1289,18 @@ class PlaybackProgressService:
                     return result
 
         started = time.monotonic()
-        result = adapter.list_progress(
-            config_view,
-            instance_id=instance_id,
-            instance_label=spec["instance_label"],
-            force_refresh=force_refresh,
-        )
-        if result.ok:
-            result = _apply_progress_edit_policy(result, adapter)
+        try:
+            result = adapter.list_progress(
+                config_view,
+                instance_id=instance_id,
+                instance_label=spec["instance_label"],
+                force_refresh=force_refresh,
+            )
+            if result.ok:
+                result = _apply_progress_edit_policy(result, adapter)
+        except Exception as exc:
+            LOG.warn(f"provider list raised provider={provider} instance={instance_id} error={type(exc).__name__}")
+            result = PlaybackListResult(False, provider, instance_id, error_code="provider_error", message="Provider request failed.", retryable=True)
         elapsed_ms = int((time.monotonic() - started) * 1000)
         stored_at = time.time()
         with self._lock:
@@ -1280,7 +1336,6 @@ class PlaybackProgressService:
         display_tz: str = "UTC",
         tmdb: str | None = None,
         show_tmdb: str | None = None,
-        progressive: bool = False,
         keep: Callable[[Mapping[str, Any]], bool] | None = None,
     ) -> dict[str, Any]:
         cfg = load_config()
@@ -1312,16 +1367,11 @@ class PlaybackProgressService:
         if readable_specs:
             snapshots = {(spec["provider"], spec["instance_id"]): self._cached_result(spec) for spec in readable_specs}
             fresh = {} if force_refresh else {(spec["provider"], spec["instance_id"]): self._fresh_cached_result(spec) for spec in readable_specs}
-            timeout_s = _provider_timeout_seconds(cfg)
             results.extend(result for result in fresh.values() if result is not None)
-            jobs = [(spec, *self._submit_list(cfg, spec, force_refresh)) for spec in readable_specs if fresh.get((spec["provider"], spec["instance_id"])) is None]
-            now = time.monotonic()
-            budget = max(0.0, max((timeout_s - (now - started) for _spec, _future, started in jobs), default=0.0))
-            wait_budget = (0 if all(value is not None for value in snapshots.values()) else min(budget, FIRST_RESPONSE_SECONDS)) if progressive else budget
+            jobs = [(spec, self._submit_list(cfg, spec, force_refresh)) for spec in readable_specs if fresh.get((spec["provider"], spec["instance_id"])) is None]
             if jobs:
-                wait([future for _spec, future, _started in jobs], timeout=wait_budget)
-            now = time.monotonic()
-            for spec, future, started in jobs:
+                wait([future for _spec, future in jobs], timeout=0 if all(value is not None for value in snapshots.values()) else FIRST_RESPONSE_SECONDS)
+            for spec, future in jobs:
                 superseded = False
                 if future.done():
                     try:
@@ -1332,30 +1382,17 @@ class PlaybackProgressService:
                         results.append(PlaybackListResult(ok=False, provider=spec["provider"], instance_id=spec["instance_id"], error_code="provider_error", message="Provider request failed.", retryable=True))
                     if not superseded:
                         continue
-                if superseded or progressive and now - started < timeout_s:
-                    snapshot = self._cached_result(spec) if superseded else snapshots.get((spec["provider"], spec["instance_id"]))
-                    if snapshot is not None:
-                        results.append(snapshot)
-                    cap = cap_by_key.get((spec["provider"], spec["instance_id"]))
-                    loading.append({
-                        "provider": spec["provider"],
-                        "provider_label": cap.provider_label if cap else spec["provider"],
-                        "instance_id": spec["instance_id"],
-                        "instance_label": spec["instance_label"],
-                        "cached": snapshot is not None,
-                    })
-                    continue
-                LOG.warn(f"provider timeout provider={spec['provider']} instance={spec['instance_id']} timeout_s={timeout_s:g}")
-                results.append(
-                    PlaybackListResult(
-                        ok=False,
-                        provider=spec["provider"],
-                        instance_id=spec["instance_id"],
-                        error_code="provider_timeout",
-                        message="Provider did not respond quickly enough. It was skipped for this refresh.",
-                        retryable=True,
-                    )
-                )
+                snapshot = self._cached_result(spec) if superseded else snapshots.get((spec["provider"], spec["instance_id"]))
+                if snapshot is not None:
+                    results.append(snapshot)
+                cap = cap_by_key.get((spec["provider"], spec["instance_id"]))
+                loading.append({
+                    "provider": spec["provider"],
+                    "provider_label": cap.provider_label if cap else spec["provider"],
+                    "instance_id": spec["instance_id"],
+                    "instance_label": spec["instance_label"],
+                    "cached": snapshot is not None,
+                })
 
         for result in list(results):
             if not result.ok:
@@ -1456,7 +1493,6 @@ class PlaybackProgressService:
                 }
             )
         return {
-            "provider_timeout_seconds": _provider_timeout_seconds(config),
             "grouping": _grouping_mode(config),
             "disabled_profiles": sorted(disabled),
             "profiles": profiles,
@@ -1489,18 +1525,11 @@ class PlaybackProgressService:
         block["disabled_profiles"] = sorted(disabled)
         if "grouping" in payload:
             block["grouping"] = payload["grouping"]
-        if "provider_timeout_seconds" in payload:
-            try:
-                block["provider_timeout_seconds"] = _provider_timeout_seconds({"playback_progress": {"provider_timeout_seconds": payload.get("provider_timeout_seconds")}})
-            except Exception:
-                block["provider_timeout_seconds"] = DEFAULT_PROVIDER_TIMEOUT_SECONDS
+        block.pop("provider_timeout_seconds", None)
         save_config(cfg)
         with self._lock:
             self._cache.clear()
-        LOG.info(
-            f"settings saved disabled_profiles={len(disabled)} "
-            f"timeout_s={_provider_timeout_seconds(cfg):g}"
-        )
+        LOG.info(f"settings saved disabled_profiles={len(disabled)}")
         return {"ok": True, "settings": self.settings(cfg, user_filter=user_filter)}
 
     def _apply_filters(self, items: list[dict[str, Any]], **filters: Any) -> list[dict[str, Any]]:
@@ -1602,7 +1631,7 @@ class PlaybackProgressService:
         LOG.info(f"remove progress requested provider={provider} instance={inst} remote_id={record.get('remote_id') or ''}")
         result = adapter.remove_progress(config_view, record, instance_id=inst, instance_label=label)
         if result.ok:
-            self.invalidate(provider, inst)
+            self.forget_record(provider, inst, record)
             LOG.success(f"remove progress completed provider={provider} instance={inst} remote_id={record.get('remote_id') or ''}")
         else:
             LOG.warn(f"remove progress failed provider={provider} instance={inst} error={result.error_code or 'provider_error'}")
@@ -1625,10 +1654,14 @@ class PlaybackProgressService:
         with single_write():
             result = adapter.mark_watched(config_view, record, instance_id=inst, instance_label=label, watched_at=str(payload.get("watched_at") or "").strip() or None)
         if result.ok:
-            self.invalidate(provider, inst)
+            watched_at = str(payload.get("watched_at") or "").strip() or None
+            self._remember_watch(provider, inst, record, watched_at)
             cleanup = self._cleanup_after_mark(adapter, config_view, record, provider, inst, label)
             result.playback_cleanup_result = cleanup.to_dict()
-            self.invalidate(provider, inst)
+            if cleanup.ok:
+                self.forget_record(provider, inst, record)
+            else:
+                self.invalidate(provider, inst)
             LOG.success(f"mark watched completed provider={provider} instance={inst} remote_id={record.get('remote_id') or ''}")
         else:
             LOG.warn(f"mark watched failed provider={provider} instance={inst} error={result.error_code or 'provider_error'}")

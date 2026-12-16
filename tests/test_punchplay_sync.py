@@ -867,7 +867,6 @@ def test_history_snapshot_pages_independently_of_legacy_history_limit(monkeypatc
     ])
     _patch(monkeypatch, hi, http)
     adapter = Adapter()
-    adapter.config["punchplay"]["history_per_page"] = 100
 
     idx = hi.build_index(adapter)
 
@@ -880,8 +879,7 @@ def test_history_snapshot_pages_independently_of_legacy_history_limit(monkeypatc
     assert all(call["url"].endswith("/me/sync/snapshot") for call in http.calls)
 
 
-@pytest.mark.parametrize("configured,expected", [(None, 100), (500, 100), (50, 50)])
-def test_history_fallback_keeps_its_own_page_limit(monkeypatch: pytest.MonkeyPatch, configured, expected) -> None:
+def test_history_fallback_keeps_its_own_page_limit(monkeypatch: pytest.MonkeyPatch) -> None:
     from providers.sync.punchplay import _history as hi
 
     http = FakeHTTP([
@@ -895,15 +893,14 @@ def test_history_fallback_keeps_its_own_page_limit(monkeypatch: pytest.MonkeyPat
     ])
     _patch(monkeypatch, hi, http)
     adapter = Adapter()
-    if configured is not None:
-        adapter.config["punchplay"]["history_per_page"] = configured
+    adapter.config["punchplay"]["history_per_page"] = 50
 
     idx = hi.build_index(adapter)
 
     assert set(idx) == {"tmdb:550", "tmdb:551"}
     assert http.calls[0]["params"]["limit"] == 500
     assert [call["params"] for call in http.calls[1:]] == [
-        {"limit": expected}, {"limit": expected, "cursor": "next"},
+        {"limit": 100}, {"limit": 100, "cursor": "next"},
     ]
     assert all(call["url"].endswith("/me/history") for call in http.calls[1:])
 
@@ -1430,10 +1427,33 @@ def test_progress_write_rejects_percentage_without_usable_duration(monkeypatch: 
         "progress_percent": 25, "duration_seconds": duration,
     }])
 
-    assert http.calls == []
+    assert [c for c in http.calls if c["method"] != "GET"] == []
     assert res["confirmed_keys"] == []
     assert res["unresolved_keys"] == ["tmdb:550"]
     assert res["unresolved"][0]["status"] == "missing_supported_id_or_position"
+
+
+def test_progress_write_with_only_a_percent_uses_the_punchplay_runtime(monkeypatch: pytest.MonkeyPatch) -> None:
+    from providers.sync.punchplay import _progress as pr
+
+    http = FakeHTTP([
+        _Resp(200, {"title": {"runtimeMinutes": 139}}), _Resp(200, {}),
+        _Resp(200, {"runtimeMinutes": 56}), _Resp(200, {}),
+    ])
+    _patch(monkeypatch, pr, http)
+
+    res = pr.add(Adapter(), [
+        {"type": "movie", "title": "Fight Club", "ids": {"tmdb": "550"}, "progress_percent": 40},
+        {"type": "episode", "title": "S06E02", "series_title": "The Handmaid's Tale", "show_ids": {"tmdb": "69478"}, "season": 6, "episode": 2,
+         "progress_percent": 25},
+    ])
+
+    gets = [(c["url"], c.get("params")) for c in http.calls if c["method"] == "GET"]
+    assert gets == [(pr.URL_TITLE.format(kind="movie", title_id="550"), {"scope": "title"}),
+                    (pr.URL_TITLE_EPISODE.format(title_id="69478", season=6, episode=2), None)]
+    posts = [c["json"] for c in http.calls if c["method"] == "POST"]
+    assert [(p["duration_seconds"], round(p["progress"], 2)) for p in posts] == [(8340.0, 0.4), (3360.0, 0.25)]
+    assert res["confirmed_keys"] == ["tmdb:550", "tmdb:69478#s06e02"]
 
 
 @pytest.mark.parametrize("position", [0, 120])

@@ -36,12 +36,42 @@ def _isolated_cw_mappings(request: pytest.FixtureRequest, tmp_path_factory: pyte
 
 
 @pytest.fixture(autouse=True)
+def _no_mdblist_write_delay(monkeypatch: pytest.MonkeyPatch) -> None:
+    from providers.sync.mdblist import _collection, _history, _ratings
+
+    for module in (_collection, _history, _ratings):
+        monkeypatch.setattr(module, "WRITE_DELAY_MS", 0)
+
+
+@pytest.fixture(autouse=True)
 def _isolated_plex_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from providers.sync.plex import _common as plex_common
 
     monkeypatch.setattr(plex_common, "STATE_DIR", tmp_path / "plex_state")
     monkeypatch.setattr(plex_common, "_CLOUD_IDS", None)
     monkeypatch.setattr(plex_common, "_CLOUD_IDS_DIRTY", False)
+
+
+@pytest.fixture(autouse=True)
+def _isolated_flicklist_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from providers.sync.flicklist import _common as flicklist_common
+
+    monkeypatch.setattr(flicklist_common, "STATE_DIR", tmp_path / "flicklist_state")
+
+
+@pytest.fixture(autouse=True)
+def _isolated_scrob_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from providers.sync.scrob import _common as scrob_common
+
+    monkeypatch.setattr(scrob_common, "STATE_DIR", tmp_path / "scrob_state")
+    monkeypatch.setattr(scrob_common, "_HISTORY_GEN", {})
+
+
+@pytest.fixture(autouse=True)
+def _isolated_floppy_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from providers.sync.floppy import _common as floppy_common
+
+    monkeypatch.setattr(floppy_common, "STATE_DIR", tmp_path / "floppy_state")
 
 
 @pytest.fixture(autouse=True)

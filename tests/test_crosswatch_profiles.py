@@ -12,6 +12,8 @@ import json
 import shutil
 import zipfile
 
+import pytest
+
 import api.providerInstancesAPI as provider_api
 import api.activityAPI as activity_api
 import api.editorAPI as editor_api
@@ -984,6 +986,15 @@ def test_account_menu_preserves_existing_avatar_node_for_same_url() -> None:
     assert "window.CW.AccountMenu.setAvatarNode(node, normalized)" in profile
 
 
+def _mock_avatar_dns(monkeypatch, address: str) -> None:
+    import cw_platform.public_url as public_url
+
+    def fake_getaddrinfo(_host, port, *_args, **_kwargs):
+        return [(0, 0, 0, "", (address, int(port or 443)))]
+
+    monkeypatch.setattr(public_url.socket, "getaddrinfo", fake_getaddrinfo)
+
+
 def test_linked_profile_avatar_is_cached_after_first_proxy_fetch(monkeypatch, tmp_path) -> None:
     from api import profileAPI as profile_api
 
@@ -999,20 +1010,17 @@ def test_linked_profile_avatar_is_cached_after_first_proxy_fetch(monkeypatch, tm
         def __exit__(self, *_args):
             return False
 
-        class raw:  # noqa: N801 - mimics requests' Response.raw
-            @staticmethod
-            def read(_size=-1, decode_content=False):
-                return png
+        def read(self, _size=-1):
+            return png
 
-    def fake_guarded_request(_method, _url, timeout=0, require_public=False, **_kw):
+    def fake_open(_request):
         nonlocal calls
         calls += 1
-        assert timeout == 8 and require_public
         return FakeAvatarResponse()
 
+    _mock_avatar_dns(monkeypatch, "93.184.216.34")
     monkeypatch.setattr(profile_api, "CONFIG_DIR", tmp_path)
-    import cw_platform.url_validation as url_validation
-    monkeypatch.setattr(url_validation, "guarded_request", fake_guarded_request)
+    monkeypatch.setattr(profile_api, "_open_linked_avatar", fake_open)
 
     raw = {
         "plex_sso": {
@@ -1028,6 +1036,55 @@ def test_linked_profile_avatar_is_cached_after_first_proxy_fetch(monkeypatch, tm
     assert first.headers["cache-control"] == profile_api.AVATAR_CACHE_HEADERS["Cache-Control"]
     assert second.headers["cache-control"] == profile_api.AVATAR_CACHE_HEADERS["Cache-Control"]
     assert len(list((tmp_path / "profile_avatars").glob("linked-*.png"))) == 1
+
+
+@pytest.mark.parametrize("address", ["127.0.0.1", "10.0.0.5", "169.254.169.254", "::1"])
+def test_linked_profile_avatar_skips_non_public_destinations(monkeypatch, tmp_path, address: str) -> None:
+    from api import profileAPI as profile_api
+
+    calls = 0
+
+    def fake_open(_request):
+        nonlocal calls
+        calls += 1
+        raise AssertionError("non-public avatar destination fetched")
+
+    _mock_avatar_dns(monkeypatch, address)
+    monkeypatch.setattr(profile_api, "CONFIG_DIR", tmp_path)
+    monkeypatch.setattr(profile_api, "_open_linked_avatar", fake_open)
+
+    raw = {"oidc": {"picture": "https://avatar.example.com/me.png", "linked_at": 1785066084}}
+    res = profile_api._avatar_response(raw)
+
+    assert calls == 0
+    assert res.media_type == "image/svg+xml"
+    assert res.body == profile_api.DEFAULT_AVATAR_SVG
+    assert not list(tmp_path.glob("profile_avatars/linked-*"))
+
+
+@pytest.mark.parametrize(
+    ("target", "address", "allowed"),
+    [
+        ("http://127.0.0.1:18081/internal.png", "127.0.0.1", False),
+        ("https://internal.example.com/internal.png", "192.168.1.20", False),
+        ("http://cdn.example.com/avatar.png", "93.184.216.34", False),
+        ("https://cdn.example.com/avatar.png", "93.184.216.34", True),
+    ],
+)
+def test_linked_profile_avatar_redirects_must_stay_public_https(monkeypatch, target: str, address: str, allowed: bool) -> None:
+    import urllib.request
+
+    from api import profileAPI as profile_api
+
+    _mock_avatar_dns(monkeypatch, address)
+    handler = profile_api._LinkedAvatarRedirectHandler()
+    req = urllib.request.Request("https://avatar.example.com/me.png")
+
+    out = handler.redirect_request(req, None, 302, "Found", {}, target)
+
+    assert (out is not None) is allowed
+    if allowed:
+        assert out.full_url == target
 
 
 def test_provider_instances_all_can_return_configured_only(monkeypatch) -> None:

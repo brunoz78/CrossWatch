@@ -1183,6 +1183,11 @@
       "others": "Quản lý kết nối giám sát."
     },
     "scrobbleOnly": "Chỉ ghi nhận lượt xem (Trình giám sát hoặc Thông báo sự kiện)",
+    "slowWrites": "Không có API hàng loạt: các lần đồng bộ lớn được gửi từng tựa một và có thể chậm",
+    "tier": {
+      "gold": "CrossWatch Vàng: API đã được kiểm chứng, hỗ trợ đầy đủ tính năng, được kiểm thử ở mỗi bản phát hành",
+      "silver": "CrossWatch Bạc: API ổn định, được kiểm thử kỹ, nhà phát triển phản hồi nhanh khi có sự cố, hoặc cả hai"
+    },
     "profilesCopy": "Quản lý người và kết nối dịch vụ liên kết với tài khoản Người dùng được quản lý.",
     "footer": {
       "saveChanges": "Lưu thay đổi",
@@ -1190,6 +1195,11 @@
       "confirmDelete": "Xác nhận xóa",
       "removeInstancesFirst": "Hãy gỡ các kết nối bổ sung trước khi xóa kết nối chính.",
       "adminOnly": "Chỉ quản trị viên mới có thể thay đổi kết nối này."
+    },
+    "scopeEmpty": {
+      "title": "Chưa gán tài khoản",
+      "managed": "Hồ sơ của bạn chưa được gán tài khoản nhà cung cấp nào. Hãy nhờ quản trị viên gán cho bạn.",
+      "viewAs": "{{name}} chưa được gán tài khoản nhà cung cấp nào. Dừng xem với tư cách, thêm một kết nối khác của nhà cung cấp, rồi gán nó cho {{name}} trong Hồ sơ. Không thể gán kết nối mặc định."
     },
     "discover": {
       "none": "Không phát hiện dịch vụ nào.",
@@ -2602,6 +2612,12 @@
       "watched": "Ngưỡng đã xem (%)",
       "global": "Toàn cục",
       "watchedHint": "Phần trăm tiến độ để tính một mục là đã xem cho tuyến này.",
+      "advancedHint": "Quy tắc thời điểm sự kiện. Hầu hết thiết lập không bao giờ cần đến.",
+      "thresholdDefault": "Mặc định {{percent}}%",
+      "thresholdGlobal": "Toàn cục {{percent}}%",
+      "thresholdCustom": "Đặt riêng cho tuyến này",
+      "useGlobal": "Dùng toàn cục",
+      "useDefault": "Dùng mặc định",
       "watchPolicy": {
         "fixed": "{{provider}} tính là đã xem từ {{min}}% trở lên, nên tuyến này không thể đặt thấp hơn.",
         "follows": "{{provider}} dùng ngưỡng này.",
@@ -4718,6 +4734,7 @@
       "dropped": "Phim bộ bỏ dở",
       "rewatchReset": "Trước khi đặt lại xem lại",
       "providerSkipped": "Bị nhà cung cấp bỏ qua",
+      "rewatchWindow": "Cùng một lần xem trong vòng 12 giờ",
       "excluded_one": "{{count}} đã loại trừ",
       "excluded_other": "{{count}} đã loại trừ"
     },
@@ -4909,6 +4926,7 @@
       "recommendedTargets": "Đích khuyến nghị:",
       "experimental": "Mô-đun thử nghiệm: {{name}}",
       "experimentalHint": "Chưa ổn định, chức năng hạn chế. Hãy dùng đồng bộ tương tác và kiểm tra kết quả. Rất nên chỉ đồng bộ một chiều.",
+      "slowWrites": "{{name}} không có API hàng loạt cho tính năng này. Mỗi tựa được gửi riêng, nên các lần đồng bộ lớn có thể chậm và tốn nhiều yêu cầu API.",
       "chooseSourceProvider": "Chọn dịch vụ nguồn",
       "chooseTargetProvider": "Chọn dịch vụ đích",
       "notConfigured": "{{name}} - chưa cấu hình",
@@ -5151,10 +5169,7 @@
       "conflictPolicy": "Chính sách xung đột trạng thái",
       "leave": "Để nguyên",
       "reset": "Khôi phục mặc định",
-      "how": "Cách hoạt động",
-      "help1": "Đây là cùng công tắc với Ánh xạ trạng thái trong tùy chọn Lịch sử. Lịch sử phải được bật để các quy tắc này chạy.",
-      "help2": "Dự định xem vẫn do Danh sách xem quản lý. Các trạng thái bị loại trừ giữ nguyên. Ánh xạ không bao giờ xóa tựa hay tạo lượt phát đã xem.",
-      "help3": "Quy tắc chỉ áp dụng cho cặp này. Khôi phục mặc định áp dụng cho hướng và loại tựa đã chọn, và đặt lại ưu tiên xung đột."
+      "slowWrites": "{{name}} không hỗ trợ cập nhật trạng thái theo lô. Mỗi tựa được gửi riêng, có thể rất chậm và tốn nhiều yêu cầu API. Hãy dùng thận trọng."
     },
     "libs": {
       "missing": "Thiếu thư viện ({{id}})",
@@ -5528,7 +5543,7 @@
         "conflict": "Cập nhật từ nhiều dịch vụ",
         "loop": "Tuyến quay lại qua các cặp khác",
         "redundancy": "Tuyến có thể bị trùng",
-        "observation": "Cân nhắc đơn giản hóa các tuyến"
+        "observation": "Dùng một nguồn dữ liệu trung tâm duy nhất"
       },
       "sharedTwoWay": "Cập nhật hai chiều dùng chung",
       "copy": {
@@ -5537,7 +5552,7 @@
         "loop": "{{feature}} có thể quay về dịch vụ ban đầu qua các cặp được cấu hình riêng, ngoài đường quay lại thông thường của cặp hai chiều.",
         "redundancyPaths": "{{feature}} từ {{from}} có thể đến {{to}} qua nhiều đường.",
         "redundancy": "Nhiều cặp mang {{feature}} trên cùng một tuyến.",
-        "observation": "{{feature}} trải trên {{count}} kết nối dịch vụ. Một nguồn trung tâm có thể giúp các tuyến này dễ duy trì hơn."
+        "observation": "Hãy chọn một dịch vụ làm trung tâm, chẳng hạn CrossWatch hoặc tracker chính của bạn. Để máy chủ media và các media agent gửi dữ liệu vào đó, rồi để nó chia sẻ với các tracker khác. Các cặp bên dưới đang bỏ qua dịch vụ mà phần lớn tuyến của bạn đã đi qua."
       },
       "instances_one": "{{count}} kết nối dịch vụ",
       "instances_other": "{{count}} kết nối dịch vụ",
@@ -5554,7 +5569,7 @@
       "adviceConflict": "Xem lại dịch vụ nào nên cung cấp tính năng này. Đây là xung đột tiềm ẩn, không phải bằng chứng giá trị đã bị ghi đè.",
       "adviceLoop": "Ví dụ này đi qua nhiều cặp để quay về dịch vụ ban đầu. CrossWatch có các cơ chế bảo vệ, nên điều này không có nghĩa là vòng lặp vô hạn; tuyến bổ sung có thể gây thêm hoạt động trên dịch vụ.",
       "adviceRedundancy": "CrossWatch có thể xử lý cấu hình này, nhưng tuyến bổ sung có thể gây hoạt động không cần thiết trên dịch vụ.",
-      "adviceValid": "Cấu trúc này hợp lệ. Hãy giữ các tuyến bạn cần và cân nhắc gộp các cặp có cùng mục đích.",
+      "adviceValid": "Khi đó mỗi tracker nhận cập nhật từ một nguồn duy nhất, nên các giá trị không cạnh tranh hay quay ngược lại, và một tracker mới chỉ cần một cặp từ trung tâm.",
       "title": "Cấu trúc đồng bộ",
       "description": "Trực quan hóa cách trạng thái nội dung di chuyển giữa các dịch vụ đã kết nối.",
       "close": "Đóng cấu trúc",

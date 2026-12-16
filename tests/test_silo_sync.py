@@ -31,6 +31,13 @@ def _page(items: list[dict[str, Any]], cursor: str | None = None) -> ResponseStu
     return ResponseStub(200, {"items": items, "page": page})
 
 
+def _catalog_reply(rows: list[dict[str, Any]], params: dict[str, Any]) -> ResponseStub:
+    if params.get("sort") == "-added_at":
+        top = sorted(rows, key=lambda r: str(r.get("added_at") or ""), reverse=True)[:1]
+        return ResponseStub(200, {"items": top, "total": len(rows), "page": {"has_more": False}})
+    return ResponseStub(200, {"items": rows, "page": {"has_more": False}})
+
+
 MOVIES = [
     {"content_id": "movie-tmdb-100", "type": "movie", "title": "Alpha", "year": 2024, "runtime": 100},
     {"content_id": "movie-imdb-tt0000200", "type": "movie", "title": "Beta", "year": 2021, "runtime": 90},
@@ -48,7 +55,7 @@ class FakeServer:
         self.routes: dict[tuple[str, str], Callable[[dict[str, Any]], ResponseStub]] = {}
         self.calls: list[dict[str, Any]] = []
         catalog = {"movie": MOVIES, "series": SERIES, "episode": EPISODES}
-        self.on("GET", "/catalog", lambda kw: _page(catalog[kw["params"]["type"]]))
+        self.on("GET", "/catalog", lambda kw: _catalog_reply(catalog[kw["params"]["type"]], kw["params"]))
         self.on("GET", "/watchlist/titles", lambda kw: ResponseStub(409, {"type": PROBLEM + "capability_disabled"}))
         self.on("GET", "/catalog/items/movie-imdb-tt0000200", lambda kw: ResponseStub(200, {"content_id": "movie-imdb-tt0000200", "tmdb_id": "200", "imdb_id": "tt0000200"}))
 
@@ -160,13 +167,14 @@ def test_watchlist_writes_library_items_and_reports_unresolved(silo: Any) -> Non
     assert server.count("GET", "/catalog") == 3
 
 
-def test_watchlist_uses_titles_api_for_missing_titles_when_enabled(silo: Any) -> None:
+def test_watchlist_add_never_requests_missing_titles(silo: Any) -> None:
     adapter, server = silo
-    server.on("PUT", "/watchlist/titles/movie/555", lambda kw: ResponseStub(200, {"tmdb_id": 555, "media_type": "movie", "added_at": "2026-01-01T00:00:00Z", "request": {}}))
+    server.on("PUT", "/watchlist/titles/movie/555", lambda kw: pytest.fail("missing titles must not be requested"))
 
     res = adapter.add("watchlist", [{"type": "movie", "ids": {"tmdb": "555"}}])
 
-    assert res["confirmed_keys"] == ["tmdb:555"]
+    assert res["confirmed_keys"] == []
+    assert res["unresolved"][0]["status"] == "not_in_library"
 
 
 def test_ratings_read_and_write_ten_point_scale(silo: Any) -> None:
@@ -338,6 +346,19 @@ def test_progress_index_and_write_verification(silo: Any) -> None:
     assert res["skipped_keys"] == ["tvdb:300#s01e01"]
     sent = [c for c in server.calls if c["path"] == "/sync/progress"][0]["json"]["items"]
     assert sent[1] == {"client_ref": "tvdb:300#s01e01", "media_item_id": "episode-tvdb-300-1-1", "position_ms": 60000, "duration_ms": 2_700_000, "updated_at": "2020-01-01T00:00:00Z"}
+
+
+def test_progress_with_only_a_percent_uses_the_silo_runtime(silo: Any) -> None:
+    adapter, server = silo
+    server.on("GET", "/progress", lambda kw: _page([]))
+    server.on("POST", "/sync/progress", lambda kw: ResponseStub(200, {"items": [{"index": 0, "media_item_id": e["media_item_id"], "status": "success"} for e in kw["json"]["items"]], "summary": {}}))
+
+    res = adapter.add("progress", [{"type": "episode", "show_ids": {"tvdb": "300"}, "season": 1, "episode": 1, "progress_percent": 40.0},
+                                   {"type": "movie", "ids": {"tmdb": "100"}, "progress_percent": 0}])
+
+    sent = [c for c in server.calls if c["path"] == "/sync/progress"][0]["json"]["items"]
+    assert [(e["media_item_id"], e["position_ms"]) for e in sent] == [("episode-tvdb-300-1-1", 1_080_000)]
+    assert res["unresolved"][0]["key"] == "tmdb:100" and res["unresolved"][0]["status"] == "missing_position_or_duration"
 
 
 def test_show_with_only_tmdb_resolves_through_cached_series_details(silo: Any, tmp_path: Any) -> None:

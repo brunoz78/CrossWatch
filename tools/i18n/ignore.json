@@ -525,5 +525,7 @@
  "/art/tmdb/{0}/{1}?fallback=2&kind=backdrop&av={2}&size=w300&locale={3}{4}{5}",
  "/art/tmdb/{0}/{1}?fallback=2&kind=poster&size=w342{2}{3}{4}",
  "?refresh=1",
- "playlists?list={0}"
+ "playlists?list={0}",
+ "; continue; } list = null; item = null; child = false; if (para && !gap) para.text +=",
+ "; else item.text +="
 ]

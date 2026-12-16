@@ -68,6 +68,23 @@
     return window.CW?.ProviderMeta || {};
   }
 
+  function providerTier(key) {
+    const tier = typeof providerMeta().get === "function" ? providerMeta().get(key)?.tier : "";
+    return tier === "gold" || tier === "silver" ? tier : "";
+  }
+
+  function providerTierRank(key) {
+    const tier = providerTier(key);
+    return tier === "gold" ? 0 : tier === "silver" ? 1 : 2;
+  }
+
+  function providerTierBadge(key) {
+    const tier = providerTier(key);
+    if (!tier) return "";
+    const label = tier === "gold" ? TH("connections.tier.gold") : TH("connections.tier.silver");
+    return `<span class="cw-tier-badge is-${tier} material-symbols-rounded" title="${label}" aria-label="${label}">verified</span>`;
+  }
+
   function authProviderInfo(key) {
     const meta = providerMeta();
     const norm = typeof meta.keyOf === "function" ? meta.keyOf(key) : String(key || "").trim().toUpperCase();
@@ -526,16 +543,19 @@
         .filter(key => mode === "metadata" || supported.has(key))
         .map(key => mode === "metadata" ? metadataProviderInfo(key) : authProviderInfo(key))
         .filter(info => `${info.label} ${info.key}`.toLowerCase().includes(search.trim().toLowerCase()))
-        .sort((a, b) => String(a.label).localeCompare(String(b.label), undefined, {sensitivity:"base"}))
+        .sort((a, b) => (mode === "metadata" ? 0 : providerTierRank(a.key) - providerTierRank(b.key)) || String(a.label).localeCompare(String(b.label), undefined, {sensitivity:"base"}))
         .map(info => {
           total++;
           const status = mode === "metadata" ? metadataStatusFor(info.key, cfg) : authStatusFor(info.key, configured.has(info.key), cfg);
           const failedNames = status.text.startsWith("Check connection: ") ? status.text.slice(18) : "";
           const label = failedNames ? T("connections.status.check") : status.text;
           const attr = mode === "metadata" ? "data-cw-meta-pick" : "data-cw-auth-pick";
+          const slowWrites = mode !== "metadata" && typeof providerMeta().get === "function" && providerMeta().get(info.key)?.bulkWrites === false
+            ? `<span class="cw-auth-picker-slow material-symbols-rounded" title="${TH("connections.slowWrites")}" aria-label="${TH("connections.slowWrites")}">speed</span>`
+            : "";
           return `<button type="button" class="cw-auth-picker-row" ${attr}="${escHtml(info.key)}">
             <span class="cw-auth-picker-logo" aria-hidden="true">${mode === "metadata" ? metadataProviderLogo(info) : authProviderLogo(info.key)}</span>
-            <span class="cw-auth-picker-copy"><strong>${escHtml(info.label)}</strong><small>${status.ok ? '<span class="cw-auth-picker-dot" aria-hidden="true"></span>' : ""}<span>${escHtml(label)}</span>${failedNames ? `<span class="cw-auth-picker-instance">${escHtml(failedNames)}</span>` : ""}</small></span>
+            <span class="cw-auth-picker-copy"><strong>${escHtml(info.label)}${mode === "metadata" ? "" : providerTierBadge(info.key)}${slowWrites}</strong><small>${status.ok ? '<span class="cw-auth-picker-dot" aria-hidden="true"></span>' : ""}<span>${escHtml(label)}</span>${failedNames ? `<span class="cw-auth-picker-instance">${escHtml(failedNames)}</span>` : ""}</small></span>
             <span class="material-symbols-rounded cw-auth-picker-chevron" aria-hidden="true">chevron_right</span>
           </button>`;
         }).join("");
@@ -618,6 +638,26 @@
     if (slot) renderAuthCards(slot, cfg);
   }
 
+  function renderScopeEmpty(shell, scope, empty) {
+    const dashboard = shell.querySelector(":scope > .cw-auth-dashboard");
+    if (dashboard) dashboard.hidden = empty;
+    let node = shell.querySelector(":scope > .cw-auth-scope-empty");
+    if (!empty) {
+      node?.remove();
+      return;
+    }
+    const text = managedUser() ? T("connections.scopeEmpty.managed") : T("connections.scopeEmpty.viewAs", { name: scope.label() });
+    if (!node) {
+      node = document.createElement("div");
+      node.className = "cw-page-empty cw-auth-scope-empty";
+      node.setAttribute("role", "status");
+      node.innerHTML = '<span class="cw-page-empty-art" aria-hidden="true"><span class="material-symbols-rounded">link_off</span></span><span class="cw-page-empty-text"><strong></strong><span></span></span>';
+      shell.appendChild(node);
+    }
+    node.querySelector(".cw-page-empty-text > strong").textContent = T("connections.scopeEmpty.title");
+    node.querySelector(".cw-page-empty-text > span").textContent = text;
+  }
+
   function renderAuthCards(slot, cfg = getCachedConfig(), refreshProfiles = false) {
     const { shell } = ensureAuthShell(slot);
     const configured = configuredProviderKeys(cfg);
@@ -680,7 +720,7 @@
         ${scrobbleOnly}
         <span class="cw-auth-provider-mark">${card.logo}</span>
         <span class="cw-auth-service-copy">
-          <strong>${card.label}</strong>
+          <strong>${card.label}${card.type === "provider" ? providerTierBadge(card.key) : ""}</strong>
           <small title="${escHtml(summary.title)}"><span class="cw-auth-status-dot ${summary.dot}"></span><span class="cw-auth-status-text">${escHtml(summary.text)}${detail}</span></small>
         </span>
         <span class="material-symbols-rounded cw-auth-chevron" aria-hidden="true">chevron_right</span>
@@ -731,6 +771,7 @@
       updateAuthDashboard(shell, dashboardHtml);
       shell.__cwAuthCardsHtml = dashboardHtml;
     }
+    renderScopeEmpty(shell, scope, !!scope && !groupData.some((group) => group.cards.length));
     const profileHost = shell.querySelector("#cw-user-profile-manager");
     try { window.cwUserProfilesManager?.init?.(refreshProfiles || !profileHost?.childElementCount); } catch {}
     const overlay = document.getElementById("cw-auth-connection-overlay");
