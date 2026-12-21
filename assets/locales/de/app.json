@@ -59,7 +59,8 @@
       "myHistory": "Mein Verlauf",
       "helpAbout": "Hilfe & Info",
       "aboutCrossWatch": "Über CrossWatch",
-      "openMenu": "Profilmenü öffnen"
+      "openMenu": "Profilmenü öffnen",
+      "calendar": "Kalender"
     },
     "mobile": {
       "shortcutsTitle": "Navigations-Kurzbefehle",
@@ -71,8 +72,12 @@
       "label": "Handy-Navigation",
       "home": "Start",
       "more": "Mehr",
-      "closeMenu": "Menü schliessen",
-      "settings": "Handy-Einstellungen"
+      "closeMenu": "Menü schließen",
+      "settings": "Handy-Einstellungen",
+      "short": {
+        "history": "Verlauf",
+        "pairs": "Paare"
+      }
     },
     "back": {
       "analyzer": "Abgleich-Analyse",
@@ -312,7 +317,7 @@
       },
       "loadMoreFailed": "Weitere Elemente konnten nicht geladen werden.",
       "shrink": "{{name}} verkleinern",
-      "enlarge": "{{name}} vergrössern",
+      "enlarge": "{{name}} vergrößern",
       "showNamed": "{{name}} anzeigen",
       "hideNamed": "{{name}} ausblenden",
       "providers": "Anbieter"
@@ -341,7 +346,7 @@
       "unhide_one": "{{count}} ausgeblendeten Block einblenden",
       "unhide_other": "{{count}} ausgeblendete Blöcke einblenden",
       "dragLane": "Ziehen, um {{name}} umzusortieren",
-      "makeLarge": "{{name}} gross anzeigen",
+      "makeLarge": "{{name}} groß anzeigen",
       "makeSmall": "{{name}} verkleinern",
       "hideLane": "{{name}} ausblenden",
       "hiddenBlocks": "Ausgeblendete Sync-Hub-Blöcke",
@@ -395,7 +400,7 @@
       "snap": {
         "kicker": "Snapshot-Auswahl",
         "titleFor": "Snapshot wählen für",
-        "close": "Snapshot-Auswahl schliessen",
+        "close": "Snapshot-Auswahl schließen",
         "setFailed": "Snapshot konnte nicht gesetzt werden. Prüfe die Server-Protokolle.",
         "instance": "Instanz",
         "loading": "Lade Snapshots...",
@@ -442,7 +447,7 @@
         "error": "Fehler",
         "synced": "Abgeglichen",
         "waiting": "Wartet",
-        "finalizing": "Schliesse ab",
+        "finalizing": "Schließe ab",
         "syncing": "Gleiche ab",
         "discovering": "Suche",
         "starting": "Startet",
@@ -770,7 +775,8 @@
     "tabs": {
       "label": "Profil-Tabs",
       "overview": "Übersicht",
-      "collection": "Sammlung"
+      "collection": "Sammlung",
+      "continueShort": "Weiter"
     },
     "overview": {
       "continueWatching": "Weiterschauen",
@@ -832,7 +838,7 @@
         "added": "Hinzugefügt",
         "type": "Typ"
       },
-      "resize": "Ziehen zum Ändern der Grösse, Doppelklick setzt zurück",
+      "resize": "Ziehen zum Ändern der Größe, Doppelklick setzt zurück",
       "noMatch": "Keine Sammlungselemente passen zu dieser Ansicht.",
       "loadFailed": "Sammlungen konnten nicht geladen werden.",
       "loadFailedToast": "Sammlungen konnten nicht geladen werden"
@@ -895,14 +901,14 @@
       "notOnServer": "Auf diesem Server nicht verfügbar",
       "replace": "Ersetzen",
       "plexTimeout": "Zeitüberschreitung bei der Plex-Verknüpfung",
-      "plexFinish": "Verknüpfung im Plex-Fenster abschliessen",
+      "plexFinish": "Verknüpfung im Plex-Fenster abschließen",
       "plexLinked": "Plex-Konto verknüpft",
       "plexLinkFailed": "Plex-Konto konnte nicht verknüpft werden",
       "confirmUnlink": "Trennen bestätigen",
       "plexUnlinked": "Plex-Konto getrennt",
       "plexUnlinkFailed": "Plex-Konto konnte nicht getrennt werden",
       "oidcTimeout": "Zeitüberschreitung bei der OIDC-Verknüpfung",
-      "oidcFinish": "Verknüpfung im OIDC-Fenster abschliessen",
+      "oidcFinish": "Verknüpfung im OIDC-Fenster abschließen",
       "oidcLinked": "OIDC-Konto verknüpft",
       "oidcLinkFailed": "OIDC-Konto konnte nicht verknüpft werden",
       "oidcUnlinked": "OIDC-Konto getrennt",
@@ -988,6 +994,9 @@
     },
     "airing": {
       "premiere": "Staffelpremiere",
+      "premieres_one": "{{count}} Premiere",
+      "premieres_other": "{{count}} Premieren",
+      "premieresTitle": "Staffelpremieren",
       "inDays_one": "In {{count}} Tag",
       "inDays_other": "In {{count}} Tagen",
       "needsTmdb": "Hinterlege in den Einstellungen einen TMDB-API-Schlüssel, um kommende Episoden zu sehen.",
@@ -1138,7 +1147,7 @@
       "allResponding": "Alle antworten"
     },
     "filters": {
-      "close": "Filter schliessen",
+      "close": "Filter schließen",
       "removeNamed": "Filter {{name}} entfernen",
       "providersLoading": "Anbieter werden geladen",
       "providerAttention": "Anbieter braucht Aufmerksamkeit",
@@ -1156,7 +1165,7 @@
       "confirmRemove": "Entfernen bestätigen",
       "removed": "Profilbild entfernt",
       "removeFailed": "Profilbild konnte nicht entfernt werden",
-      "tooLarge": "Das Profilbild darf höchstens 5 MB gross sein",
+      "tooLarge": "Das Profilbild darf höchstens 5 MB groß sein",
       "types": "PNG, JPG oder WebP verwenden",
       "reading": "Lese Bild",
       "saving": "Speichere Bild",
@@ -1257,7 +1266,7 @@
         "collection": "Sammlung",
         "scrobbled": "Gescrobbelt"
       },
-      "close": "Schliessen",
+      "close": "Schließen",
       "untitled": "Ohne Titel",
       "loadingDetails": "Lade Details...",
       "noDescription": "Keine Beschreibung verfügbar.",
@@ -1513,7 +1522,7 @@
       },
       "claim": {
         "username": "Benutzername",
-        "usernameNote": "Wird bei der ersten Anmeldung mit genau diesem Benutzernamen verknüpft, inklusive Gross- und Kleinschreibung.",
+        "usernameNote": "Wird bei der ersten Anmeldung mit genau diesem Benutzernamen verknüpft, inklusive Groß- und Kleinschreibung.",
         "email": "E-Mail",
         "emailNote": "Wird bei der ersten Anmeldung mit dieser E-Mail verknüpft, sobald der Anbieter sie bestätigt hat.",
         "subject": "Subject",
@@ -1602,7 +1611,7 @@
       "createProfile": "Profil erstellen",
       "continue": "Weiter",
       "editProfile": "Profil bearbeiten",
-      "close": "Schliessen",
+      "close": "Schließen",
       "loadFailed": "Profile konnten nicht geladen werden",
       "enterName": "Profilnamen eingeben",
       "enterUsername": "Benutzernamen eingeben",
@@ -1614,7 +1623,7 @@
       "confirmRemoveLogin": "Entfernen des Logins bestätigen",
       "loginRemoved": "Login entfernt",
       "imageType": "Verwende ein PNG-, JPG- oder WebP-Bild",
-      "imageSize": "Das Bild darf höchstens 5 MB gross sein",
+      "imageSize": "Das Bild darf höchstens 5 MB groß sein",
       "saved": "Profil gespeichert",
       "created": "Profil erstellt",
       "deleteFailed": "Profil konnte nicht gelöscht werden",
@@ -1678,6 +1687,7 @@
     "side": {
       "label": "Hub-Details",
       "hide": "Details ausblenden",
+      "compare": "Konten vergleichen",
       "show": "Details anzeigen",
       "pick": "Wähle einen Titel, um zu sehen, wo er gespeichert ist",
       "accounts": "Konten",
@@ -1742,6 +1752,12 @@
       "saved": "Gespeichert. {{tab}} zeigt jetzt die gewählten Konten.",
       "countMissing": "Fehlende Titel",
       "countMissingHelp": "Jeden fehlenden Titel zählen, auch wenn kein Sync-Paar ihn hinzufügen kann"
+    },
+    "hubTabs": {
+      "button": "Tabs wählen",
+      "title": "Angezeigte Tabs",
+      "intro": "Wähle, welche Tabs der Hub zeigt. Die Übersicht wird immer angezeigt, und Links öffnen ausgeblendete Tabs weiterhin.",
+      "saved": "Gespeichert. Der Hub zeigt die gewählten Tabs."
     },
     "journal": {
       "summary": "Verlaufsübersicht",
@@ -1834,7 +1850,16 @@
         "hold": "Pausiert",
         "holdHint": "Serien, die du pausiert hast",
         "all": "Alle Serien",
-        "allHint": "Jede Serie mit ihrer nächsten Folge"
+        "allHint": "Jede Serie mit ihrer nächsten Folge",
+        "returning": "Kommt zurück",
+        "returningHint": "Aufgeholt, wartet auf die nächste Folge"
+      },
+      "returning": {
+        "premiere": "Premiere Staffel {{season}}",
+        "episode": "Neue Folge",
+        "days_one": "Tag",
+        "days_other": "Tage",
+        "first": "Zuerst zurück"
       },
       "badgeNew_one": "{{count}} neu",
       "badgeNew_other": "{{count}} neu",
@@ -1860,7 +1885,8 @@
         "shows": "Serien",
         "new": "Mit neuen Folgen",
         "episodes": "Offene Folgen",
-        "time": "Zeit zum Aufholen"
+        "time": "Zeit zum Aufholen",
+        "returning": "Kommt zurück"
       },
       "updating": "Wird aktualisiert",
       "stalled": {
@@ -1883,6 +1909,45 @@
         "episodesOf_one": "{{watched}} von {{total}} Folge",
         "episodesOf_other": "{{watched}} von {{total}} Folgen"
       }
+    },
+    "calendar": {
+      "intro": "Neue und kommende Episoden der Serien, die du schaust.",
+      "filter": "Episodenart",
+      "summary": "Kalenderübersicht",
+      "premieres": "Premieren",
+      "finales": "Finale",
+      "seriesPremiere": "Serienpremiere",
+      "premiere": "Staffelpremiere",
+      "finale": "Staffelfinale",
+      "binge": "Bereit zum Bingen",
+      "bingeHint": "Die ganze Staffel ist ausgestrahlt und du hast sie noch nicht begonnen.",
+      "minutes_one": "{{count}} Min.",
+      "minutes_other": "{{count}} Min.",
+      "daysAgo_one": "vor {{count}} Tag",
+      "daysAgo_other": "vor {{count}} Tagen",
+      "notWatched": "Noch nicht gesehen",
+      "upcoming": "Demnächst",
+      "aired": "Ausgestrahlt",
+      "airs": "Läuft am",
+      "noEpisodes": "Keine Episoden",
+      "noPremieres": "Keine Premieren in diesem Zeitraum.",
+      "noFinales": "Keine Finale in diesem Zeitraum.",
+      "noEpisodesMonth": "Keine Episoden in diesem Zeitraum.",
+      "episodes_one": "{{count}} Episode",
+      "episodes_other": "{{count}} Episoden",
+      "nextPremiere": "Nächste Premiere",
+      "nextFinale": "Nächstes Finale",
+      "readyToBinge": "Bereit zum Bingen",
+      "seasons_one": "{{count}} Staffel",
+      "seasons_other": "{{count}} Staffeln",
+      "following": "Du folgst",
+      "shows_one": "{{count}} Serie",
+      "shows_other": "{{count}} Serien",
+      "loadFailed": "Der Kalender konnte nicht geladen werden.",
+      "more_one": "+{{count}} weitere",
+      "more_other": "+{{count}} weitere",
+      "comingUp": "Demnächst",
+      "next": "Als Nächstes"
     }
   },
   "auth": {
@@ -1932,7 +1997,7 @@
     },
     "popup": {
       "done": "Fertig",
-      "close": "Du kannst dieses Fenster schliessen.",
+      "close": "Du kannst dieses Fenster schließen.",
       "plexComplete": "Plex-Anmeldung abgeschlossen",
       "oidcComplete": "OIDC-Verknüpfung abgeschlossen"
     },
@@ -1977,7 +2042,7 @@
     "askQuestions": "Fragen stellen und Hilfe erhalten",
     "noProviders": "Keine Anbieter",
     "aboutLabel": "Über CrossWatch",
-    "close": "Schliessen",
+    "close": "Schließen",
     "independent": "CrossWatch ist ein unabhängiges Community-Projekt. Es ist nicht verbunden mit, unterstützt von oder gesponsert von Plex, Jellyfin, Emby, Silo, Tofa, SIMKL, Floppy, FlickList, Trakt, AniList, TMDb, MDBList, Movie Paradise, PublicMetaDB, PunchPlay, BingeBase, Scrob, Tautulli, Tracearr, Kodi, Nuvio, Stremio, CW local tracker oder deren Eigentümern.",
     "anibridge": "CrossWatch nutzt die Datensätze AniBridge-Mappings und animeApi, um Anime-IDs und Episoden zu übersetzen, und darüber die CW Anime DB, um geprüfte Fehler zu korrigieren.",
     "names": "Namen, Logos, Marken und Warenzeichen gehören ihren jeweiligen Eigentümern und dienen nur der Kennzeichnung.",

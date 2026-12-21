@@ -59,7 +59,8 @@
       "myHistory": "Lịch sử của tôi",
       "helpAbout": "Trợ giúp & giới thiệu",
       "aboutCrossWatch": "Giới thiệu CrossWatch",
-      "openMenu": "Mở trình đơn hồ sơ"
+      "openMenu": "Mở trình đơn hồ sơ",
+      "calendar": "Lịch"
     },
     "mobile": {
       "shortcutsTitle": "Lối tắt điều hướng",
@@ -72,7 +73,11 @@
       "home": "Trang chủ",
       "more": "Thêm",
       "closeMenu": "Đóng trình đơn",
-      "settings": "Cài đặt di động"
+      "settings": "Cài đặt di động",
+      "short": {
+        "history": "Lịch sử",
+        "pairs": "Cặp"
+      }
     },
     "back": {
       "analyzer": "Phân tích đồng bộ",
@@ -770,7 +775,8 @@
     "tabs": {
       "label": "Thẻ hồ sơ",
       "overview": "Tổng quan",
-      "collection": "Bộ sưu tập"
+      "collection": "Bộ sưu tập",
+      "continueShort": "Xem tiếp"
     },
     "overview": {
       "continueWatching": "Xem tiếp",
@@ -988,6 +994,9 @@
     },
     "airing": {
       "premiere": "Mở màn mùa",
+      "premieres_one": "{{count}} mở màn mùa",
+      "premieres_other": "{{count}} mở màn mùa",
+      "premieresTitle": "Mở màn mùa",
       "inDays_one": "Sau {{count}} ngày",
       "inDays_other": "Sau {{count}} ngày",
       "needsTmdb": "Thêm khóa API TMDB trong Cài đặt để xem các tập sắp phát sóng.",
@@ -1678,6 +1687,7 @@
     "side": {
       "label": "Chi tiết Hub",
       "hide": "Ẩn chi tiết",
+      "compare": "So sánh tài khoản",
       "show": "Hiện chi tiết",
       "pick": "Chọn một tựa để xem nó được lưu ở đâu",
       "accounts": "Tài khoản",
@@ -1742,6 +1752,12 @@
       "saved": "Đã lưu. {{tab}} hiện hiển thị các tài khoản đã chọn.",
       "countMissing": "Tiêu đề còn thiếu",
       "countMissingHelp": "Đếm mọi tiêu đề còn thiếu, kể cả khi không cặp đồng bộ nào có thể thêm"
+    },
+    "hubTabs": {
+      "button": "Chọn thẻ",
+      "title": "Thẻ hiển thị",
+      "intro": "Chọn các thẻ mà Hub hiển thị. Tổng quan luôn được hiển thị và liên kết vẫn mở được các thẻ đã ẩn.",
+      "saved": "Đã lưu. Hub hiển thị các thẻ đã chọn."
     },
     "journal": {
       "summary": "Tóm tắt lịch sử",
@@ -1834,7 +1850,16 @@
         "hold": "Tạm dừng",
         "holdHint": "Phim bạn đã tạm dừng",
         "all": "Tất cả phim bộ",
-        "allHint": "Mọi chương trình cùng tập tiếp theo"
+        "allHint": "Mọi chương trình cùng tập tiếp theo",
+        "returning": "Sắp trở lại",
+        "returningHint": "Đã xem kịp, đang chờ tập tiếp theo"
+      },
+      "returning": {
+        "premiere": "Mở màn mùa {{season}}",
+        "episode": "Tập mới",
+        "days_one": "ngày",
+        "days_other": "ngày",
+        "first": "Trở lại sớm nhất"
       },
       "badgeNew_one": "{{count}} mới",
       "badgeNew_other": "{{count}} mới",
@@ -1860,7 +1885,8 @@
         "shows": "Phim bộ",
         "new": "Có tập mới",
         "episodes": "Tập còn lại",
-        "time": "Thời gian để bắt kịp"
+        "time": "Thời gian để bắt kịp",
+        "returning": "Sắp trở lại"
       },
       "updating": "Đang cập nhật",
       "stalled": {
@@ -1883,6 +1909,45 @@
         "episodesOf_one": "{{watched}}/{{total}} tập",
         "episodesOf_other": "{{watched}}/{{total}} tập"
       }
+    },
+    "calendar": {
+      "intro": "Các tập mới và sắp chiếu của những phim bộ bạn xem.",
+      "filter": "Loại tập",
+      "summary": "Tóm tắt lịch",
+      "premieres": "Ra mắt",
+      "finales": "Tập cuối",
+      "seriesPremiere": "Ra mắt phim bộ",
+      "premiere": "Ra mắt mùa",
+      "finale": "Tập cuối mùa",
+      "binge": "Sẵn sàng xem liền",
+      "bingeHint": "Cả mùa đã chiếu xong và bạn chưa bắt đầu xem.",
+      "minutes_one": "{{count}} phút",
+      "minutes_other": "{{count}} phút",
+      "daysAgo_one": "{{count}} ngày trước",
+      "daysAgo_other": "{{count}} ngày trước",
+      "notWatched": "Chưa xem",
+      "upcoming": "Sắp chiếu",
+      "aired": "Đã chiếu",
+      "airs": "Chiếu",
+      "noEpisodes": "Không có tập nào",
+      "noPremieres": "Không có buổi ra mắt nào trong khoảng này.",
+      "noFinales": "Không có tập cuối nào trong khoảng này.",
+      "noEpisodesMonth": "Không có tập nào trong khoảng này.",
+      "episodes_one": "{{count}} tập",
+      "episodes_other": "{{count}} tập",
+      "nextPremiere": "Ra mắt tiếp theo",
+      "nextFinale": "Tập cuối tiếp theo",
+      "readyToBinge": "Sẵn sàng xem liền",
+      "seasons_one": "{{count}} mùa",
+      "seasons_other": "{{count}} mùa",
+      "following": "Đang theo dõi",
+      "shows_one": "{{count}} phim bộ",
+      "shows_other": "{{count}} phim bộ",
+      "loadFailed": "Không thể tải lịch.",
+      "more_one": "+{{count}} tập nữa",
+      "more_other": "+{{count}} tập nữa",
+      "comingUp": "Sắp tới",
+      "next": "Tiếp theo"
     }
   },
   "auth": {

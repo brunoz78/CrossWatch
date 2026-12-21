@@ -771,7 +771,8 @@ DEFAULT_CFG: dict[str, Any] = {
         "max_snapshots":    14,                         # Max snapshots per feature; 0 = unlimited
         "restore_watchlist": "latest",                  # "", "latest", or specific snapshot name/stem
         "restore_history": "latest",                    # "", "latest", or specific snapshot name/stem
-        "restore_ratings": "latest"                     # "", "latest", or specific snapshot name/stem
+        "restore_ratings": "latest",                    # "", "latest", or specific snapshot name/stem
+        "rewatch_window_hours": 12,
     },
     
     # --- Meta Providers ------------------------------------------------------
@@ -823,7 +824,7 @@ DEFAULT_CFG: dict[str, Any] = {
         "telemetry": {"enabled": True},                 # Usage stats
         "max_profiles_per_provider": 10,                # Total profiles per provider incl. default (1-100)
         "max_sync_users_per_connection": 25,            # Synced media server users per connection (1-100)
-        "history_timestamp_tolerance_seconds": 60,      # Same-viewing history match window; 0 requires exact timestamps
+        "history_timestamp_tolerance_seconds": 600,     # Same-viewing history match window; 0 requires exact timestamps
 
         # progress
         "snapshot_ttl_sec": 300,                        # Reuse snapshots within 5 min
@@ -1554,7 +1555,34 @@ def apply_migration_overrides(cfg: dict[str, Any]) -> tuple[dict[str, Any], list
     data, applied = apply_default_overrides(cfg, MIGRATION_OVERRIDE_KEYS)
     _normalize_tracker_snapshot_defaults(data)
     _raise_publicmetadb_write_rate(data, applied)
+    _prefer_status_source(data, applied)
     return data, applied
+
+
+def _upgrade_from_before(cfg: dict[str, Any], version: str) -> bool:
+    from packaging.version import InvalidVersion, Version
+
+    ui = cfg.get("ui")
+    raw = str((ui.get("_pending_upgrade_from_version") if isinstance(ui, dict) else "") or cfg.get("version") or "").strip()
+    if raw.lower().startswith("v"):
+        raw = raw[1:]
+    try:
+        return Version(raw or "0.0.0") < Version(version)
+    except InvalidVersion:
+        return False
+
+
+def _prefer_status_source(cfg: dict[str, Any], applied: list[str]) -> None:
+    if not _upgrade_from_before(cfg, "0.16.6"):
+        return
+    pairs = cfg.get("pairs")
+    for it in pairs if isinstance(pairs, list) else []:
+        if not isinstance(it, dict) or str(it.get("mode") or "one-way") == "two-way":
+            continue
+        mapping = it.get("status_mapping")
+        if isinstance(mapping, dict) and mapping.get("conflict") == "leave_unchanged":
+            mapping["conflict"] = "prefer_a"
+            applied.append(f"pairs.{it.get('id')}.status_mapping.conflict")
 
 
 def _raise_publicmetadb_write_rate(cfg: dict[str, Any], applied: list[str]) -> None:

@@ -639,8 +639,10 @@ def _build_collection_index(
         user_filter = {"__NONE__": {"__NONE__"}}
     groups: dict[str, dict[str, Any]] = {}
     excluded = hub_accounts.excluded(cfg, "collection")
+    ready = hub_accounts.set_up(cfg)
     for prov, inst, items in _iter_collection_baselines(state):
-        if not _collection_source_allowed(user_filter, prov, inst) or (provider_display_key(prov), normalize_instance_id(inst)) in excluded:
+        ref = (provider_display_key(prov), normalize_instance_id(inst))
+        if not _collection_source_allowed(user_filter, prov, inst) or ref in excluded or ref not in ready:
             continue
         for raw_key, raw_item in items.items():
             if not isinstance(raw_item, dict):
@@ -726,6 +728,36 @@ def _collection_counts(items: list[dict[str, Any]]) -> tuple[dict[str, int], dic
         for prov in item.get("providers") or []:
             provider_counts[str(prov).lower()] = provider_counts.get(str(prov).lower(), 0) + 1
     return counts, provider_counts
+
+
+def _collection_item_providers(item: dict[str, Any]) -> set[str]:
+    return {str(prov).lower() for prov in item.get("providers") or []}
+
+
+def _collection_expected(items: list[dict[str, Any]]) -> dict[str, set[str]]:
+    expected: dict[str, set[str]] = {}
+    for item in items:
+        expected.setdefault(_collection_media_type(item), set()).update(_collection_item_providers(item))
+    if len(set().union(*expected.values()) if expected else ()) < 2:
+        return {}
+    return expected
+
+
+def _collection_gaps(item: dict[str, Any], expected: dict[str, set[str]]) -> set[str]:
+    return expected.get(_collection_media_type(item), set()) - _collection_item_providers(item)
+
+
+def _collection_coverage(items: list[dict[str, Any]], expected: dict[str, set[str]]) -> tuple[dict[str, int], int]:
+    missing: dict[str, int] = {}
+    partial = 0
+    for item in items:
+        gaps = _collection_gaps(item, expected)
+        if not gaps:
+            continue
+        partial += 1
+        for prov in gaps:
+            missing[prov] = missing.get(prov, 0) + 1
+    return missing, partial
 
 
 def _shelf_key(item: dict[str, Any]) -> str:
@@ -886,6 +918,8 @@ def build_profile_collection_payload(
     profile_id: str = "",
     media_type: str = "all",
     provider: str = "",
+    coverage: str = "all",
+    missing: str = "",
     search: str = "",
     sort: str = "collected_at",
     page: int = 1,
@@ -904,6 +938,8 @@ def build_profile_collection_payload(
     shelf_mode = str(shelf or "synced").strip().lower()
     if shelf_mode not in SHELF_MODES:
         shelf_mode = "synced"
+    expected = _collection_expected(items) if shelf_mode == "synced" else {}
+    missing_counts, partial = _collection_coverage(items, expected)
     items = _shelf_filter(_apply_shelf(items, _SHELF_BASE.get(shelf_mode, shelf_mode), shelf_owner), shelf_mode, watched)
     shelf_locations: list[str] = []
     if shelf_mode != "synced":
@@ -917,6 +953,12 @@ def build_profile_collection_payload(
     wanted_provider = str(provider or "").strip().lower()
     if wanted_provider:
         items = [item for item in items if wanted_provider in {str(prov).lower() for prov in item.get("providers") or []}]
+    wanted_missing = str(missing or "").strip().lower()
+    if expected and wanted_missing:
+        items = [item for item in items if wanted_missing in _collection_gaps(item, expected)]
+    elif expected and str(coverage or "").strip().lower() in {"partial", "full"}:
+        partial_only = str(coverage).strip().lower() == "partial"
+        items = [item for item in items if bool(_collection_gaps(item, expected)) == partial_only]
     if keep is not None:
         items = [item for item in items if keep(item)]
     needle = str(search or "").strip().lower()
@@ -991,9 +1033,14 @@ def build_profile_collection_payload(
         "has_more": end < total,
         "counts": counts,
         "months": months,
-        "providers": [{"provider": key, "count": count} for key, count in sorted(provider_counts.items())],
+        "providers": [
+            {"provider": key, "count": count, **({"missing": missing_counts.get(key, 0)} if expected else {})}
+            for key, count in sorted(provider_counts.items())
+        ],
         "shelf": shelf_mode,
     }
+    if expected:
+        payload["partial"] = partial
     if shelf_mode != "synced":
         payload["shelf_stats"] = _shelf_stats(items, shelf_owner)
         payload["shelf_locations"] = shelf_locations
@@ -1028,6 +1075,8 @@ def api_profile_collection(
     request: Request,
     media_type: str = Query("all", alias="type"),
     provider: str = Query(""),
+    coverage: str = Query("all", max_length=16),
+    missing: str = Query("", max_length=40),
     search: str = Query(""),
     sort: str = Query("collected_at"),
     page: int = Query(1, ge=1),
@@ -1067,6 +1116,8 @@ def api_profile_collection(
         profile_id=profile_id,
         media_type=media_type,
         provider=provider,
+        coverage=coverage,
+        missing=missing,
         search=search,
         sort=sort,
         page=page,
@@ -1303,7 +1354,7 @@ def _profile_history_index(cfg: dict[str, Any], profile_id: str, source: str, *,
             state_source: Any = lambda: _watchlist_items(cfg, scoped)
         else:
             loaded = media_scope.state(_ratings_state() if ratings else _history_state())
-            scoped = hub_accounts.scope(cfg, user_filter, feature, loaded) if feature else user_filter
+            scoped = hub_accounts.scope(cfg, user_filter, feature)
             state_source = lambda: loaded
         return profile_history.build_history_index(
             wanted,
@@ -2088,8 +2139,7 @@ def api_profile_history_acknowledge(request: Request, payload: dict[str, Any] = 
         if not endpoints:
             return _json_error("invalid_request", 400)
     undo = payload.get("undo") is True
-    lookup = set(keys)
-    rows = [row for row in index.get("rows") or [] if str(row.get("key") or "") in lookup]
+    rows = profile_history.rows_for_keys(index, keys)
     signatures: list[dict[str, Any]] = []
     changed: list[str] = []
     for row in rows:
@@ -2231,7 +2281,7 @@ def api_profile_update(request: Request, payload: dict[str, Any] = Body(default_
             incoming = (payload or {}).get("preferences")
             merged = dict(current)
             if isinstance(incoming, dict):
-                for key in ("playing_card", "quick_add", "timezone", "time_format", "date_format", "media_card", "language", "theme", *WIDGET_DISPLAY_KEYS):
+                for key in ("playing_card", "quick_add", "timezone", "time_format", "date_format", "media_card", "language", "theme", "hub_hidden", *WIDGET_DISPLAY_KEYS):
                     if key in incoming:
                         merged[key] = bool(incoming[key]) if key in {"playing_card", "quick_add"} else incoming[key]
             raw["preferences"] = clean_user_preferences(merged)

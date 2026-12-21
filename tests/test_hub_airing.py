@@ -51,6 +51,21 @@ def test_hub_airing_merges_provider_histories_and_excludes_watched_episodes(monk
     assert provider.calls == [("12", None), ("12", 1)]
 
 
+class Finale(Metadata):
+    def lookup(self, kind, tmdb, *, season=None, **kwargs):
+        found = super().lookup(kind, tmdb, season=season, **kwargs)
+        if season:
+            found.data["episodes"][1]["episode_type"] = "mid_season"
+            found.data["episodes"][3]["episode_type"] = "finale"
+        return found
+
+
+@pytest.mark.parametrize("provider, finales", [(Metadata, []), (Finale, [4])])
+def test_hub_airing_marks_only_tmdb_finales(provider, finales):
+    result = hub_airing.airing_payload([{"rows": [row(1)]}], {}, provider(), date(2026, 11, 22))
+    assert [ep["episode"] for ep in result["seasons"]["12:1"]["episodes"] if ep.get("finale")] == finales
+
+
 def test_hub_airing_lists_the_next_aired_episode_newest_first_and_skips_dropped_shows():
     indices = [{"rows": [
         {**row(1), "sort_epoch": 1763800000},
@@ -69,6 +84,20 @@ def test_hub_airing_lists_the_next_aired_episode_newest_first_and_skips_dropped_
     assert "14:1" in result["seasons"]
 
 
+def test_hub_airing_reads_a_saved_history_index():
+    from services import profile_history
+
+    rows = [{**row(1), "key": "a", "sort_epoch": 1763800000}, {**row(1, {"tmdb": "13"}), "key": "b", "sort_epoch": 1763900000}]
+    profile_history.clear_history_cache()
+    try:
+        saved = profile_history.cached_history_index(("synced", "", "airing"), lambda: {"source": "synced", "rows": [dict(r) for r in rows]})
+        assert "rows" not in saved
+        plain = hub_airing.airing_payload([{"rows": rows}], {}, Metadata(), date(2026, 11, 23))
+        assert plain["next"] and hub_airing.airing_payload([saved], {}, Metadata(), date(2026, 11, 23)) == plain
+    finally:
+        profile_history.clear_history_cache()
+
+
 def test_hub_airing_hides_shows_dropped_on_a_provider():
     indices = [{"rows": [row(1), row(1, {"tmdb": "13", "imdb": "tt0013"})]}]
     result = hub_airing.airing_payload(indices, {}, Metadata(), date(2026, 11, 23), dropped_tokens={"imdb:tt0013"})
@@ -82,6 +111,22 @@ def test_hub_airing_matches_provider_drops_on_any_history_row_of_the_show():
     result = hub_airing.airing_payload(indices, {}, Metadata(), date(2026, 11, 23), dropped_tokens={"simkl:77", "tvdb:88"})
     assert {r["show_ids"]["tmdb"] for r in result["airing"]} == {"12"}
     assert [r["show_ids"]["tmdb"] for r in result["next"]] == ["12"]
+
+
+class Returning(Metadata):
+    def lookup(self, kind, tmdb, *, season=None, **kwargs):
+        found = super().lookup(kind, tmdb, season=season, **kwargs)
+        if not season:
+            found.data["seasons"] = [*found.data["seasons"], {"season_number": 2, "episode_count": 8, "air_date": "2027-06-01"}]
+        return found
+
+
+def test_hub_airing_lists_one_premiere_per_show_soonest_first_without_dropped_shows():
+    indices = [{"rows": [row(1), row(2), row(1, {"tmdb": "13"}), row(1, {"tmdb": "14", "imdb": "tt0014"})]}]
+    result = hub_airing.airing_payload(indices, {}, Returning(), date(2026, 11, 23), dropped_tokens={"imdb:tt0014"})
+    assert [(r["show_ids"]["tmdb"], r["season"], r["air_date"]) for r in result["premieres"]] == [("12", 2, "2027-06-01"), ("13", 2, "2027-06-01")]
+    assert [(r["show_ids"]["tmdb"], r["season"], r["episode"], r["accounts"]) for r in result["returning"]] == [("12", 2, None, [])]
+    assert hub_airing.airing_payload(indices, {}, Metadata(), date(2026, 11, 23))["premieres"] == []
 
 
 def test_pair_dropped_tokens_only_reads_history_pairs_the_profile_can_see(tmp_path):
@@ -151,9 +196,13 @@ def test_hub_identity_timeout_preserves_snapshot_and_recovers(tmp_path, monkeypa
         return json.loads(bytes(cache.get(tmp_path, "hub", "airing", lambda: revision,
                                          lambda: hub_airing.airing_payload(indices, {}, Metadata(), date(2026, 11, 22)), retry=retry).body))
 
+    def settle():
+        assert cache.pool is not None
+        cache.pool.submit(lambda: None).result(timeout=5)
+
     try:
         read()
-        cache.pool.submit(lambda: None).result(timeout=5)
+        settle()
         saved = read()
         assert {entry["show_ids"]["tmdb"] for entry in saved["airing"]} == {"12", "13"}
         revision += 1
@@ -161,13 +210,13 @@ def test_hub_identity_timeout_preserves_snapshot_and_recovers(tmp_path, monkeypa
         failure = True
         cache.mark_stale()
         read()
-        cache.pool.submit(lambda: None).result(timeout=5)
+        settle()
         failed = read()
         assert failed["airing"] == saved["airing"]
         assert failed["_view"]["error"] == "refresh_failed"
         failure = False
         read(retry=True)
-        cache.pool.submit(lambda: None).result(timeout=5)
+        settle()
         recovered = read()
         assert recovered["_view"]["error"] is None
         assert recovered["_view"]["version"] != saved["_view"]["version"]

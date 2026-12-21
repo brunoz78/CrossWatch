@@ -59,7 +59,8 @@
       "myHistory": "Mijn geschiedenis",
       "helpAbout": "Help en info",
       "aboutCrossWatch": "Over CrossWatch",
-      "openMenu": "Profielmenu openen"
+      "openMenu": "Profielmenu openen",
+      "calendar": "Kalender"
     },
     "mobile": {
       "shortcutsTitle": "Navigatiesnelkoppelingen",
@@ -72,7 +73,11 @@
       "home": "Start",
       "more": "Meer",
       "closeMenu": "Menu sluiten",
-      "settings": "Mobiele instellingen"
+      "settings": "Mobiele instellingen",
+      "short": {
+        "history": "Geschiedenis",
+        "pairs": "Paren"
+      }
     },
     "back": {
       "analyzer": "Synchronisatieanalyse",
@@ -770,7 +775,8 @@
     "tabs": {
       "label": "Profieltabbladen",
       "overview": "Overzicht",
-      "collection": "Collectie"
+      "collection": "Collectie",
+      "continueShort": "Verder"
     },
     "overview": {
       "continueWatching": "Verder kijken",
@@ -988,6 +994,9 @@
     },
     "airing": {
       "premiere": "Seizoenspremière",
+      "premieres_one": "{{count}} première",
+      "premieres_other": "{{count}} premières",
+      "premieresTitle": "Seizoenspremières",
       "inDays_one": "Over {{count}} dag",
       "inDays_other": "Over {{count}} dagen",
       "needsTmdb": "Voeg een TMDB API-sleutel toe in Instellingen om komende afleveringen te zien.",
@@ -1678,6 +1687,7 @@
     "side": {
       "label": "Hub-details",
       "hide": "Details verbergen",
+      "compare": "Accounts vergelijken",
       "show": "Details tonen",
       "pick": "Selecteer een titel om te zien waar die is opgeslagen",
       "accounts": "Accounts",
@@ -1742,6 +1752,12 @@
       "saved": "Opgeslagen. {{tab}} toont nu de gekozen accounts.",
       "countMissing": "Ontbrekende titels",
       "countMissingHelp": "Tel elke ontbrekende titel, ook als geen syncpaar die kan toevoegen"
+    },
+    "hubTabs": {
+      "button": "Tabbladen kiezen",
+      "title": "Getoonde tabbladen",
+      "intro": "Kies welke tabbladen de Hub toont. Overzicht blijft altijd zichtbaar en links openen verborgen tabbladen nog steeds.",
+      "saved": "Opgeslagen. De Hub toont de gekozen tabbladen."
     },
     "journal": {
       "summary": "Samenvatting geschiedenis",
@@ -1834,7 +1850,16 @@
         "hold": "In de wacht",
         "holdHint": "Series die je in de wacht hebt gezet",
         "all": "Alle series",
-        "allHint": "Elke serie met de volgende aflevering"
+        "allHint": "Elke serie met de volgende aflevering",
+        "returning": "Komt terug",
+        "returningHint": "Bijgekeken, wacht op de volgende aflevering"
+      },
+      "returning": {
+        "premiere": "Première seizoen {{season}}",
+        "episode": "Nieuwe aflevering",
+        "days_one": "dag",
+        "days_other": "dagen",
+        "first": "Als eerste terug"
       },
       "badgeNew_one": "{{count}} nieuw",
       "badgeNew_other": "{{count}} nieuw",
@@ -1860,7 +1885,8 @@
         "shows": "Series",
         "new": "Met nieuwe afleveringen",
         "episodes": "Nog te kijken",
-        "time": "Tijd om bij te komen"
+        "time": "Tijd om bij te komen",
+        "returning": "Komt terug"
       },
       "updating": "Bijwerken",
       "stalled": {
@@ -1883,6 +1909,45 @@
         "episodesOf_one": "{{watched}} van {{total}} aflevering",
         "episodesOf_other": "{{watched}} van {{total}} afleveringen"
       }
+    },
+    "calendar": {
+      "intro": "Nieuwe en komende afleveringen van de series die je kijkt.",
+      "filter": "Soort aflevering",
+      "summary": "Kalenderoverzicht",
+      "premieres": "Premières",
+      "finales": "Finales",
+      "seriesPremiere": "Seriepremière",
+      "premiere": "Seizoenspremière",
+      "finale": "Seizoensfinale",
+      "binge": "Klaar om te bingen",
+      "bingeHint": "Het hele seizoen is uitgezonden en je bent er nog niet aan begonnen.",
+      "minutes_one": "{{count}} min",
+      "minutes_other": "{{count}} min",
+      "daysAgo_one": "{{count}} dag geleden",
+      "daysAgo_other": "{{count}} dagen geleden",
+      "notWatched": "Nog niet gekeken",
+      "upcoming": "Binnenkort",
+      "aired": "Uitgezonden",
+      "airs": "Wordt uitgezonden",
+      "noEpisodes": "Geen afleveringen",
+      "noPremieres": "Geen premières in deze periode.",
+      "noFinales": "Geen finales in deze periode.",
+      "noEpisodesMonth": "Geen afleveringen in deze periode.",
+      "episodes_one": "{{count}} aflevering",
+      "episodes_other": "{{count}} afleveringen",
+      "nextPremiere": "Volgende première",
+      "nextFinale": "Volgende finale",
+      "readyToBinge": "Klaar om te bingen",
+      "seasons_one": "{{count}} seizoen",
+      "seasons_other": "{{count}} seizoenen",
+      "following": "Je volgt",
+      "shows_one": "{{count}} serie",
+      "shows_other": "{{count}} series",
+      "loadFailed": "De kalender kon niet worden geladen.",
+      "more_one": "+{{count}} meer",
+      "more_other": "+{{count}} meer",
+      "comingUp": "Binnenkort",
+      "next": "Volgende"
     }
   },
   "auth": {

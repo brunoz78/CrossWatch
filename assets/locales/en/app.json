@@ -59,7 +59,8 @@
       "myHistory": "My history",
       "helpAbout": "Help & About",
       "aboutCrossWatch": "About CrossWatch",
-      "openMenu": "Open profile menu"
+      "openMenu": "Open profile menu",
+      "calendar": "Calendar"
     },
     "mobile": {
       "shortcutsTitle": "Navigation shortcuts",
@@ -72,7 +73,11 @@
       "home": "Home",
       "more": "More",
       "closeMenu": "Close menu",
-      "settings": "Mobile settings"
+      "settings": "Mobile settings",
+      "short": {
+        "history": "History",
+        "pairs": "Pairs"
+      }
     },
     "back": {
       "analyzer": "Sync Analyzer",
@@ -770,7 +775,8 @@
     "tabs": {
       "label": "Profile tabs",
       "overview": "Overview",
-      "collection": "Collection"
+      "collection": "Collection",
+      "continueShort": "Continue"
     },
     "overview": {
       "continueWatching": "Continue watching",
@@ -988,6 +994,9 @@
     },
     "airing": {
       "premiere": "Season premiere",
+      "premieres_one": "{{count}} premiere",
+      "premieres_other": "{{count}} premieres",
+      "premieresTitle": "Season premieres",
       "inDays_one": "In {{count}} day",
       "inDays_other": "In {{count}} days",
       "needsTmdb": "Add a TMDB API key in Settings to see upcoming episodes.",
@@ -1678,6 +1687,7 @@
     "side": {
       "label": "Hub details",
       "hide": "Hide details",
+      "compare": "Compare accounts",
       "show": "Show details",
       "pick": "Select a title to see where it is saved",
       "accounts": "Accounts",
@@ -1742,6 +1752,12 @@
       "saved": "Saved. {{tab}} now shows the chosen accounts.",
       "countMissing": "Missing counts",
       "countMissingHelp": "Count every missing title, even ones no sync pair can add"
+    },
+    "hubTabs": {
+      "button": "Choose tabs",
+      "title": "Tabs shown",
+      "intro": "Choose which tabs the Hub shows. Overview is always shown, and links still open hidden tabs.",
+      "saved": "Saved. The Hub shows the chosen tabs."
     },
     "journal": {
       "summary": "History summary",
@@ -1834,7 +1850,16 @@
         "hold": "On hold",
         "holdHint": "Shows you put on hold",
         "all": "All shows",
-        "allHint": "Every show with its next episode"
+        "allHint": "Every show with its next episode",
+        "returning": "Coming back",
+        "returningHint": "Caught up, waiting for the next episode"
+      },
+      "returning": {
+        "premiere": "Season {{season}} premiere",
+        "episode": "New episode",
+        "days_one": "day",
+        "days_other": "days",
+        "first": "Back first"
       },
       "badgeNew_one": "{{count}} new",
       "badgeNew_other": "{{count}} new",
@@ -1860,7 +1885,8 @@
         "shows": "Shows",
         "new": "With new episodes",
         "episodes": "Episodes to go",
-        "time": "Time to catch up"
+        "time": "Time to catch up",
+        "returning": "Coming back"
       },
       "updating": "Updating",
       "stalled": {
@@ -1883,6 +1909,45 @@
         "episodesOf_one": "{{watched}} of {{total}} episode",
         "episodesOf_other": "{{watched}} of {{total}} episodes"
       }
+    },
+    "calendar": {
+      "intro": "New and upcoming episodes of the shows you watch.",
+      "filter": "Episode type",
+      "summary": "Calendar summary",
+      "premieres": "Premieres",
+      "finales": "Finales",
+      "seriesPremiere": "Series premiere",
+      "premiere": "Season premiere",
+      "finale": "Season finale",
+      "binge": "Ready to binge",
+      "bingeHint": "The whole season has aired and you have not started it yet.",
+      "minutes_one": "{{count}} min",
+      "minutes_other": "{{count}} min",
+      "daysAgo_one": "{{count}} day ago",
+      "daysAgo_other": "{{count}} days ago",
+      "notWatched": "Not watched yet",
+      "upcoming": "Upcoming",
+      "aired": "Aired",
+      "airs": "Airs",
+      "noEpisodes": "No episodes",
+      "noPremieres": "No premieres in this period.",
+      "noFinales": "No finales in this period.",
+      "noEpisodesMonth": "No episodes in this period.",
+      "episodes_one": "{{count}} episode",
+      "episodes_other": "{{count}} episodes",
+      "nextPremiere": "Next premiere",
+      "nextFinale": "Next finale",
+      "readyToBinge": "Ready to binge",
+      "seasons_one": "{{count}} season",
+      "seasons_other": "{{count}} seasons",
+      "following": "Following",
+      "shows_one": "{{count}} show",
+      "shows_other": "{{count}} shows",
+      "loadFailed": "Could not load the calendar.",
+      "more_one": "+{{count}} more",
+      "more_other": "+{{count}} more",
+      "comingUp": "Coming up",
+      "next": "Next"
     }
   },
   "auth": {

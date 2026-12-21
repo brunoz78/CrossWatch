@@ -19,7 +19,6 @@ from ._common import (
     home_scope_exit,
     raise_home_scope_not_applied,
     ids_from_discover_row,
-    meta_guids,
     normalize_discover_row,
     plex_headers,
     sort_guid_candidates,
@@ -31,10 +30,7 @@ from ._common import (
 from cw_platform.id_map import canonical_key, minimal as id_minimal, ids_from_guid
 from cw_platform.anime_mapping.service import mapped_or_default_media_type
 from .. import _mod_common as mod_common
-
-# PMS GUID index cache (optional fallback for managed users)
-_GUID_INDEX_MOVIE: dict[str, Any] = {}
-_GUID_INDEX_SHOW: dict[str, Any] = {}
+from ._history import _build_guid_index as _hist_build_guid_index, _pms_find_in_guid_index
 
 _dbg, _info, _warn, _error, _log = make_logger("watchlist")
 
@@ -228,7 +224,6 @@ def _metadata_match_by_ids(
     token: str,
     ids: Mapping[str, Any],
     libtype: str,
-    year: int | None,
     *,
     timeout: float,
     retries: int,
@@ -238,40 +233,29 @@ def _metadata_match_by_ids(
         v = str(val).strip() if val else ""
         if not v:
             continue
-        title_param = f"{key}-{v}"
-        params: dict[str, Any] = {
-            "type": "movie" if libtype == "movie" else "show",
-            "title": title_param,
-        }
-        if isinstance(year, int) and year > 0:
-            params["year"] = int(year)
         cont = _get_container(
             session,
             f"{METADATA}/library/metadata/matches",
             token,
             timeout=timeout,
             retries=retries,
-            params=params,
+            params={"type": 1 if libtype == "movie" else 2, "guid": f"{key}://{v}", "includeGuids": 1},
             accept_json=True,
         )
-        if not cont:
+        rows = list(_iter_meta_rows(cont))
+        if not rows:
             _dbg("metadata_match_empty", key=key, id=v, libtype=libtype)
             continue
-        rows = 0
-        for row in _iter_search_rows(cont):
-            rows += 1
-            rk = str(row.get("ratingKey") or "") if isinstance(row, Mapping) else ""
-            if not rk:
-                continue
-            row_ids = ids_from_discover_row(row) if isinstance(row, Mapping) else {}
-            if row_ids.get(key) and str(row_ids.get(key)) == v:
-                _dbg("resolve_rating_key", rating_key=rk, source="metadata_matches", key=key, matched_id=f"{key}:{v}")
-                return rk
-            ext = hydrate_external_ids(token, rk) if rk else {}
-            if ext.get(key) and str(ext.get(key)) == v:
-                _dbg("resolve_rating_key", rating_key=rk, source="metadata_matches_hydrate", key=key, matched_id=f"{key}:{v}")
-                return rk
-        _dbg("metadata_match_miss", key=key, id=v, libtype=libtype, rows=rows)
+        found: set[str] = set()
+        for row in rows:
+            rk = str(row.get("ratingKey") or "")
+            if rk and str(ids_from_discover_row(row).get(key) or "") == v:
+                found.add(rk)
+        if len(found) == 1:
+            rk = found.pop()
+            _dbg("resolve_rating_key", rating_key=rk, source="metadata_matches", key=key, matched_id=f"{key}:{v}")
+            return rk
+        _dbg("metadata_match_miss", key=key, id=v, libtype=libtype, rows=len(rows), matched=len(found))
     return None
 
 # Fallback resolver via Discover search
@@ -307,7 +291,7 @@ def _discover_resolve_rating_key(
 
     use_match = _cfg_bool(cfg, "watchlist_use_metadata_match", True) and not skip_metadata_match
     if use_match and any(ids.get(k) for k in ("tmdb", "imdb", "tvdb")):
-        rk0 = _metadata_match_by_ids(session, token, ids, libtype, year, timeout=timeout, retries=retries)
+        rk0 = _metadata_match_by_ids(session, token, ids, libtype, timeout=timeout, retries=retries)
         if rk0:
             return rk0
     elif skip_metadata_match and any(ids.get(k) for k in ("tmdb", "imdb", "tvdb")):
@@ -436,32 +420,24 @@ def _discover_write_by_rk(
     except Exception as e:
         return False, 0, str(e), True
 
-def _build_guid_index(adapter: Any) -> tuple[dict[str, Any], dict[str, Any]]:
-    gi_m: dict[str, Any] = {}
-    gi_s: dict[str, Any] = {}
-    for sec in adapter.libraries(types=("movie", "show")) or []:
-        try:
-            for obj in (sec.all() or []):
-                try:
-                    gset = set(meta_guids(obj))
-                    if not gset:
-                        continue
-                    for g in gset:
-                        (gi_m if getattr(sec, "type", "") == "movie" else gi_s)[g] = obj
-                except Exception:
-                    continue
-        except Exception as e:
-            _warn("guid_index_build_failed", library=(getattr(sec, "title", None)), error=str(e))
-            continue
-    _dbg("index_fetch_counts", source="guid_index", movies=len(gi_m), shows=len(gi_s))
-    return gi_m, gi_s
-
-def _pms_find_in_index(libtype: str, guid_candidates: list[str]) -> Any | None:
-    src = _GUID_INDEX_SHOW if libtype == "show" else _GUID_INDEX_MOVIE
-    for g in guid_candidates or []:
-        if g in src:
-            return src[g]
-    return None
+def _pms_find_in_index(adapter: Any, libtype: str, guid_candidates: list[str], state: dict[str, bool]) -> Any | None:
+    if state.get("failed"):
+        return None
+    try:
+        _hist_build_guid_index(adapter, set(), feature="watchlist")
+    except Exception as e:
+        state["failed"] = True
+        _warn("guid_index_build_failed", error=str(e))
+        return None
+    rk = _pms_find_in_guid_index(libtype, guid_candidates)
+    server = getattr(getattr(adapter, "client", None), "server", None)
+    if not rk or server is None:
+        return None
+    try:
+        return server.fetchItem(int(rk))
+    except Exception as e:
+        _warn("pms_item_fetch_failed", rating_key=rk, error=str(e))
+        return None
 
 # Index build
 def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
@@ -483,7 +459,7 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
         prog: Any = prog_mk("watchlist") if callable(prog_mk) else None
     
         page_size = _cfg_int(cfg, "watchlist_page_size", 100)
-        base_params: dict[str, Any] = {"includeCollections": 1, "includeExternalMedia": 1}
+        base_params: dict[str, Any] = {"includeCollections": 1, "includeExternalMedia": 1, "includeGuids": 1}
     
         out: dict[str, dict[str, Any]] = {}
         done = 0
@@ -591,6 +567,7 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dic
         allow_pms = _cfg_bool(cfg, "watchlist_allow_pms_fallback", False)
         pms_first = _cfg_bool(cfg, "watchlist_pms_first", False)
         pms_enabled = allow_pms or pms_first
+        pms_state: dict[str, bool] = {}
     
         timeout = float(getattr(adapter.cfg, "timeout", 12.0) or 12.0)
         retries = int(getattr(adapter.cfg, "max_retries", 3) or 3)
@@ -598,11 +575,6 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dic
         qlimit = _cfg_int(cfg, "watchlist_query_limit", 25)
         delay_ms = _cfg_int(cfg, "watchlist_write_delay_ms", 0)
         allow_title = _cfg_bool(cfg, "watchlist_title_query", True)
-    
-        if pms_enabled and not (_GUID_INDEX_MOVIE or _GUID_INDEX_SHOW):
-            gm, gs = _build_guid_index(adapter)
-            _GUID_INDEX_MOVIE.update(gm)
-            _GUID_INDEX_SHOW.update(gs)
     
         ok = 0
         unresolved: list[dict[str, Any]] = []
@@ -625,7 +597,7 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dic
                 continue
 
             if pms_first and pms_enabled:
-                chosen = _pms_find_in_index(libtype, guids)
+                chosen = _pms_find_in_index(adapter, libtype, guids, pms_state)
                 if chosen:
                     try:
                         chosen.addToWatchlist(account=acct)
@@ -674,7 +646,7 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dic
                 _warn("write_failed", op="add", target="discover", rating_key=rk, status=status, body_snippet=body)
 
             if not pms_first and pms_enabled:
-                chosen = _pms_find_in_index(libtype, guids)
+                chosen = _pms_find_in_index(adapter, libtype, guids, pms_state)
                 if chosen:
                     try:
                         chosen.addToWatchlist(account=acct)
@@ -716,6 +688,7 @@ def remove(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[
         allow_pms = _cfg_bool(cfg, "watchlist_allow_pms_fallback", False)
         pms_first = _cfg_bool(cfg, "watchlist_pms_first", False)
         pms_enabled = allow_pms or pms_first
+        pms_state: dict[str, bool] = {}
     
         timeout = float(getattr(adapter.cfg, "timeout", 12.0) or 12.0)
         retries = int(getattr(adapter.cfg, "max_retries", 3) or 3)
@@ -723,11 +696,6 @@ def remove(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[
         qlimit = _cfg_int(cfg, "watchlist_query_limit", 25)
         delay_ms = _cfg_int(cfg, "watchlist_write_delay_ms", 0)
         allow_title = _cfg_bool(cfg, "watchlist_title_query", True)
-    
-        if pms_enabled and not (_GUID_INDEX_MOVIE or _GUID_INDEX_SHOW):
-            gm, gs = _build_guid_index(adapter)
-            _GUID_INDEX_MOVIE.update(gm)
-            _GUID_INDEX_SHOW.update(gs)
     
         ok = 0
         unresolved: list[dict[str, Any]] = []
@@ -750,7 +718,7 @@ def remove(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[
                 continue
 
             if pms_first and pms_enabled:
-                chosen = _pms_find_in_index(libtype, guids)
+                chosen = _pms_find_in_index(adapter, libtype, guids, pms_state)
                 if chosen:
                     try:
                         chosen.removeFromWatchlist(account=acct)
@@ -799,7 +767,7 @@ def remove(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[
                 _warn("write_failed", op="remove", target="discover", rating_key=rk, status=status, body_snippet=body)
 
             if not pms_first and pms_enabled:
-                chosen = _pms_find_in_index(libtype, guids)
+                chosen = _pms_find_in_index(adapter, libtype, guids, pms_state)
                 if chosen:
                     try:
                         chosen.removeFromWatchlist(account=acct)

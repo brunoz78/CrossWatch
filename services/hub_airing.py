@@ -13,6 +13,7 @@ from cw_platform.orchestrator._dropped import show_level_tokens
 from cw_platform.pair_scope import pair_feature_scope
 from cw_platform.provider_instances import normalize_instance_id, provider_display_key
 from providers.scrobble._show_tmdb import show_tmdb_id
+from services import profile_history
 from services.episode_overview import episode_payload, map_episodes
 
 
@@ -59,7 +60,7 @@ def airing_payload(indices: list[dict[str, Any]], cfg: dict[str, Any], provider:
     tokens = set(dropped_tokens)
     candidates: dict[tuple, dict[str, Any]] = {}
     for index in indices:
-        for row in index.get("rows", []):
+        for row in profile_history.iter_rows(index, ("episode", "season", "show")):
             kind = row.get("_type") or row.get("type")
             if kind not in {"episode", "season", "show"}:
                 continue
@@ -124,6 +125,8 @@ def airing_payload(indices: list[dict[str, Any]], cfg: dict[str, Any], provider:
         for row in upcoming + result["airing"] if row.get("season_progress")
     }
     result["airing"] = [row for row in result["airing"] if row["show_ids"]["tmdb"] not in dropped]
+    result["premieres"] = [row for row in result["premieres"] if row["show_ids"]["tmdb"] not in dropped]
+    result["returning"] = [_next_row(row, shows.get(row["show_ids"]["tmdb"]) or {}) for row in result["returning"] if row["show_ids"]["tmdb"] not in dropped]
     result["next"] = [_next_row(row, shows.get(row["show_ids"]["tmdb"]) or {}) for row in sorted(
         (row for row in upcoming if row["show_ids"]["tmdb"] not in dropped), key=lambda row: str(row.get("date") or ""), reverse=True)]
     result["unavailable"] += unavailable

@@ -6,6 +6,7 @@
   const TH = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.html?.(key, vars) ?? key;
   const accountPage = document.documentElement.dataset.cwPage === "profile";
   const historyPage = document.documentElement.dataset.cwPage === "history";
+  const calendarPage = document.documentElement.dataset.cwPage === "calendar";
   const $ = (sel, root = document) => root.querySelector(sel);
   const esc = (value) => String(value ?? "").replace(/[&<>"]/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[m]));
   const mobilePaging = window.matchMedia("(max-width:760px)");
@@ -114,7 +115,7 @@
 
   function cachedViewHost(url) {
     const parsed = new URL(url, location.origin);
-    if (parsed.pathname === "/api/profile/airing") return document.querySelector("#profile-panel-overview.active #profile-airing, #profile-panel-upnext.active #profile-upnext-list");
+    if (parsed.pathname === "/api/profile/airing") return document.querySelector("#my-calendar-feed, #profile-panel-overview.active #profile-airing, #profile-panel-upnext.active #profile-upnext-list");
     if (parsed.pathname === "/api/dashboard/widgets" && parsed.searchParams.get("view") === "hero") {
       return document.querySelector("#profile-panel-overview.active") ? null : document.querySelector("#profile-hero");
     }
@@ -139,6 +140,7 @@
   let hubMetricsSignature = "";
   let hubOverviewMetrics = [];
   const activeHubTab = () => document.querySelector('[data-profile-tab].active')?.dataset.profileTab || "overview";
+  let hubHidden = new Set(String(document.querySelector(".cw-hub-layout")?.dataset.hubHidden || "").split(" ").filter(Boolean));
 
   function hubRequest(url) {
     if (accountPage) return null;
@@ -1706,7 +1708,7 @@
   }
 
   document.addEventListener("load", event => {
-    if (event.target instanceof HTMLImageElement && event.target.matches(".cw-cw-logo img,.cw-un-logo img")) fitClearLogo(event.target);
+    if (event.target instanceof HTMLImageElement && event.target.matches(".cw-cw-logo img,.cw-un-logo img,.cw-cal-logo img")) fitClearLogo(event.target);
   }, true);
 
   function progressCard(item) {
@@ -2235,13 +2237,135 @@
     }
   }
 
-  function nowPlayingItem(payload) {
+  const nowStreamKey = (row) => String(row?._key || row?.key || [providerOf(row), row?.provider_instance, row?.title, row?.season, row?.episode].join(":"));
+  const nowStreams = (payload) => {
     const streams = Array.isArray(payload?.streams) ? payload.streams : [];
-    const active = streams.find((row) => /play|start|resume|watch/i.test(String(row?.state || "")));
-    const item = active || streams[0] || (payload && payload.title ? payload : null);
+    const list = streams.length ? streams : (payload && payload.title ? [payload] : []);
+    const playing = (row) => /play|start|resume|watch/i.test(String(row?.state || ""));
+    return [...list.filter(playing), ...list.filter((row) => !playing(row))];
+  };
+  let nowPicked = "";
+
+  function nowPlayingItem(payload, picked = "") {
+    const streams = nowStreams(payload);
+    const item = (picked && streams.find((row) => nowStreamKey(row) === picked)) || streams[0];
     if (!item) return null;
     const pct = Number(item.progress ?? item.progress_percent ?? item.percent);
     return { ...item, _pct: Number.isFinite(pct) ? Math.max(0, Math.min(100, pct)) : 0 };
+  }
+
+  const nowAccount = (instance, label) => {
+    const text = String(label || "").trim();
+    if (text) return text;
+    const raw = String(instance || "").trim();
+    return !raw || raw.toLowerCase() === "default" ? T("library.playing.default") : raw;
+  };
+
+  function nowRouteSummary(item) {
+    const routes = (Array.isArray(item?.routes) ? item.routes : []).filter((route) => route && route.source && route.destination);
+    if (!routes.length) return null;
+    const first = routes[0];
+    const same = routes.filter((route) => providerKey(route.source) === providerKey(first.source));
+    const names = [...new Set(same.map((route) => visibleProviderLabel(route.destination)).filter(Boolean))].slice(0, 2);
+    const shown = same.filter((route) => names.includes(visibleProviderLabel(route.destination))).length;
+    const extra = Math.max(0, routes.length - shown);
+    const text = `${visibleProviderLabel(first.source)}${names.length ? ` → ${names.join(", ")}` : ""}${extra ? ` +${extra}` : ""}`;
+    const title = routes.map((route) => `${T(route.kind === "webhook" ? "library.card.webhook" : "library.card.watcher")}: ${visibleProviderLabel(route.source)} (${nowAccount(route.source_instance, route.source_label)}) → ${visibleProviderLabel(route.destination)} (${nowAccount(route.destination_instance, route.destination_label)})`).join("\n");
+    return { text, title };
+  }
+
+  function renderNowNav(payload, item) {
+    const nav = $("#profile-now-nav");
+    if (!nav) return;
+    const streams = nowStreams(payload);
+    const index = item ? Math.max(0, streams.findIndex((row) => nowStreamKey(row) === nowStreamKey(item))) : 0;
+    nav.hidden = streams.length <= 1;
+    const count = nav.querySelector("[data-now-count]");
+    if (count) count.textContent = `${index + 1} / ${streams.length}`;
+    if (nav.dataset.wired) return;
+    nav.dataset.wired = "1";
+    nav.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-now-step]");
+      if (!button) return;
+      const list = nowStreams(nowPlayingPayload);
+      if (list.length < 2) return;
+      const current = Math.max(0, list.findIndex((row) => nowStreamKey(row) === nowStreamKey(heroLiveItem)));
+      const step = Number(button.dataset.nowStep) || 1;
+      nowPicked = nowStreamKey(list[(current + step + list.length) % list.length]);
+      renderNowPlaying(nowPlayingPayload);
+    });
+  }
+
+  const nowAllRoutes = (payload) => nowStreams(payload).flatMap((row) => (Array.isArray(row?.routes) ? row.routes : [])
+    .filter((route) => route && route.source && route.destination)
+    .map((route) => ({ route, row })));
+
+  function setNowRoutesOpen(open) {
+    const button = $("#profile-now-routes");
+    const list = $("#profile-now-route-list");
+    if (!button || !list) return;
+    const show = !!open && !button.hidden && list.childElementCount > 0;
+    list.hidden = !show;
+    button.setAttribute("aria-expanded", String(show));
+  }
+
+  function nowRouteNode(route, row, current, many) {
+    const key = nowStreamKey(row);
+    const node = document.createElement("button");
+    node.type = "button";
+    node.className = "cw-profile-now-route";
+    node.dataset.nowStream = key;
+    node.setAttribute("aria-pressed", String(key === current));
+    const icon = document.createElement("span");
+    icon.className = "material-symbols-rounded";
+    icon.setAttribute("aria-hidden", "true");
+    icon.textContent = route.kind === "webhook" ? "webhook" : "sensors";
+    const copy = document.createElement("span");
+    const head = document.createElement("strong");
+    head.textContent = `${visibleProviderLabel(route.source)} → ${visibleProviderLabel(route.destination)}`;
+    const sub = document.createElement("small");
+    sub.textContent = [
+      T(route.kind === "webhook" ? "library.card.webhook" : "library.card.watcher"),
+      `${nowAccount(route.source_instance, route.source_label)} → ${nowAccount(route.destination_instance, route.destination_label)}`,
+      many ? titleOf(row) : "",
+    ].filter(Boolean).join(" · ");
+    copy.append(head, sub);
+    node.append(icon, copy);
+    return node;
+  }
+
+  function renderNowRouteList(payload, item) {
+    const button = $("#profile-now-routes");
+    const list = $("#profile-now-route-list");
+    if (!button || !list) return;
+    const current = item ? nowStreamKey(item) : "";
+    const entries = nowAllRoutes(payload);
+    const many = new Set(entries.map(({ row }) => nowStreamKey(row))).size > 1;
+    const signature = JSON.stringify([current, entries.map(({ route, row }) => [nowStreamKey(row), titleOf(row), route])]);
+    if (list.dataset.signature !== signature) {
+      list.dataset.signature = signature;
+      list.replaceChildren(...entries.map(({ route, row }) => nowRouteNode(route, row, current, many)));
+    }
+    if (button.hidden || !entries.length) setNowRoutesOpen(false);
+    if (list.dataset.wired) return;
+    list.dataset.wired = "1";
+    button.addEventListener("click", () => setNowRoutesOpen(list.hidden));
+    list.addEventListener("click", (event) => {
+      const node = event.target.closest("[data-now-stream]");
+      if (!node) return;
+      nowPicked = node.dataset.nowStream;
+      setNowRoutesOpen(false);
+      renderNowPlaying(nowPlayingPayload);
+      button.focus();
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" || list.hidden) return;
+      setNowRoutesOpen(false);
+      button.focus();
+    });
+    document.addEventListener("pointerdown", (event) => {
+      if (!list.hidden && !list.contains(event.target) && !button.contains(event.target)) setNowRoutesOpen(false);
+    });
   }
 
   const NOW_PLAYING_VIEWS = new Set(["overview", "playback"]);
@@ -2255,10 +2379,12 @@
     const layer = $("#profile-hero-now");
     const panel = $("#profile-now");
     if (!hero || !layer || !panel) return;
-    const item = NOW_PLAYING_VIEWS.has(document.body.dataset.profileView || "overview") ? nowPlayingItem(payload) : null;
+    const item = NOW_PLAYING_VIEWS.has(document.body.dataset.profileView || "overview") ? nowPlayingItem(payload, nowPicked) : null;
     heroLiveItem = item;
+    renderNowNav(payload, item);
     renderHeroMedia();
     if (!item) {
+      setNowRoutesOpen(false);
       hero.classList.remove("is-playing");
       layer.style.backgroundImage = "";
       const posterNode = $("#profile-now-poster");
@@ -2283,11 +2409,23 @@
       posterNode.src = posterUrl;
     }
     $("#profile-now-title").textContent = titleOf(item);
-    renderNowRoute(item);
-    $("#profile-now-meta").textContent = [
-      visibleProviderLabel(providerOf(item)),
-      episodeOf(item) || yearOf(item),
-    ].filter(Boolean).join(" - ");
+    const routes = nowRouteSummary(item);
+    const metaText = $("#profile-now-meta [data-now-text]");
+    const routeButton = $("#profile-now-routes");
+    if (routes) {
+      const providerNode = $("#profile-now-provider");
+      if (providerNode) { providerNode.innerHTML = ""; providerNode.hidden = true; }
+      metaText.textContent = episodeOf(item) || yearOf(item);
+      routeButton.querySelector("[data-now-routes-text]").textContent = routes.text;
+      routeButton.title = routes.title;
+      routeButton.setAttribute("aria-label", T("library.card.showAllRoutes", { count: nowAllRoutes(payload).length }));
+      routeButton.hidden = false;
+    } else {
+      renderNowRoute(item);
+      metaText.textContent = [visibleProviderLabel(providerOf(item)), episodeOf(item) || yearOf(item)].filter(Boolean).join(" - ");
+      routeButton.hidden = true;
+    }
+    renderNowRouteList(payload, item);
     const pct = item._pct;
     $("#profile-now-fill").style.width = `${pct}%`;
     $("#profile-now-pct").textContent = pct ? `${Math.round(pct)}%` : "";
@@ -2394,10 +2532,16 @@
     const limit = mobilePaging.matches ? 3 : 4;
     const paused = new Set(progressItems.map((item) => String(tmdbId(item) || "")).filter(Boolean));
     const day = (value) => String(value || "").slice(0, 10);
+    const stalledBefore = Date.now() - 180 * 86400000;
+    const rank = (row) => {
+      const last = Date.parse(row.date || "");
+      if (Number.isFinite(last) && last < stalledBefore) return 2;
+      return day(row.date) && row.air_date && day(row.air_date) > day(row.date) ? 0 : 1;
+    };
     const upNext = hubUpNext
       .filter((row) => !paused.has(String(row.show_ids?.tmdb || "")) && row.cw_note?.status !== "on_hold")
-      .map((row, index) => ({ row, index, fresh: !!day(row.date) && !!row.air_date && day(row.air_date) > day(row.date) }))
-      .sort((a, b) => Number(b.fresh) - Number(a.fresh) || a.index - b.index)
+      .map((row, index) => ({ row, index, rank: rank(row) }))
+      .sort((a, b) => a.rank - b.rank || a.index - b.index)
       .slice(0, limit)
       .map(({ row }) => row);
     const progressHost = $("#profile-progress");
@@ -2410,10 +2554,52 @@
 
   let airingRequest = 0;
   let airingSignature = "";
+  let airingPremieres = [];
   const airingDay = () => {
     const day = new Date();
     return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
   };
+
+  function renderPremieres(rows) {
+    const button = $("#profile-airing-premieres");
+    airingPremieres = Array.isArray(rows) ? rows : [];
+    if (!button) return;
+    const label = T("profile.airing.premieres", { count: airingPremieres.length });
+    button.hidden = !airingPremieres.length;
+    button.dataset.count = String(airingPremieres.length);
+    button.setAttribute("aria-label", label);
+    button.lastElementChild.textContent = label;
+  }
+
+  function showCalendarDay(iso) {
+    const host = $("#profile-airing-days");
+    const node = host?.querySelector(`[data-calendar-date="${CSS.escape(iso)}"]`);
+    if (!node) return;
+    host.scrollTo({left:host.scrollLeft + node.getBoundingClientRect().left - host.getBoundingClientRect().left, behavior:matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"});
+    node.querySelector("[data-airing-key]")?.focus({preventScroll:true});
+  }
+
+  function airingWhen(iso) {
+    const start = new Date(`${airingDay()}T12:00:00`);
+    const date = new Date(`${iso}T12:00:00`);
+    const offset = Math.round((date - start) / 86400000);
+    const when = offset <= 0 ? T("common.time.today") : offset === 1 ? T("common.time.tomorrow") : T("profile.airing.inDays", { count: offset });
+    const shown = date.toLocaleDateString((window.CW?.I18n || window.__cwI18n)?.locale, { weekday:"short", day:"numeric", month:"short", ...(date.getFullYear() !== start.getFullYear() ? { year:"numeric" } : {}) });
+    return { offset, when, shown };
+  }
+
+  function openPremieres(anchor) {
+    openCardActions(anchor, airingPremieres.map((row) => {
+      const { offset, when, shown } = airingWhen(row.air_date);
+      const tmdb = row.show_ids?.tmdb;
+      const inCalendar = offset < 30;
+      return {
+        label: `${row.title} · ${T("common.media.seasonN", { n: String(row.season) })} · ${shown} · ${when}`,
+        icon: inCalendar ? "calendar_month" : "info",
+        run: () => inCalendar ? showCalendarDay(row.air_date) : openMediaItem(overlayItem({ type:"show", tmdb, ids:{ tmdb }, title:row.title, year:row.year })),
+      };
+    }), { title: T("profile.airing.premieresTitle") });
+  }
 
   function renderAiring(data = {}, day = airingDay()) {
     const host = $("#profile-airing-days");
@@ -2425,6 +2611,7 @@
     hubSeasons = seasons;
     hubUpNext = upNext;
     if ((seasonsChanged || upNextChanged) && hubProgressItems) renderProgressItems(hubProgressItems);
+    renderPremieres(data.premieres);
     const signature = JSON.stringify([profileCacheKey("airing"), day, data.airing || [], data.metadata_available, data.unavailable]);
     if (signature === airingSignature) return;
     airingSignature = signature;
@@ -2567,7 +2754,7 @@
       api(`/api/dashboard/widgets?${widgetParams.toString()}`).then(value => {
         if (!value?.not_modified) update("widgets", value);
       }),
-      api(`/api/state/wall?limit=${mobilePaging.matches ? 10 : 8}&hub=1`).then(value => update("wall", value)),
+      hubHidden.has("watchlist") ? Promise.resolve(update("wall", {items:[]})) : api(`/api/state/wall?limit=${mobilePaging.matches ? 10 : 8}&hub=1`).then(value => update("wall", value)),
       api("/api/status").then(value => update("status", value)),
       refreshOverviewProgress(current, update, force),
     ]);
@@ -2575,6 +2762,7 @@
   }
 
   async function refreshOverviewProgress(current, update, force = false) {
+    if (hubHidden.has("playback")) return void update("progress", {items:[]});
     const value = await api(`/api/playback_progress/items?page=1&page_size=${mobilePaging.matches ? 3 : 8}${force ? "&force_refresh=true" : ""}`);
     if (!current()) return;
     update("progress", value || {items:[]});
@@ -2650,6 +2838,8 @@
     months: [],
     type: "all",
     provider: "",
+    coverage: "all",
+    missing: "",
     search: "",
     sort: "collected_at",
     shelf: COLLECTION_SHELF_MODES.includes(collectionPrefs.shelf) ? collectionPrefs.shelf : "synced",
@@ -2859,6 +3049,9 @@
         page_size: "1",
         include_keys: "true",
       });
+      setCollectionCoverageParams(params);
+      if (collectionState.trackerStatus) params.set("tracker_status", collectionState.trackerStatus);
+      if (collectionState.trackerTag) params.set("tracker_tag", collectionState.trackerTag);
       try {
         const data = await api(`/api/profile/collection?${params.toString()}`);
         (Array.isArray(data.selection) ? data.selection : []).forEach((entry) => {
@@ -2874,6 +3067,7 @@
 
   async function fetchCollectionSelection(search = collectionState.search) {
     const params = new URLSearchParams({ type: collectionState.type, provider: collectionState.provider, search, sort: collectionState.sort, page: "1", page_size: "1", include_keys: "true" });
+    setCollectionCoverageParams(params);
     const data = await api(`/api/profile/collection?${params.toString()}`);
     return (Array.isArray(data.selection) ? data.selection : []).map(selectionFields);
   }
@@ -2882,6 +3076,7 @@
     if (!collectionSelectable() || !collectionState.selected.size || collectionState.shelf !== "synced") return;
     copyInQuickAdd({
       kind: "collection",
+      missing: collectionState.missing ? `${collectionState.missing.toUpperCase()}:default` : "",
       lookup: fetchCollectionSelection,
       selected: collectionState.selected,
       sync: syncCollectionSelection,
@@ -3165,6 +3360,39 @@
     select.innerHTML = options.join("");
     select.value = current;
     enhanceCollectionProviderSelect(select);
+  }
+
+  let collectionCoverageOptions = null;
+  function renderCollectionCoverage() {
+    const select = $("#profile-collection-coverage");
+    if (!select) return;
+    collectionCoverageOptions ??= select.innerHTML;
+    const available = collectionState.partial != null;
+    select.hidden = !available;
+    select.closest(".cw-hub-field")?.toggleAttribute("hidden", !available);
+    if (!available) Object.assign(collectionState, { coverage: "all", missing: "" });
+    const rows = available ? collectionState.accounts.filter((row) => Number(row?.missing) > 0 || String(row?.provider || "").toLowerCase() === collectionState.missing) : [];
+    if (collectionState.missing && !rows.some((row) => String(row?.provider || "").toLowerCase() === collectionState.missing)) collectionState.missing = "";
+    const html = collectionCoverageOptions + rows.map((row) => {
+      const key = String(row.provider || "").toLowerCase();
+      return `<option value="${esc(`missing:${key}`)}" data-provider="${esc(key)}">${esc(T("profile.side.missingOn", { name: visibleProviderLabel(key) || key.toUpperCase() }))} (${esc(numberFmt.format(Number(row.missing) || 0))})</option>`;
+    }).join("");
+    if (select.dataset.signature !== html) {
+      select.dataset.signature = html;
+      select.innerHTML = html;
+    }
+    select.value = collectionState.missing ? `missing:${collectionState.missing}` : collectionState.coverage;
+    if (typeof window.CW?.IconSelect?.enhance !== "function") return;
+    const icons = { all: "filter_list", partial: "sync_problem", full: "done_all" };
+    window.CW.IconSelect.enhance(select, {
+      className: "cw-profile-collection-select",
+      menuClassName: "cw-profile-collection-menu",
+      menuMinWidth: 230,
+      getOptionData: (value, option) => {
+        const logo = option?.dataset?.provider ? providerLogLogo(option.dataset.provider) : "";
+        return { label: option?.textContent?.trim() || T("profile.coverage.label"), icons: [logo ? { src: logo, alt: "" } : { symbol: icons[value] || "filter_list" }] };
+      },
+    });
   }
 
   function enhanceCollectionProviderSelect(select = $("#profile-collection-provider")) {
@@ -3506,6 +3734,8 @@
     paintCollectionItems();
     renderCollectionPager(data);
     collectionState.accounts = Array.isArray(data.providers) ? data.providers : [];
+    collectionState.partial = data.partial == null ? null : Number(data.partial) || 0;
+    renderCollectionCoverage();
     hubSide()?.listChanged("collection");
     if (collectionState.search) pickHubSearch("collection", $("#profile-panel-collection"));
     $("#profile-panel-collection")?.dispatchEvent(new CustomEvent("cw:records-loaded"));
@@ -3519,8 +3749,13 @@
     });
   }
 
+  function setCollectionCoverageParams(params) {
+    if (collectionState.missing) params.set("missing", collectionState.missing);
+    else if (collectionState.coverage !== "all") params.set("coverage", collectionState.coverage);
+  }
+
   function clearCollectionFilters() {
-    Object.assign(collectionState, { type: "all", provider: "", sort: "collected_at", shelf: "synced", shelfFilter: "", trackerStatus: "", trackerTag: "" });
+    Object.assign(collectionState, { type: "all", provider: "", coverage: "all", missing: "", sort: "collected_at", shelf: "synced", shelfFilter: "", trackerStatus: "", trackerTag: "" });
     syncCollectionTrackerFilters();
     collectionState.selected.clear();
     for (const [id, value] of [["provider", ""], ["sort", "collected_at"]]) {
@@ -3539,8 +3774,14 @@
     return {
       accounts: collectionState.accounts.map((row) => {
         const value = String(row?.provider || "").toLowerCase();
-        return { provider: value, label: visibleProviderLabel(value) || value.toUpperCase(), count: Number(row?.count) || 0, value, active: collectionState.provider === value };
+        return {
+          provider: value, label: visibleProviderLabel(value) || value.toUpperCase(), count: Number(row?.count) || 0, value, active: collectionState.provider === value,
+          missing: row?.missing, missingValue: value, missingActive: collectionState.missing === value,
+        };
       }),
+      attention: collectionState.partial == null ? [] : [
+        { icon: "sync_problem", label: T("profile.records.coveragePartial"), count: collectionState.partial, filter: "coverage", value: "partial", active: !collectionState.missing && collectionState.coverage === "partial" },
+      ],
     };
   }
 
@@ -3594,8 +3835,11 @@
   }
 
   async function loadCollection({ reset = false, month = "", quiet = false } = {}) {
-    if (collectionState.loading) return;
-    const fields = ['type', 'provider', 'search', 'sort', 'shelf', 'shelfFilter', 'page'];
+    if (collectionState.loading) {
+      if (reset) collectionState.queued = true;
+      return;
+    }
+    const fields = ['type', 'provider', 'coverage', 'missing', 'search', 'sort', 'shelf', 'shelfFilter', 'page'];
     if (restoreMobileState('collection', collectionState, fields)) {
       reset = false;
       const search = $('#profile-collection-search');
@@ -3612,7 +3856,7 @@
     if (seeded) {
       const cleared = { type: "all", trackerStatus: "", trackerTag: "" };
       collectionState.linkHeld = holdPrefs(cleared, { type: collectionPrefs.type, trackerStatus: collectionPrefs.trackerStatus, trackerTag: collectionPrefs.trackerTag });
-      Object.assign(collectionState, { ...cleared, provider: "", search: seeded });
+      Object.assign(collectionState, { ...cleared, provider: "", coverage: "all", missing: "", search: seeded });
       const search = $('#profile-collection-search');
       if (search) search.value = seeded;
       reset = true;
@@ -3631,6 +3875,7 @@
       page: String(collectionState.page),
       page_size: String(collectionPageSize()),
     });
+    setCollectionCoverageParams(params);
     if (collectionState.shelf !== "synced") params.set("shelf", collectionState.shelf);
     if (collectionState.shelf !== "synced" && collectionState.shelfFilter) params.set("shelf_filter", collectionState.shelfFilter);
     if (collectionState.trackerStatus) params.set("tracker_status", collectionState.trackerStatus);
@@ -3667,10 +3912,12 @@
       toast(e.message || T("profile.collection.loadFailedToast"), true);
     } finally {
       collectionState.loading = false;
+      const queued = collectionState.queued;
+      collectionState.queued = false;
       if (Number(params.get("page_size")) !== collectionPageSize()) {
         collectionState.loaded = false;
         if ($("#profile-panel-collection")?.classList.contains("active")) void loadCollection({reset:true});
-      }
+      } else if (queued && $("#profile-panel-collection")?.classList.contains("active")) void loadCollection({reset:true});
     }
   }
 
@@ -3702,12 +3949,26 @@
       item: (key) => collectionState.items.find((row) => String(row?.key || "") === key),
       model: collectionSideModel,
       filter: (kind, value) => {
-        if (kind !== "provider") return;
-        collectionState.provider = value;
-        const select = $("#profile-collection-provider");
-        if (select) select.value = value;
-        enhanceCollectionProviderSelect(select);
+        if (kind === "missing") Object.assign(collectionState, { missing: value, coverage: "all" });
+        else if (kind === "coverage") Object.assign(collectionState, { coverage: value || "all", missing: "" });
+        else if (kind === "provider") {
+          collectionState.provider = value;
+          const select = $("#profile-collection-provider");
+          if (select) select.value = value;
+          enhanceCollectionProviderSelect(select);
+        } else return;
         void loadCollection({ reset: true });
+      },
+      canCopy: () => collectionSelectable() && collectionState.shelf === "synced",
+      copyMissing: async (value) => {
+        if (!collectionSelectable() || collectionState.shelf !== "synced" || !value) return;
+        if (collectionState.missing !== value) {
+          Object.assign(collectionState, { missing: value, coverage: "all" });
+          void loadCollection({ reset: true });
+        }
+        collectionState.selected.clear();
+        await selectCollection("all");
+        copyCollectionSelection();
       },
       reload: () => loadCollection({ quiet: true }),
     });
@@ -3844,6 +4105,11 @@
     });
     $("#profile-collection-provider")?.addEventListener("change", (event) => {
       collectionState.provider = event.target?.value || "";
+      void loadCollection({ reset: true });
+    });
+    $("#profile-collection-coverage")?.addEventListener("change", (event) => {
+      const value = event.target?.value || "all";
+      Object.assign(collectionState, value.startsWith("missing:") ? { coverage: "all", missing: value.slice(8) } : { coverage: value, missing: "" });
       void loadCollection({ reset: true });
     });
     $("#profile-collection-sort")?.addEventListener("change", (event) => {
@@ -4432,6 +4698,70 @@
     });
   }
 
+  function applyHubTabs() {
+    const active = activeHubTab();
+    document.querySelectorAll(".cw-profile-tabs [data-profile-tab]").forEach((tab) => {
+      tab.hidden = hubHidden.has(tab.dataset.profileTab) && tab.dataset.profileTab !== active;
+    });
+    const layout = document.querySelector(".cw-hub-layout");
+    if (layout) layout.dataset.hubHidden = [...hubHidden].join(" ");
+  }
+
+  function renderHubTabChoices(hidden) {
+    const list = $("#profile-hubtabs-list");
+    if (!list) return;
+    list.innerHTML = [...document.querySelectorAll(".cw-profile-tabs [data-profile-tab]")].filter((tab) => tab.dataset.profileTab !== "overview").map((tab) => {
+      const key = tab.dataset.profileTab;
+      const label = tab.querySelector("[data-tab-label]")?.textContent.trim() || key;
+      const icon = tab.querySelector(".material-symbols-rounded")?.textContent.trim() || "tab";
+      return `<label class="pf-option"><input type="checkbox" data-hub-tab-choice="${esc(key)}"${hidden.has(key) ? "" : " checked"}><span class="material-symbols-rounded" aria-hidden="true">${esc(icon)}</span><span>${esc(label)}</span></label>`;
+    }).join("");
+  }
+
+  function openHubTabs() {
+    const dialog = $("#profile-hubtabs-dialog");
+    if (!dialog) return;
+    $("#profile-hubtabs-error").textContent = "";
+    renderHubTabChoices(hubHidden);
+    if (!dialog.open && !window.CW?.MobileUI?.openDialog(dialog)) dialog.showModal();
+    $("#profile-hubtabs-title")?.focus({ preventScroll: true });
+  }
+
+  async function saveHubTabs(event) {
+    event.preventDefault();
+    const dialog = $("#profile-hubtabs-dialog");
+    const submit = dialog.querySelector('[type="submit"]');
+    const hidden = [...dialog.querySelectorAll("input[data-hub-tab-choice]")].filter((input) => !input.checked).map((input) => input.dataset.hubTabChoice);
+    submit.disabled = true;
+    try {
+      const data = await post("/api/profile", { preferences: { hub_hidden: hidden } });
+      const before = hubHidden;
+      hubHidden = new Set(Array.isArray(data?.user?.preferences?.hub_hidden) ? data.user.preferences.hub_hidden : hidden);
+      if (profile && data?.user?.preferences) profile.preferences = data.user.preferences;
+      dialog.close();
+      applyHubTabs();
+      toast(T("profile.hubTabs.saved"));
+      if (["playback", "watchlist"].some((key) => before.has(key) && !hubHidden.has(key))) void loadOverview().catch(() => {});
+      if (hubHidden.has(activeHubTab())) window.location.hash = "overview";
+    } catch (error) {
+      $("#profile-hubtabs-error").textContent = error?.message || T("common.status.failed");
+    } finally {
+      submit.disabled = false;
+    }
+  }
+
+  function wireHubTabs() {
+    const dialog = $("#profile-hubtabs-dialog");
+    const chooser = document.querySelector("[data-hub-tabs-choose]");
+    if (!dialog || !chooser) return;
+    dialog.querySelector("form")?.addEventListener("submit", (event) => void saveHubTabs(event));
+    dialog.addEventListener("click", (event) => {
+      if (event.target?.closest?.("[data-hubtabs-cancel]")) dialog.close();
+      if (event.target?.closest?.("[data-hubtabs-reset]")) renderHubTabChoices(new Set());
+    });
+    chooser.addEventListener("click", openHubTabs);
+  }
+
   async function bulkTrackerStatus(source, status) {
     const items = source.entries();
     if (!items.length || !cwTracker) return;
@@ -4735,6 +5065,13 @@
     return year && month ? timelineFormatter({ month: "long", year: "numeric", timeZone: "UTC" })(Date.UTC(year, month - 1, 1) / 1000) : key;
   };
   const reviewIcon = (name, cls = "") => `<span class="material-symbols-rounded${cls ? ` ${cls}` : ""}" aria-hidden="true">${esc(name)}</span>`;
+  const reviewCovers = (rows) => [...new Set((Array.isArray(rows) ? rows : []).map((row) => {
+    const id = /^\d+$/.test(String(row?.tmdb || "")) ? String(row.tmdb) : "";
+    const kind = row?.type === "movie" ? "movie" : "tv";
+    const cached = /^https:\/\/image\.tmdb\.org\/t\/p\//.test(row?.poster || "") ? row.poster.replace(/\/t\/p\/[^/]+\//, "/t/p/w342/") : "";
+    const chosen = id && new URLSearchParams((window.CW?.ArtChoice?.param?.(kind, id) || "").slice(1)).get("ov");
+    return cached && !chosen ? cached : id ? poster({ type: row.type, ids: { tmdb: id }, title: row.title, year: row.year }, "w342") : "";
+  }).filter(Boolean))].slice(0, 3);
 
   async function loadHubReviews() {
     if (!$("#profile-review")) return;
@@ -4761,10 +5098,11 @@
     const year = instance && /^\d{4}$/.test(data.wrapped?.year || "") && data.wrapped.year > dismissedReview(true, instance) ? data.wrapped.year : "";
     let html = "";
     if (year) {
-      const posters = (data.wrapped.posters || []).filter((url) => /^https:\/\/image\.tmdb\.org\/t\/p\//.test(url)).slice(0, 3);
+      const posters = reviewCovers(data.wrapped.titles);
       html = `<div class="trk-wrapped-banner"><button type="button" class="trk-wrapped-entry" data-hub-wrapped="${esc(year)}"><span class="trk-wrapped-art" aria-hidden="true">${posters.map((url) => `<img src="${esc(url)}" alt="" loading="lazy" decoding="async">`).join("")}</span><span class="trk-wrapped-copy"><small>${TH("tracker.ui.presents")}</small><strong>${TH("tracker.ui.yourYear", { year })} <em>${TH("tracker.ui.wrapped")}</em></strong><span>${TH("tracker.ui.unwrapYear")} ${reviewIcon("arrow_forward")}</span></span>${reviewIcon("celebration", "trk-wrapped-spark")}</button><button type="button" class="trk-month-dismiss" data-hub-wrapped-dismiss="${esc(year)}" title="${TH("tracker.ui.dismissWrapped")}" aria-label="${TH("tracker.ui.dismissWrapped")}">${reviewIcon("close")}</button></div>`;
     } else if (month) {
-      const recent = (overviewPayload?.widgets?.recent_history?.items || []).map((item) => poster(item, "w342")).filter((src) => src && !src.includes("placeholder")).slice(0, 3);
+      const reviewed = reviewCovers(data.month_titles);
+      const recent = [...new Set(reviewed.length ? reviewed : (overviewPayload?.widgets?.recent_history?.items || []).map((item) => poster(item, "w342")).filter((src) => src && !src.includes("placeholder")))].slice(0, 3);
       html = `<div class="trk-month-banner"><button type="button" class="trk-month-entry" data-hub-month="${esc(month)}"><span class="trk-month-decoration" aria-hidden="true"></span><span class="trk-month-entry-art" aria-hidden="true">${recent.map((src) => `<img src="${esc(src)}" alt="" loading="lazy" decoding="async">`).join("")}</span><span class="trk-month-entry-copy"><small>${cwMark()}${TH("tracker.ui.monthInReview")}</small><strong>${esc(reviewMonthName(month))}</strong><span>${TH("tracker.ui.exploreMonth")}${reviewIcon("arrow_forward")}</span></span>${reviewIcon("auto_awesome", "trk-month-entry-spark")}</button><button type="button" class="trk-month-dismiss" data-hub-month-dismiss="${esc(month)}" title="${TH("tracker.ui.dismissMonth")}" aria-label="${TH("tracker.ui.dismissMonth")}">${reviewIcon("close")}</button></div>`;
     }
     host.hidden = !html;
@@ -5560,9 +5898,13 @@
     return withTrackerEntries(entries, item, anchor, options.reload);
   }
 
+  function compareEntry(card) {
+    return hubSide()?.canCompare?.(card) ? [{ label: T("profile.side.compare"), icon: "compare_arrows", run: () => hubSide()?.compare(card) }] : [];
+  }
+
   function hubCardBaseEntries(kind, item, card, { reload, manage = null, anchor = null } = {}) {
     const media = posterItems.get(card?.querySelector("[data-profile-poster-key]")?.dataset.profilePosterKey || "");
-    const entries = [{ label: T("profile.cards.viewDetails"), icon: "info", run: () => openCardDetails(card) }];
+    const entries = [{ label: T("profile.cards.viewDetails"), icon: "info", run: () => openCardDetails(card) }, ...compareEntry(card)];
     const actions = canWriteRecords() && window.CW?.ItemActions?.canWrite?.() ? window.CW.ItemActions : null;
     if (!actions?.openHistory || !item || !media) return entries;
     if (!media.tmdb) {
@@ -7896,7 +8238,7 @@
 
     function openActions(anchor, item, openDetails) {
       if (!item || state.pendingAction) return;
-      const entries = [{ label: T("profile.cards.viewDetails"), icon: "info", run: openDetails }];
+      const entries = [{ label: T("profile.cards.viewDetails"), icon: "info", run: openDetails }, ...compareEntry(anchor?.closest?.("article[data-playback-key]"))];
       if (canAct()) {
         for (const [action, icon, label] of [["update_progress", "edit", T("profile.playback.edit")], ["mark_watched", "check_circle", T("profile.playback.markWatchedTitle")], ["remove_progress", "delete", T("profile.playback.removeResume")]]) {
           if (item[CAPABILITY[action]]) entries.push({ label, icon, danger: action === "remove_progress", attrs: ` data-playback-action="${action}"`, run: () => runAction(action, [item]) });
@@ -8247,11 +8589,18 @@
       return { ...raw, series, episode: following.episode, episode_title: following.title || "", air_date: following.air_date || raw.air_date, has_still: true, date: new Date().toISOString(), cw_advanced: true };
     }
 
-    function rows() {
-      const list = Array.isArray(state.data?.next) ? state.data.next.map(shownRow) : [];
+    function keep(row) {
       const needle = state.search.trim().toLowerCase();
-      return list.filter((row) => row.cw_note?.status !== "dropped" && (!needle || String(row.title || "").toLowerCase().includes(needle))
-        && (!state.account || (row.accounts || []).some((ref) => refKey(ref) === state.account)));
+      return row.cw_note?.status !== "dropped" && (!needle || String(row.title || "").toLowerCase().includes(needle))
+        && (!state.account || (row.accounts || []).some((ref) => refKey(ref) === state.account));
+    }
+
+    function rows() {
+      return (Array.isArray(state.data?.next) ? state.data.next.map(shownRow) : []).filter(keep);
+    }
+
+    function returningRows() {
+      return (Array.isArray(state.data?.returning) ? state.data.returning : []).filter(keep);
     }
 
     function runtimeOf(row) {
@@ -8447,9 +8796,41 @@
       </article>`;
     }
 
+    function returningRow(row, index, lead) {
+      const tmdb = tmdbOf(row);
+      const title = row.title || T("common.media.untitled");
+      const episode = Number(row.episode) > 0;
+      const premiere = !episode || Number(row.episode) === 1;
+      const label = episode ? code(row.season, row.episode) : T("common.media.seasonN", { n: String(row.season) });
+      const named = row.episode_title && !new RegExp(`^\\p{L}+\\s*${Number(row.episode) || 0}$`, "u").test(row.episode_title.trim()) ? row.episode_title : "";
+      const kind = premiere ? T("profile.upNext.returning.premiere", { season: row.season }) : T("profile.upNext.returning.episode");
+      const { offset, when, shown } = airingWhen(row.air_date);
+      const day = new Date(`${row.air_date}T12:00:00`);
+      const locale = (window.CW?.I18n || window.__cwI18n)?.locale;
+      const wait = Math.max(0.04, Math.min(1, 1 - Math.log1p(Math.max(0, offset)) / Math.log1p(365)));
+      const count = offset > 0 ? `<strong>${esc(numberFmt.format(offset))}</strong><small>${esc(T("profile.upNext.returning.days", { count: offset }))}</small>` : `<strong class="is-word">${esc(T("common.time.today"))}</strong>`;
+      const art = stillUrl(tmdb, row.season, row.episode, false);
+      const logo = logoUrl(tmdb);
+      const key = storePosterItem({ ...row, type: "show", tmdb, ids: { tmdb }, episode_label: episode ? label : "", detail_view: episode ? { season: row.season, episode: row.episode } : { season: row.season } });
+      return `<article class="cw-un-back${lead ? " is-lead" : ""}" data-upnext-key="${esc(tmdb)}" data-upnext-group="returning" style="--i:${index};--wait:${wait.toFixed(3)}">
+        <button class="cw-un-art cw-un-back-art${clearLogoLook(logo) ? " has-logo" : ""}" type="button" data-profile-poster-key="${esc(key)}" aria-label="${esc(`${T("profile.upNext.openEpisode", { title, code: label })}, ${shown}, ${when}`)}">
+          <img class="cw-un-still" data-src="${esc(art)}" alt="" decoding="async" onerror="this.onerror=null;this.remove()">
+          <span class="cw-un-back-page" aria-hidden="true"><small>${esc(day.toLocaleDateString(locale, { month: "short" }))}</small><strong>${esc(String(day.getDate()))}</strong><small>${esc(day.toLocaleDateString(locale, { weekday: "short" }))}</small></span>
+          <span class="cw-un-back-ring" aria-hidden="true"><svg viewBox="0 0 64 64"><circle class="cw-un-back-track" cx="32" cy="32" r="28"/><circle class="cw-un-back-value" cx="32" cy="32" r="28"/></svg><span>${count}</span></span>
+          <span class="cw-un-copy">
+            ${lead ? `<span class="cw-un-back-eyebrow">${esc(T("profile.upNext.returning.first"))}</span>` : ""}
+            <span class="cw-un-logo"><img data-src="${esc(logo)}"${clearLogoAttrs(logo)} alt="" decoding="async" onload="this.closest('.cw-un-art').classList.add('has-logo')" onerror="this.closest('.cw-un-art')?.classList.remove('has-logo');this.remove()"><strong>${esc(title)}</strong></span>
+            <span class="cw-un-back-kind">${esc(kind)}</span>
+            <span class="cw-un-episode">${esc([label, named].filter(Boolean).join(" · "))}</span>
+          </span>
+        </button>
+        <div class="cw-un-back-foot"><span class="cw-un-back-when">${esc(shown)}</span>${chips(row)}</div>
+      </article>`;
+    }
+
     function section(group, list, body, open = true) {
       if (!list.length) return "";
-      const head = `<span class="cw-un-group-title"><span class="material-symbols-rounded" aria-hidden="true">${{ new: "fiber_new", going: "play_circle", stalled: "hourglass_bottom", hold: "pause_circle", all: "queue_play_next" }[group]}</span><h3>${TH(`profile.upNext.groups.${group}`)}</h3><span class="cw-un-count">${esc(numberFmt.format(list.length))}</span></span><span class="cw-un-group-hint">${TH(`profile.upNext.groups.${group}Hint`)}</span>`;
+      const head = `<span class="cw-un-group-title"><span class="material-symbols-rounded" aria-hidden="true">${{ new: "fiber_new", going: "play_circle", stalled: "hourglass_bottom", hold: "pause_circle", all: "queue_play_next", returning: "event_upcoming" }[group]}</span><h3>${TH(`profile.upNext.groups.${group}`)}</h3><span class="cw-un-count">${esc(numberFmt.format(list.length))}</span></span><span class="cw-un-group-hint">${TH(`profile.upNext.groups.${group}Hint`)}</span>`;
       if (group === "hold") return `<details class="cw-un-group" data-upnext-section="${group}"${open ? " open" : ""}><summary class="cw-un-group-head">${head}</summary>${body}</details>`;
       return `<section class="cw-un-group" data-upnext-section="${group}"><div class="cw-un-group-head">${head}</div>${body}</section>`;
     }
@@ -8554,7 +8935,7 @@
       panel()?.querySelectorAll("[data-upnext-first],[data-upnext-shuffle]").forEach((button) => { button.disabled = !picked.length; });
     }
 
-    function renderMetrics(list) {
+    function renderMetrics(list, returning = []) {
       const host = q("metrics");
       if (!host) return;
       const episodes = list.reduce((sum, row) => sum + (Number(row.series?.left) || 0), 0);
@@ -8566,6 +8947,7 @@
         tile(numberFmt.format(fresh), T("profile.upNext.metrics.new")),
         tile(numberFmt.format(episodes), T("profile.upNext.metrics.episodes")),
         tile(minutes ? duration(minutes) : "—", T("profile.upNext.metrics.time")),
+        returning.length ? tile(numberFmt.format(returning.length), T("profile.upNext.metrics.returning")) : "",
       ].join("");
       if (host.innerHTML !== html) host.innerHTML = html;
       renderHubSummary();
@@ -8575,7 +8957,7 @@
       const select = q("account");
       if (!select) return;
       const counts = new Map();
-      for (const row of state.data?.next || []) for (const ref of timelineEndpoints(row.accounts || [])) counts.set(refKey(ref), { ref, count: (counts.get(refKey(ref))?.count || 0) + 1 });
+      for (const row of [...(state.data?.next || []), ...(state.data?.returning || [])]) for (const ref of timelineEndpoints(row.accounts || [])) counts.set(refKey(ref), { ref, count: (counts.get(refKey(ref))?.count || 0) + 1 });
       const options = [`<option value="">${TH("profile.records.allProviders")}</option>`].concat([...counts.values()]
         .sort((a, b) => accountName(a.ref).localeCompare(accountName(b.ref)))
         .map(({ ref }) => `<option value="${esc(refKey(ref))}" data-provider="${esc(ref.provider)}" data-label="${esc(accountName(ref))}">${esc(accountName(ref))}</option>`)).join("");
@@ -8594,13 +8976,14 @@
       const data = state.data;
       host.dataset.view = state.view;
       const list = rows();
-      renderMetrics(list);
+      const returning = returningRows();
+      renderMetrics(list, returning);
       const groups = { new: [], going: [], stalled: [], hold: [] };
       for (const row of sorted(list)) groups[groupOf(row)].push(row);
       renderPlanner(groups);
       timelineImages.release(host);
       for (const node of host.querySelectorAll("[data-profile-poster-key]")) posterItems.delete(node.dataset.profilePosterKey);
-      if (!list.length) {
+      if (!list.length && !returning.length) {
         const message = data?.metadata_available === false ? T("profile.airing.needsTmdb") : state.search || state.account ? T("profile.upNext.noMatches") : T("profile.upNext.empty");
         host.innerHTML = empty(message, "queue_play_next");
         return;
@@ -8608,13 +8991,16 @@
       let index = 0;
       const next = () => index++;
       const seriesGrid = (rows, group) => `<div class="cw-un-series">${rows.map((row) => seriesRow(row, group || groupOf(row), next())).join("")}</div>`;
+      const comingBack = () => section("returning", returning, `<div class="cw-un-backs">${returning.map((row, position) => returningRow(row, next(), position === 0)).join("")}</div>`);
       const html = state.view === "runway"
         ? section("all", [...groups.new, ...groups.going, ...groups.stalled], seriesGrid([...groups.new, ...groups.going, ...groups.stalled]))
+          + comingBack()
           + section("hold", groups.hold, seriesGrid(groups.hold, "hold"), false)
         : section("new", groups.new, `<div class="cw-un-cards">${groups.new.map((row) => card(row, "new", next())).join("")}</div>`)
           + section("going", groups.going, `<div class="cw-un-cards">${groups.going.map((row) => card(row, "going", next())).join("")}</div>`)
-          + section("stalled", groups.stalled, `<div class="cw-un-rows">${groups.stalled.map((row) => stalledRow(row, next())).join("")}</div>`)
-          + section("hold", groups.hold, seriesGrid(groups.hold, "hold"), false);
+          + comingBack()
+          + section("hold", groups.hold, seriesGrid(groups.hold, "hold"), false)
+          + section("stalled", groups.stalled, `<div class="cw-un-rows">${groups.stalled.map((row) => stalledRow(row, next())).join("")}</div>`);
       host.classList.toggle("is-entering", enter);
       host.innerHTML = html;
       if (enter) window.setTimeout(() => host.classList.remove("is-entering"), 1400);
@@ -8667,7 +9053,7 @@
         const data = await api(`/api/profile/airing?day=${day}`);
         if (seq !== state.seq) return;
         const first = !state.painted;
-        const changed = JSON.stringify([data?.next, data?.seasons, data?.metadata_available]) !== JSON.stringify([state.data?.next, state.data?.seasons, state.data?.metadata_available]);
+        const changed = JSON.stringify([data?.next, data?.returning, data?.seasons, data?.metadata_available]) !== JSON.stringify([state.data?.next, state.data?.returning, state.data?.seasons, state.data?.metadata_available]);
         state.data = data;
         state.loaded = true;
         noteTracker(data);
@@ -8862,7 +9248,7 @@
         if (!viewAs) key = window.localStorage?.getItem(lastTabKey()) || "";
       } catch {}
     }
-    if (!keys.includes(key)) return;
+    if (!keys.includes(key) || (!hash && hubHidden.has(key))) return;
     const btn = document.querySelector(`[data-profile-tab="${key}"]`);
     const panel = document.getElementById(`profile-panel-${key}`);
     if (!btn || !panel) return;
@@ -8873,6 +9259,33 @@
 
   function wireTabs() {
     const tabs = document.querySelector('.cw-profile-tabs');
+    const tabbar = document.querySelector('.cw-hub-tabbar');
+    const tabbarEnd = document.querySelector('[data-hub-tabbar-end]');
+    const heroBrand = document.querySelector('.cw-media-hero-brand');
+    const placeTabbarEnd = () => {
+      if (!tabbar || !tabbarEnd || !heroBrand) return;
+      if (mobilePaging.matches) {
+        if (heroBrand.nextElementSibling !== tabbarEnd) heroBrand.after(tabbarEnd);
+      } else if (tabbarEnd.parentElement !== tabbar) tabbar.append(tabbarEnd);
+    };
+    const markMoreTabs = () => {
+      if (!tabs) return;
+      const room = tabs.scrollWidth - tabs.clientWidth;
+      const left = Math.abs(tabs.scrollLeft);
+      const before = left > 2;
+      const after = left < room - 2;
+      const more = before && after ? 'both' : before ? 'start' : after ? 'end' : '';
+      if (more) tabs.dataset.more = more;
+      else delete tabs.dataset.more;
+    };
+    placeTabbarEnd();
+    mobilePaging.addEventListener('change', placeTabbarEnd);
+    if (tabs) {
+      tabs.addEventListener('scroll', markMoreTabs, {passive:true});
+      const watchTabs = new ResizeObserver(markMoreTabs);
+      watchTabs.observe(tabs);
+      tabs.querySelectorAll('[data-profile-tab]').forEach((btn) => watchTabs.observe(btn));
+    }
     const mobileUI = window.CW?.MobileUI;
     let currentTab = '';
     let restoring = false;
@@ -8907,12 +9320,18 @@
       document.querySelectorAll("[data-profile-tab]").forEach((tab) => tab.classList.toggle("active", tab === btn));
       document.querySelectorAll(".cw-profile-panel").forEach((panel) => panel.classList.toggle("active", panel.id === `profile-panel-${key}`));
       document.body.dataset.profileView = key;
+      applyHubTabs();
       if (!viewingAs()) {
         try { window.localStorage?.setItem(lastTabKey(), key); } catch {}
       }
       renderNowPlaying(nowPlayingPayload);
       renderHubSummary();
-      if (mobilePaging.matches && tabs) tabs.scrollLeft = Math.max(0, btn.offsetLeft - tabs.offsetLeft - 12);
+      if (mobilePaging.matches && tabs) {
+        const box = tabs.getBoundingClientRect();
+        const spot = btn.getBoundingClientRect();
+        tabs.scrollLeft = Math.max(0, tabs.scrollLeft + spot.left - box.left - (box.width - spot.width) / 2);
+      }
+      markMoreTabs();
       if (key === "overview") {
         $("#profile-hero > [data-view-status]")?.remove();
         if (!overviewPayload || overviewPagingDirty || Date.now() - overviewStartedAt >= HUB_REFRESH_MS) void loadProfileActivity({preserve:true}).catch(() => {});
@@ -8948,7 +9367,7 @@
     if (!window.location.hash && !viewingAs()) {
       try { saved = window.localStorage?.getItem(lastTabKey()) || ""; } catch {}
     }
-    if (saved && saved !== "overview" && document.querySelector(`[data-profile-tab="${CSS.escape(saved)}"]`)) {
+    if (saved && saved !== "overview" && !hubHidden.has(saved) && document.querySelector(`[data-profile-tab="${CSS.escape(saved)}"]`)) {
       window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}#${saved}`);
     } else saved = "";
     if (!selectTab(initial || saved || "overview", { fromHash: true })) selectTab("overview", { fromHash: true });
@@ -10343,9 +10762,10 @@
     function periodTitle(period) {
       if (period.kind === "year") return { title: period.start.slice(0, 4), sub: "" };
       if (period.kind === "month") return { title: dayLabel(period.start, { month: "long", year: "numeric" }), sub: "" };
-      const sameYear = period.start.slice(0, 4) === period.end.slice(0, 4);
-      const range = `${dayLabel(period.start, { day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }) })} – ${dayLabel(period.end, { day: "numeric", month: "short", year: "numeric" })}`;
-      return period.end === period.today ? { title: T("profile.journal.periodLastWeek"), sub: range } : { title: range, sub: "" };
+      const short = (day) => dayLabel(day, { day: "numeric", month: "short" });
+      const range = `${short(period.start)} – ${short(period.end)}`;
+      const years = [...new Set([period.start, period.end].map((day) => dayLabel(day, { year: "numeric" })))].join(" – ");
+      return period.end === period.today ? { title: T("profile.journal.periodLastWeek"), sub: `${range} · ${years}` } : { title: range, sub: years };
     }
 
     function bucketLabel(period, key) {
@@ -10654,6 +11074,559 @@
     await createHistoryPage().init();
   }
 
+  function createCalendarPage() {
+    const feed = $("#my-calendar-feed");
+    const rail = $("#my-calendar-rail");
+    const notice = $("#my-calendar-notice");
+    const VIEW_KEY = "cw.calendar.view";
+    const firstDay = (() => {
+      try {
+        const info = new Intl.Locale((window.CW?.I18n || window.__cwI18n)?.locale || navigator.language || "en");
+        const week = typeof info.getWeekInfo === "function" ? info.getWeekInfo() : info.weekInfo;
+        const day = Number(week?.firstDay);
+        return day >= 1 && day <= 7 ? day % 7 : 1;
+      } catch {
+        return 1;
+      }
+    })();
+    const savedView = (() => { try { return localStorage.getItem(VIEW_KEY) === "month" ? "month" : "week"; } catch { return "week"; } })();
+    const state = { view: savedView, anchor: airingDay(), today: airingDay(), filter: "all", data: null, entries: [], byDay: new Map(), seq: 0 };
+    const icon = (name) => `<span class="material-symbols-rounded" aria-hidden="true">${esc(name)}</span>`;
+    const reduced = () => window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    const toDate = (iso) => new Date(`${iso}T12:00:00Z`);
+    const isoOf = (date) => date.toISOString().slice(0, 10);
+    const addDays = (iso, count) => {
+      const date = toDate(iso);
+      date.setUTCDate(date.getUTCDate() + count);
+      return isoOf(date);
+    };
+    const dayLabel = (iso, options) => profileDateTime.format(toDate(iso), { timeZone: "UTC", ...options });
+    const offset = (iso) => Math.round((toDate(iso) - toDate(state.today)) / 86400000);
+    const nearName = (iso) => ({ 0: T("common.time.today"), 1: T("common.time.tomorrow"), [-1]: T("common.time.yesterday") })[offset(iso)] || "";
+    const weekStart = (iso) => addDays(iso, -((toDate(iso).getUTCDay() - firstDay + 7) % 7));
+    const matches = (entry) => state.filter === "premieres" ? entry.premiere : state.filter === "finales" ? entry.finale : true;
+
+    function range(view = state.view, anchor = state.anchor) {
+      if (view === "week") {
+        const start = weekStart(anchor);
+        return { start, end: addDays(start, 6) };
+      }
+      const start = `${anchor.slice(0, 7)}-01`;
+      const next = toDate(start);
+      next.setUTCMonth(next.getUTCMonth() + 1);
+      return { start, end: addDays(isoOf(next), -1) };
+    }
+
+    function daysOf({ start, end }) {
+      const out = [];
+      for (let day = start; day <= end; day = addDays(day, 1)) out.push(day);
+      return out;
+    }
+
+    function buildEntries(data) {
+      const shows = new Map();
+      for (const row of ["airing", "next", "premieres", "returning"].flatMap((name) => (Array.isArray(data?.[name]) ? data[name] : []))) {
+        const tmdb = String(row?.show_ids?.tmdb || "");
+        if (tmdb && !shows.has(tmdb)) shows.set(tmdb, { title: String(row.title || ""), year: row.year || "" });
+      }
+      const entries = new Map();
+      const add = (entry) => {
+        const key = `${entry.tmdb}:${entry.season}:${entry.episode}`;
+        if (!entries.has(key)) entries.set(key, { premiere: entry.episode === 1, finale: false, binge: false, watched: false, runtime: null, episode_title: "", ...entry, key });
+      };
+      const seasons = data?.seasons && typeof data.seasons === "object" ? data.seasons : {};
+      for (const [id, progress] of Object.entries(seasons)) {
+        const [tmdb, number] = id.split(":");
+        const show = shows.get(tmdb);
+        const season = Number(number);
+        const episodes = Array.isArray(progress?.episodes) ? progress.episodes : [];
+        if (!show || !Number.isInteger(season) || !episodes.length) continue;
+        const started = episodes.some((ep) => ep.status === "watched");
+        for (const ep of episodes) {
+          const episode = Number(ep.episode);
+          if (!ep.air_date || !Number.isInteger(episode)) continue;
+          const finale = ep.finale === true;
+          add({ tmdb, season, episode, title: show.title, year: show.year, episode_title: String(ep.title || ""), air_date: ep.air_date, runtime: Number(ep.runtime) || null, watched: ep.status === "watched", finale, binge: finale && !started });
+        }
+      }
+      for (const row of ["airing", "premieres", "returning"].flatMap((name) => (Array.isArray(data?.[name]) ? data[name] : []))) {
+        const tmdb = String(row?.show_ids?.tmdb || "");
+        const season = Number(row?.season);
+        const episode = row?.episode == null ? 1 : Number(row.episode);
+        if (!tmdb || !row.air_date || !Number.isInteger(season) || !Number.isInteger(episode)) continue;
+        add({ tmdb, season, episode, title: shows.get(tmdb)?.title || String(row.title || ""), year: row.year || "", episode_title: String(row.episode_title || ""), air_date: row.air_date });
+      }
+      return [...entries.values()].sort((a, b) => a.air_date.localeCompare(b.air_date) || a.title.localeCompare(b.title) || a.season - b.season || a.episode - b.episode);
+    }
+
+    const itemOf = (entry) => ({
+      type: "episode", key: `tmdb:${entry.tmdb}:${entry.season}:${entry.episode}`, title: entry.title, series_title: entry.title, year: entry.year,
+      season: entry.season, episode: entry.episode, tmdb: entry.tmdb, ids: { tmdb: entry.tmdb }, show_ids: { tmdb: entry.tmdb },
+    });
+
+    function tags(entry) {
+      const out = [];
+      if (entry.premiere) out.push(["premiere", entry.season === 1 ? T("profile.calendar.seriesPremiere") : T("profile.calendar.premiere"), ""]);
+      if (entry.finale) out.push(["finale", T("profile.calendar.finale"), ""]);
+      if (entry.binge && entry.air_date <= state.today) out.push(["binge", T("profile.calendar.binge"), T("profile.calendar.bingeHint")]);
+      return out.map(([kind, label, tip]) => `<span class="cw-cal-tag" data-kind="${kind}"${tip ? ` title="${esc(tip)}"` : ""}>${kind === "binge" ? icon("playlist_play") : ""}${esc(label)}</span>`).join("");
+    }
+
+    function rowArt(entry, item) {
+      const still = watchlistPreviewArt(item, "w300");
+      if (!still) return mediaRowPoster(item);
+      const logo = entry.tmdb ? `<span class="cw-cal-logo"><img data-src="${esc(calendarArt(entry.tmdb, "logo", "w500"))}" alt="" decoding="async" onerror="this.parentNode.remove()"></span>` : "";
+      return `<img class="cw-cal-row-still" data-src="${esc(still)}" data-fallback="${esc(poster(item, "w342"))}" alt="" decoding="async" onerror="const f=this.dataset.fallback;this.dataset.fallback='';if(f){this.src=f;this.classList.remove('cw-cal-row-still')}else{this.onerror=null;this.src='/assets/img/placeholder_poster.svg?v=2'}">${logo}`;
+    }
+
+    function row(entry, index) {
+      const item = itemOf(entry);
+      const code = `S${timelinePad(entry.season)}E${timelinePad(entry.episode)}`;
+      const meta = [entry.episode_title, entry.runtime ? T("profile.calendar.minutes", { count: entry.runtime }) : ""].filter(Boolean).join(" · ");
+      const aired = entry.air_date <= state.today;
+      const near = nearName(entry.air_date);
+      const distance = offset(entry.air_date);
+      const when = near || (distance > 0 ? T("profile.airing.inDays", { count: distance }) : T("profile.calendar.daysAgo", { count: -distance }));
+      const status = entry.watched
+        ? `<span class="cw-cal-status is-watched">${icon("check_circle")}${esc(T("profile.media.watched"))}</span>`
+        : `<span class="cw-cal-status">${icon(aired ? "radio_button_unchecked" : "schedule")}${esc(T(aired ? "profile.calendar.notWatched" : "profile.calendar.upcoming"))}</span>`;
+      return `<div class="cw-journal-group"><article class="cw-hist-row cw-mrow cw-cal-row${entry.watched ? " is-watched" : ""}" data-calendar-key="${esc(entry.key)}" style="--cw-journal-i:${Math.min(index, 8)}">
+          ${mediaRowBackdrop(item)}
+          <button class="cw-hist-cell cw-hist-cell--art cw-tl-open" type="button" data-profile-poster-key="${esc(storePosterItem(item))}" aria-label="${esc(`${entry.title} ${code}`)}">${rowArt(entry, item)}</button>
+          <span class="cw-hist-cell cw-hist-cell--title"><span class="cw-tl-title-stack"><span class="cw-tl-title-line"><strong>${esc(entry.title)}</strong><span class="cw-collection-pill">${esc(code)}</span>${tags(entry)}</span>${meta ? `<span class="cw-mrow-meta">${esc(meta)}</span>` : ""}</span></span>
+          <span class="cw-hist-cell cw-hist-cell--when">${mediaRowLabel(T(aired ? "profile.calendar.aired" : "profile.calendar.airs"))}<strong>${esc(dayLabel(entry.air_date, { weekday: "short", day: "numeric", month: "short" }))}</strong><small>${esc(when)}</small></span>
+          <span class="cw-hist-cell cw-hist-cell--type"></span>
+          <span class="cw-hist-cell cw-hist-cell--where">${status}</span>
+        </article></div>`;
+    }
+
+    function dayBlock(day, entries) {
+      const near = nearName(day);
+      return `<div class="cw-journal-day cw-cal-day${day === state.today ? " is-today" : ""}" data-journal-day="${esc(day)}">
+          <div class="cw-journal-date"><small>${esc(dayLabel(day, { weekday: "short" }))}</small><strong>${esc(dayLabel(day, { day: "numeric" }))}</strong>${near ? `<span>${esc(near)}</span>` : ""}</div>
+          <div class="cw-journal-items">${entries.length ? entries.map(row).join("") : `<p class="cw-cal-empty">${esc(T("profile.calendar.noEpisodes"))}</p>`}</div>
+        </div>`;
+    }
+
+    function gapBlock(days) {
+      const label = (day) => dayLabel(day, { weekday: "short", day: "numeric" });
+      const span = days.length > 1 ? `${label(days[0])} – ${label(days.at(-1))}` : label(days[0]);
+      return `<div class="cw-journal-day cw-cal-day is-gap" data-journal-days="${esc(days.join(" "))}"><span class="cw-cal-gap-dot" aria-hidden="true"></span><p class="cw-cal-empty"><strong>${esc(span)}</strong> · ${esc(T("profile.calendar.noEpisodes"))}</p></div>`;
+    }
+
+    function weekFeed(days) {
+      const out = [];
+      let gap = [];
+      const flush = () => {
+        if (gap.length) out.push(gapBlock(gap));
+        gap = [];
+      };
+      for (const [day, entries] of days) {
+        if (!entries.length && day !== state.today) {
+          gap.push(day);
+          continue;
+        }
+        flush();
+        out.push(dayBlock(day, entries));
+      }
+      flush();
+      const total = days.reduce((sum, [, entries]) => sum + entries.length, 0);
+      const end = days.at(-1)[0];
+      if (total < 4 && end >= state.today) out.push(comingUp(end));
+      return out.join("");
+    }
+
+    function groupCode(group) {
+      const entry = group[0];
+      const numbers = group.map((row) => Number(row.episode)).sort((a, b) => a - b);
+      return group.length > 1
+        ? `S${timelinePad(entry.season)}E${timelinePad(numbers[0])}–E${timelinePad(numbers.at(-1))}`
+        : `S${timelinePad(entry.season)}E${timelinePad(entry.episode)}`;
+    }
+
+    function comingUp(end) {
+      const groups = [];
+      for (const day of [...state.byDay.keys()].filter((key) => key > end).sort()) {
+        for (const group of dayGroups((state.byDay.get(day) || []).filter(matches))) {
+          groups.push([day, group]);
+          if (groups.length >= 4) break;
+        }
+        if (groups.length >= 4) break;
+      }
+      if (!groups.length) return "";
+      const rows = groups.map(([day, group]) => {
+        const entry = group[0];
+        const when = nearName(day) || T("profile.airing.inDays", { count: offset(day) });
+        const detail = group.length > 1 ? T("profile.calendar.episodes", { count: group.length }) : entry.episode_title;
+        const marks = tags({ ...entry, premiere: group.some((row) => row.premiere), finale: group.some((row) => row.finale), binge: false });
+        return `<button class="cw-cal-next" type="button" data-calendar-week="${esc(day)}">
+            <img data-src="${esc(poster(itemOf(entry), "w185"))}" alt="" decoding="async" onerror="this.onerror=null;this.src='/assets/img/placeholder_poster.svg?v=2'">
+            <span class="cw-cal-next-text"><small>${esc(`${dayLabel(day, { weekday: "short", day: "numeric", month: "short" })} · ${when}`)}</small><strong>${esc(entry.title)}</strong><span>${esc([groupCode(group), detail].filter(Boolean).join(" · "))}</span></span>
+            ${marks ? `<span class="cw-cal-next-tags">${marks}</span>` : ""}
+          </button>`;
+      }).join("");
+      return `<section class="cw-cal-ahead" aria-labelledby="cw-cal-ahead-title"><h2 id="cw-cal-ahead-title">${esc(T("profile.calendar.comingUp"))}</h2><div class="cw-cal-ahead-list">${rows}</div></section>`;
+    }
+
+    const monthGrid = () => state.view === "month" && !mobilePaging.matches;
+
+    const calendarArt = (tmdb, kind, size) => `/art/tmdb/tv/${encodeURIComponent(tmdb)}?${kind === "logo" ? "" : "fallback=2&"}kind=${kind}&av=${encodeURIComponent(document.documentElement.dataset.cwArt || "t")}&size=${size}${window.CW?.ArtChoice?.param?.("tv", tmdb) || ""}`;
+
+    let periodArt = null;
+
+    function paintPeriodArt(card, url) {
+      if (!card || !url) {
+        if (periodArt) periodArt.dataset.url = "";
+        return;
+      }
+      if (!periodArt) {
+        periodArt = document.createElement("img");
+        periodArt.className = "cw-journal-period-art";
+        periodArt.alt = "";
+        periodArt.decoding = "async";
+        periodArt.setAttribute("aria-hidden", "true");
+      }
+      card.prepend(periodArt);
+      if (periodArt.dataset.url === url) return;
+      periodArt.dataset.url = url;
+      const show = (result) => {
+        if (periodArt.dataset.url !== url) return;
+        if (result === "failed") {
+          periodArt.classList.remove("is-ready");
+          periodArt.removeAttribute("src");
+          return;
+        }
+        periodArt.src = url;
+        periodArt.classList.add("is-ready");
+      };
+      if (window.CW?.HeroSwap) window.CW.HeroSwap.preload(url, 4000).then(show);
+      else show("ready");
+    }
+
+    function dayGroups(entries) {
+      const groups = new Map();
+      for (const entry of entries) {
+        const id = `${entry.tmdb}:${entry.season}`;
+        if (!groups.has(id)) groups.set(id, []);
+        groups.get(id).push(entry);
+      }
+      return [...groups.values()];
+    }
+
+    function chip(group, tile = "") {
+      const entry = group[0];
+      const item = itemOf(entry);
+      const code = groupCode(group);
+      const premiere = group.find((row) => row.premiere);
+      const marks = [
+        premiere ? ["celebration", premiere.season === 1 ? T("profile.calendar.seriesPremiere") : T("profile.calendar.premiere")] : null,
+        group.some((row) => row.finale) ? ["flag", T("profile.calendar.finale")] : null,
+        group.some((row) => row.binge && row.air_date <= state.today) ? ["playlist_play", T("profile.calendar.binge")] : null,
+        group.every((row) => row.watched) ? ["check_circle", T("profile.media.watched")] : null,
+      ].filter(Boolean);
+      const detail = group.length > 1 ? T("profile.calendar.episodes", { count: group.length }) : entry.episode_title;
+      const label = [entry.title, code, detail, ...marks.map(([, text]) => text)].filter(Boolean).join(" · ");
+      const watched = group.every((row) => row.watched);
+      const art = tile
+        ? `<img class="cw-cal-still" data-src="${esc(watchlistPreviewArt(item, tile === "solo" ? "w780" : "w300"))}" alt="" decoding="async" onerror="this.remove()">`
+        : `<img data-src="${esc(poster(item, "w185"))}" alt="" decoding="async" onerror="this.remove()">`;
+      const sub = tile !== "mini" && (tile === "solo" || group.length > 1) && detail ? `${code} · ${detail}` : code;
+      const name = tile && tile !== "mini" && entry.tmdb
+        ? `<span class="cw-cal-logo"><img data-src="${esc(calendarArt(entry.tmdb, "logo", "w500"))}" alt="" decoding="async" onload="this.closest('.cw-cal-chip').classList.add('has-logo')" onerror="this.closest('.cw-cal-chip')?.classList.remove('has-logo');this.remove()"><strong>${esc(entry.title)}</strong></span>`
+        : `<strong>${esc(entry.title)}</strong>`;
+      return `<button class="cw-cal-chip${tile ? ` is-tile is-${tile}` : ""}${group.length > 1 ? " is-drop" : ""}${watched ? " is-watched" : ""}" type="button" data-profile-poster-key="${esc(storePosterItem(item))}" title="${esc(label)}" aria-label="${esc(label)}">
+          ${art}
+          <span>${name}<small>${esc(sub)}</small></span>
+          ${marks.length ? `<i class="cw-cal-marks" aria-hidden="true">${marks.map(([name]) => `<span class="material-symbols-rounded" data-mark="${name}">${name}</span>`).join("")}</i>` : ""}
+        </button>`;
+    }
+
+    function todayHint(day) {
+      let entry = null;
+      for (const key of [...state.byDay.keys()].filter((value) => value > day).sort()) {
+        entry = (state.byDay.get(key) || []).find(matches);
+        if (entry) break;
+      }
+      if (!entry) return "";
+      const when = nearName(entry.air_date) || T("profile.airing.inDays", { count: offset(entry.air_date) });
+      return `<button class="cw-cal-hint" type="button" data-calendar-week="${esc(entry.air_date)}"><small>${esc(T("profile.calendar.next"))}</small><strong>${esc(entry.title)}</strong><small>${esc(when)}</small></button>`;
+    }
+
+    function monthBoard({ start, end }) {
+      const first = weekStart(start);
+      const last = addDays(weekStart(end), 6);
+      const weekdays = Array.from({ length: 7 }, (_, index) => `<span>${esc(dayLabel(addDays("2024-01-07", (firstDay + index) % 7), { weekday: "short" }))}</span>`).join("");
+      const days = daysOf({ start: first, end: last }).map((day) => {
+        const outside = day < start || day > end;
+        return { day, outside, groups: outside ? [] : dayGroups((state.byDay.get(day) || []).filter(matches)) };
+      });
+      const quiet = new Set();
+      for (let index = 0; index < days.length; index += 7) {
+        const week = days.slice(index, index + 7);
+        if (week.every((cell) => !cell.groups.length)) week.forEach((cell) => quiet.add(cell.day));
+      }
+      const cells = days.map(({ day, outside, groups }) => {
+        const tile = groups.length === 1 ? "solo" : groups.length === 2 ? "pair" : groups.length ? "mini" : "";
+        const shown = groups.length > 4 ? groups.slice(0, 3) : groups;
+        const more = groups.length - shown.length;
+        const body = tile === "mini"
+          ? `<div class="cw-cal-mosaic">${shown.map((group) => chip(group, tile)).join("")}${more > 0 ? `<button class="cw-cal-more is-tile" type="button" data-calendar-week="${esc(day)}">${esc(T("profile.calendar.more", { count: more }))}</button>` : ""}</div>`
+          : `${groups.map((group) => chip(group, tile)).join("")}${!outside && day === state.today && !groups.length ? todayHint(day) : ""}`;
+        const number = `<button class="cw-cal-num" type="button" data-calendar-week="${esc(day)}" aria-label="${esc(dayLabel(day, { weekday: "long", day: "numeric", month: "long" }))}">${Number(day.slice(8))}</button>`;
+        const classes = ["cw-cal-cell", outside ? "is-outside" : "", day === state.today ? "is-today" : "", !outside && day < state.today ? "is-past" : "", quiet.has(day) ? "is-quiet" : "", tile === "solo" || tile === "mini" ? "has-tiles" : ""].filter(Boolean).join(" ");
+        return `<div class="${classes}" data-journal-day="${esc(day)}">
+            ${outside ? `<span class="cw-cal-num">${Number(day.slice(8))}</span>` : number}
+            ${body}
+          </div>`;
+      }).join("");
+      return `<div class="cw-cal-board"><div class="cw-cal-weekdays" aria-hidden="true">${weekdays}</div><div class="cw-cal-grid">${cells}</div></div>`;
+    }
+
+    function renderFeed() {
+      timelineImages.release(feed);
+      feed.querySelectorAll("[data-profile-poster-key]").forEach((node) => posterItems.delete(node.dataset.profilePosterKey));
+      if (!state.data) {
+        feed.innerHTML = empty(T("common.status.loading"), "calendar_month", true);
+        return;
+      }
+      if (monthGrid()) {
+        feed.innerHTML = monthBoard(range());
+        timelineImages.observe(feed);
+        return;
+      }
+      const days = daysOf(range()).map((day) => [day, (state.byDay.get(day) || []).filter(matches)]);
+      if (state.view === "week") {
+        feed.innerHTML = weekFeed(days);
+        timelineImages.observe(feed);
+        return;
+      }
+      const shown = days.filter(([, entries]) => entries.length);
+      const emptyKey = state.filter === "premieres" ? "profile.calendar.noPremieres" : state.filter === "finales" ? "profile.calendar.noFinales" : "profile.calendar.noEpisodesMonth";
+      feed.innerHTML = shown.length ? shown.map(([day, entries]) => dayBlock(day, entries)).join("") : empty(T(emptyKey), "event_busy", true);
+      timelineImages.observe(feed);
+    }
+
+    function counts(days) {
+      const out = { episodes: 0, premieres: 0, finales: 0 };
+      for (const day of days) {
+        for (const entry of state.byDay.get(day) || []) {
+          out.episodes += 1;
+          if (entry.premiere) out.premieres += 1;
+          if (entry.finale) out.finales += 1;
+        }
+      }
+      return out;
+    }
+
+    function fact(iconName, label, value, day = "", art = "") {
+      const media = art ? `<span class="cw-cal-fact-art"><img src="${esc(art)}" alt="" decoding="async" onerror="this.remove()">${icon(iconName)}</span>` : icon(iconName);
+      const body = `${media}<span><small>${esc(label)}</small><strong>${esc(value)}</strong></span>`;
+      return `<li>${day ? `<button type="button" data-calendar-jump="${esc(day)}">${body}</button>` : `<span>${body}</span>`}</li>`;
+    }
+
+    function cell(day, index, peak, body) {
+      const entries = (state.byDay.get(day) || []).filter(matches);
+      const count = entries.length;
+      const tone = `${count ? "" : " is-empty"}${day === state.today ? " is-today" : ""}`;
+      const style = `--cw-journal-i:${index};--cw-journal-fill:${count ? Math.max(0.06, count / peak).toFixed(3) : 0}`;
+      if (!count) return `<span class="cw-journal-cell${tone}" style="${style}" aria-hidden="true">${body(entries)}</span>`;
+      const label = `${dayLabel(day, { weekday: "short", day: "numeric", month: "short" })} · ${T("profile.calendar.episodes", { count })}`;
+      return `<button class="cw-journal-cell${tone}" type="button" style="${style}" data-calendar-jump="${esc(day)}" aria-label="${esc(label)}" title="${esc(label)}">${body(entries)}</button>`;
+    }
+
+    function chart({ start, end }) {
+      const days = daysOf({ start, end });
+      const peak = Math.max(1, ...days.map((day) => (state.byDay.get(day) || []).filter(matches).length));
+      if (state.view === "month") {
+        const lead = (toDate(start).getUTCDay() - firstDay + 7) % 7;
+        const weekdays = Array.from({ length: 7 }, (_, index) => `<span>${esc(dayLabel(addDays("2024-01-07", (firstDay + index) % 7), { weekday: "narrow" }))}</span>`).join("");
+        const cells = days.map((day, index) => cell(day, index, peak, (entries) => {
+          const lead = entries[0];
+          const cover = lead ? `<img class="cw-journal-cell-art" src="${esc(poster(itemOf(lead), "w342"))}" alt="" decoding="async" loading="lazy" onerror="this.remove()">` : "";
+          return `${cover}<i>${Number(day.slice(8))}</i>${entries.length ? `<b>${esc(numberFmt.format(entries.length))}</b>` : ""}`;
+        })).join("");
+        return `<div class="cw-journal-chart cw-journal-chart--month" role="group"><div class="cw-journal-weekdays" aria-hidden="true">${weekdays}</div><div class="cw-journal-calendar">${'<span class="cw-journal-cell is-pad" aria-hidden="true"></span>'.repeat(lead)}${cells}</div></div>`;
+      }
+      const bars = days.map((day, index) => cell(day, index, peak, (entries) => `<b>${entries.length ? esc(numberFmt.format(entries.length)) : ""}</b><span class="cw-journal-bar"><span>${entries.length ? `<img class="cw-journal-bar-art" src="${esc(poster(itemOf(entries[0]), "w185"))}" alt="" decoding="async" loading="lazy" onerror="this.remove()">` : ""}</span></span><i>${esc(dayLabel(day, { weekday: "narrow" }))}</i><small>${Number(day.slice(8))}</small>`)).join("");
+      return `<div class="cw-journal-chart cw-journal-chart--week" role="group">${bars}</div>`;
+    }
+
+    function renderRail() {
+      if (!state.data) {
+        rail.innerHTML = `<section class="cw-journal-card is-loading"><p>${esc(T("common.status.loading"))}</p></section>`;
+        return;
+      }
+      const span = range();
+      const total = counts(daysOf(span));
+      const tally = new Map();
+      for (const day of daysOf(span)) for (const entry of (state.byDay.get(day) || []).filter(matches)) if (entry.tmdb) tally.set(entry.tmdb, (tally.get(entry.tmdb) || 0) + 1);
+      const lead = [...tally].sort((a, b) => b[1] - a[1])[0]?.[0] || "";
+      const title = state.view === "month"
+        ? dayLabel(span.start, { month: "long", year: "numeric" })
+        : `${dayLabel(span.start, { day: "numeric", month: "short" })} – ${dayLabel(span.end, { day: "numeric", month: "short" })}`;
+      const sub = state.view === "month" ? "" : [...new Set([span.start, span.end].map((day) => dayLabel(day, { year: "numeric" })))].join(" – ");
+      const views = ["week", "month"].map((kind) => `<button type="button" data-calendar-view="${kind}" aria-pressed="${kind === state.view}"${kind === state.view ? ' class="active"' : ""}>${esc(T(kind === "week" ? "profile.journal.periodWeek" : "profile.journal.periodMonth"))}</button>`).join("");
+      const nav = (step, label, name) => `<button class="cw-journal-nav" type="button" data-calendar-step="${step}" aria-label="${esc(label)}" title="${esc(label)}">${icon(name)}</button>`;
+      const upcoming = state.entries.filter((entry) => entry.air_date >= state.today);
+      const premiere = upcoming.find((entry) => entry.premiere);
+      const finale = upcoming.find((entry) => entry.finale);
+      const binge = state.entries.filter((entry) => entry.binge && entry.air_date <= state.today);
+      const shows = new Set(state.entries.map((entry) => entry.tmdb)).size;
+      const short = (day) => dayLabel(day, { day: "numeric", month: "short" });
+      rail.innerHTML = `<section class="cw-journal-card cw-journal-period${lead ? " has-art" : ""}" data-period="${state.view}" aria-label="${esc(T("profile.calendar.summary"))}">
+          <div class="cw-journal-period-switch" role="group" aria-label="${esc(T("profile.journal.period"))}">${views}</div>
+          <div class="cw-journal-card-head"><span class="cw-journal-period-title"><strong>${esc(title)}</strong>${sub ? `<small>${esc(sub)}</small>` : ""}</span><span>${nav(-1, T("profile.journal.periodEarlier"), "chevron_left")}${nav(1, T("profile.journal.periodLater"), "chevron_right")}</span></div>
+          <dl class="cw-journal-stats"><div><dt>${esc(T("profile.journal.episodes"))}</dt><dd>${esc(numberFmt.format(total.episodes))}</dd></div><div><dt>${esc(T("profile.calendar.premieres"))}</dt><dd>${esc(numberFmt.format(total.premieres))}</dd></div><div><dt>${esc(T("profile.calendar.finales"))}</dt><dd>${esc(numberFmt.format(total.finales))}</dd></div></dl>
+          ${monthGrid() ? "" : chart(span)}
+        </section>
+        <section class="cw-journal-card cw-journal-facts"><ul>
+          ${premiere ? fact("celebration", T("profile.calendar.nextPremiere"), `${premiere.title} · ${short(premiere.air_date)}`, premiere.air_date, poster(itemOf(premiere), "w185")) : ""}
+          ${finale ? fact("flag", T("profile.calendar.nextFinale"), `${finale.title} · ${short(finale.air_date)}`, finale.air_date, poster(itemOf(finale), "w185")) : ""}
+          ${binge.length ? fact("playlist_play", T("profile.calendar.readyToBinge"), binge.length === 1 ? binge[0].title : T("profile.calendar.seasons", { count: binge.length }), binge[binge.length - 1].air_date, binge.length === 1 ? poster(itemOf(binge[0]), "w185") : "") : ""}
+          ${fact("live_tv", T("profile.calendar.following"), T("profile.calendar.shows", { count: shows }))}
+        </ul></section>`;
+      paintPeriodArt(lead ? rail.querySelector(".cw-journal-period") : null, lead ? calendarArt(lead, "backdrop", "w780") : "");
+    }
+
+    function renderTools() {
+      const days = daysOf(range());
+      const total = counts(days);
+      document.querySelectorAll("[data-calendar-filter]").forEach((button) => {
+        const on = button.dataset.calendarFilter === state.filter;
+        button.classList.toggle("active", on);
+        button.setAttribute("aria-pressed", String(on));
+        const label = button.querySelector("[data-calendar-count]");
+        if (label) label.textContent = state.data ? numberFmt.format(total[button.dataset.calendarFilter === "all" ? "episodes" : button.dataset.calendarFilter]) : "";
+      });
+      const data = state.data || {};
+      const text = data.metadata_available === false ? T("profile.airing.needsTmdb") : data.unavailable ? T("profile.airing.someUnavailable") : "";
+      notice.textContent = text;
+      notice.hidden = !text;
+    }
+
+    function render() {
+      $("#my-calendar")?.setAttribute("data-view", monthGrid() ? "month-grid" : state.view);
+      renderTools();
+      renderRail();
+      renderFeed();
+    }
+
+    function jump(day) {
+      const node = feed.querySelector(`[data-journal-day="${CSS.escape(day)}"]`) || feed.querySelector(`[data-journal-days~="${CSS.escape(day)}"]`);
+      if (!node) return;
+      node.scrollIntoView({ block: "start", behavior: reduced() ? "auto" : "smooth" });
+      node.classList.remove("is-flash");
+      void node.offsetWidth;
+      node.classList.add("is-flash");
+      setTimeout(() => node.classList.remove("is-flash"), 1400);
+    }
+
+    function show(day) {
+      const span = range();
+      if (day < span.start || day > span.end) state.anchor = day;
+      render();
+      requestAnimationFrame(() => jump(day));
+    }
+
+    function apply(data, day) {
+      if (!data || data.ok === false) return;
+      const first = !state.data;
+      state.data = data;
+      if (state.today !== day) {
+        if (state.anchor === state.today) state.anchor = day;
+        state.today = day;
+      }
+      state.entries = buildEntries(data);
+      state.byDay = new Map();
+      for (const entry of state.entries) {
+        if (!state.byDay.has(entry.air_date)) state.byDay.set(entry.air_date, []);
+        state.byDay.get(entry.air_date).push(entry);
+      }
+      render();
+      if (first) requestAnimationFrame(revealToday);
+    }
+
+    function revealToday() {
+      if (state.view !== "week") return;
+      const node = feed.querySelector(`.cw-cal-day.is-today`);
+      if (!node || node.getBoundingClientRect().top < window.innerHeight - 160) return;
+      node.scrollIntoView({ block: "center", behavior: "auto" });
+    }
+
+    async function load() {
+      const seq = ++state.seq;
+      const day = airingDay();
+      try {
+        const data = await api(`/api/profile/airing?day=${day}`);
+        if (seq === state.seq) apply(data, day);
+      } catch (error) {
+        if (error?.name === "AbortError" || seq !== state.seq || state.data) return;
+        notice.textContent = T("profile.calendar.loadFailed");
+        notice.hidden = false;
+        feed.innerHTML = "";
+        rail.innerHTML = "";
+      }
+    }
+
+    function wire() {
+      document.querySelectorAll("[data-calendar-filter]").forEach((button) => button.addEventListener("click", () => {
+        state.filter = button.dataset.calendarFilter || "all";
+        render();
+      }));
+      $("#my-calendar-today")?.addEventListener("click", () => show(state.today));
+      feed.addEventListener("click", (event) => {
+        const day = event.target.closest("[data-calendar-week]")?.dataset.calendarWeek;
+        if (!day) return;
+        state.view = "week";
+        state.anchor = day;
+        render();
+        requestAnimationFrame(() => jump(day));
+      });
+      mobilePaging.addEventListener?.("change", () => { if (state.view === "month") render(); });
+      rail.addEventListener("click", (event) => {
+        const view = event.target.closest("[data-calendar-view]")?.dataset.calendarView;
+        if (view) {
+          state.view = view === "month" ? "month" : "week";
+          try { localStorage.setItem(VIEW_KEY, state.view); } catch {}
+          return render();
+        }
+        const step = Number(event.target.closest("[data-calendar-step]")?.dataset.calendarStep || 0);
+        if (step) {
+          if (state.view === "week") state.anchor = addDays(state.anchor, step * 7);
+          else {
+            const date = toDate(`${state.anchor.slice(0, 7)}-01`);
+            date.setUTCMonth(date.getUTCMonth() + step);
+            state.anchor = isoOf(date);
+          }
+          return render();
+        }
+        const day = event.target.closest("[data-calendar-jump]")?.dataset.calendarJump;
+        if (day) show(day);
+      });
+      window.addEventListener("cw:view-updated", (event) => {
+        const url = new URL(event.detail?.url || "", location.origin);
+        if (url.pathname === "/api/profile/airing" && url.searchParams.get("day") === airingDay()) apply(event.detail.data, airingDay());
+      });
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden && airingDay() !== state.today) void load();
+      });
+    }
+
+    return {
+      async init() {
+        wire();
+        render();
+        await load();
+      },
+    };
+  }
+
+  async function initCalendarPage() {
+    await resolveViewAs();
+    wirePosterOverlay();
+    await createCalendarPage().init();
+  }
+
   async function initAccount() {
     wireSettingsNav();
     renderAccountSummary();
@@ -10672,6 +11645,7 @@
   async function init() {
     if (accountPage) return initAccount();
     if (historyPage) return initHistoryPage();
+    if (calendarPage) return initCalendarPage();
     preselectTab();
     const refreshView = url => {
       const parsed = new URL(url, location.origin);
@@ -10732,6 +11706,7 @@
     $("#profile-airing")?.addEventListener("click", event => {
       const action = event.target.closest("[data-hub-calendar]")?.dataset.hubCalendar;
       if (!action) return;
+      if (action === "premieres") return void openPremieres(event.target.closest("[data-hub-calendar]"));
       const calendar = $("#profile-airing-days");
       calendar.scrollTo({left:action === "today" ? 0 : calendar.scrollLeft + calendar.clientWidth * (action === "next" ? .8 : -.8), behavior:matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"});
     });
@@ -10743,6 +11718,7 @@
     wirePosterOverlay();
     wireTrackerNotes();
     wireAccounts();
+    wireHubTabs();
     wireHubReviews();
     wireProfileActivity();
     void openUpgradeNotice();

@@ -59,7 +59,8 @@
       "myHistory": "我的观看记录",
       "helpAbout": "说明与关于",
       "aboutCrossWatch": "关于 CrossWatch",
-      "openMenu": "打开个人资料菜单"
+      "openMenu": "打开个人资料菜单",
+      "calendar": "日历"
     },
     "mobile": {
       "shortcutsTitle": "导航快捷方式",
@@ -72,7 +73,11 @@
       "home": "首页",
       "more": "更多",
       "closeMenu": "关闭菜单",
-      "settings": "移动设备设置"
+      "settings": "移动设备设置",
+      "short": {
+        "history": "记录",
+        "pairs": "配对"
+      }
     },
     "back": {
       "analyzer": "同步分析器",
@@ -770,7 +775,8 @@
     "tabs": {
       "label": "个人资料标签页",
       "overview": "总览",
-      "collection": "收藏"
+      "collection": "收藏",
+      "continueShort": "继续"
     },
     "overview": {
       "continueWatching": "继续观看",
@@ -988,6 +994,9 @@
     },
     "airing": {
       "premiere": "季首播",
+      "premieres_one": "{{count}} 个季首播",
+      "premieres_other": "{{count}} 个季首播",
+      "premieresTitle": "季首播",
       "inDays_one": "{{count}} 天后",
       "inDays_other": "{{count}} 天后",
       "needsTmdb": "在设置中添加 TMDB API 密钥以查看即将播出的集数。",
@@ -1678,6 +1687,7 @@
     "side": {
       "label": "Hub 详情",
       "hide": "隐藏详情",
+      "compare": "比较账户",
       "show": "显示详情",
       "pick": "选择一个标题，查看它保存在哪里",
       "accounts": "账号",
@@ -1742,6 +1752,12 @@
       "saved": "已保存。{{tab}} 现在显示所选账户。",
       "countMissing": "缺少的标题",
       "countMissingHelp": "统计所有缺少的标题，包括同步配对无法添加的标题"
+    },
+    "hubTabs": {
+      "button": "选择标签页",
+      "title": "显示的标签页",
+      "intro": "选择 Hub 显示哪些标签页。总览始终显示，链接仍可打开隐藏的标签页。",
+      "saved": "已保存。Hub 现在显示所选标签页。"
     },
     "journal": {
       "summary": "观看记录摘要",
@@ -1834,7 +1850,16 @@
         "hold": "暂停中",
         "holdHint": "你暂停追的剧集",
         "all": "所有剧集",
-        "allHint": "每部剧及其下一集"
+        "allHint": "每部剧及其下一集",
+        "returning": "即将回归",
+        "returningHint": "已追上，等待下一集"
+      },
+      "returning": {
+        "premiere": "第 {{season}} 季首播",
+        "episode": "新一集",
+        "days_one": "天",
+        "days_other": "天",
+        "first": "最先回归"
       },
       "badgeNew_one": "{{count}} 集新",
       "badgeNew_other": "{{count}} 集新",
@@ -1860,7 +1885,8 @@
         "shows": "剧集",
         "new": "有新剧集",
         "episodes": "待看集数",
-        "time": "追上所需时间"
+        "time": "追上所需时间",
+        "returning": "即将回归"
       },
       "updating": "正在更新",
       "stalled": {
@@ -1883,6 +1909,45 @@
         "episodesOf_one": "已看 {{watched}}/{{total}} 集",
         "episodesOf_other": "已看 {{watched}}/{{total}} 集"
       }
+    },
+    "calendar": {
+      "intro": "你在看的剧集的新集和即将播出的集。",
+      "filter": "剧集类型",
+      "summary": "日历摘要",
+      "premieres": "首播",
+      "finales": "大结局",
+      "seriesPremiere": "剧集首播",
+      "premiere": "季首播",
+      "finale": "季终集",
+      "binge": "可以一口气看完",
+      "bingeHint": "整季已播完，你还没有开始看。",
+      "minutes_one": "{{count}} 分钟",
+      "minutes_other": "{{count}} 分钟",
+      "daysAgo_one": "{{count}} 天前",
+      "daysAgo_other": "{{count}} 天前",
+      "notWatched": "尚未观看",
+      "upcoming": "即将播出",
+      "aired": "已播出",
+      "airs": "播出",
+      "noEpisodes": "没有剧集",
+      "noPremieres": "此期间没有首播。",
+      "noFinales": "此期间没有季终集。",
+      "noEpisodesMonth": "此期间没有剧集。",
+      "episodes_one": "{{count}} 集",
+      "episodes_other": "{{count}} 集",
+      "nextPremiere": "下一个首播",
+      "nextFinale": "下一个季终集",
+      "readyToBinge": "可以一口气看完",
+      "seasons_one": "{{count}} 季",
+      "seasons_other": "{{count}} 季",
+      "following": "正在追",
+      "shows_one": "{{count}} 部剧",
+      "shows_other": "{{count}} 部剧",
+      "loadFailed": "无法加载日历。",
+      "more_one": "另外 {{count}} 集",
+      "more_other": "另外 {{count}} 集",
+      "comingUp": "即将播出",
+      "next": "下一个"
     }
   },
   "auth": {

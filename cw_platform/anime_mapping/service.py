@@ -11,8 +11,8 @@ from cw_platform.id_map import canonical_key, ids_from, merge_ids, minimal
 
 from .coordinates import translate
 from .descriptors import descriptor_candidates_for_id, parse_descriptor
-from .overrides import EpisodeOverride, find_episode_overrides, find_identity_overrides
-from .storage import index_ready, query_edges, query_identity_natives, query_native_identity
+from .overrides import EpisodeOverride, find_episode_overrides, find_identity_overrides, load_overrides
+from .storage import index_ready, pinned_reader, query_edges, query_identity_natives, query_native_identity
 
 ANIME_NATIVE_PROVIDERS = {"kitsu", "myanimelist", "anilist", "simkl", "crosswatch", "wetrakr"}
 DEFAULT_FEATURES = {"watchlist", "ratings"}
@@ -340,8 +340,9 @@ def _unambiguous_target(found: list[tuple[int, int, str]]) -> str:
 
 
 class AnimeMappingService:
-    def __init__(self, cfg: Mapping[str, Any] | None = None):
+    def __init__(self, cfg: Mapping[str, Any] | None = None, *, override_rows: list[dict[str, Any]] | None = None):
         self.cfg = cfg if isinstance(cfg, Mapping) else {}
+        self._override_rows = override_rows
         block = self.cfg.get("anime_mapping") if isinstance(self.cfg, Mapping) else {}
         block = block if isinstance(block, Mapping) else {}
         self.release_tag = str(block.get("release_tag") or "v3").strip() or "v3"
@@ -402,7 +403,7 @@ class AnimeMappingService:
             return {"ids": dict(ids0), "detail": {}, "changed": False}
 
         try:
-            ruled = find_identity_overrides({k: str(v) for k, v in ids0.items()}, media_type=media_type)
+            ruled = find_identity_overrides({k: str(v) for k, v in ids0.items()}, media_type=media_type, rows=self._override_rows)
         except Exception:
             ruled = {}
 
@@ -552,6 +553,59 @@ class AnimeMappingService:
             out["type"] = mapped_type
         return out
 
+    def entry_rank(self, item: Mapping[str, Any], provider: str) -> tuple[int, int] | None:
+        show = str(ids_from(item).get(provider) or "").strip()
+        if not show:
+            return None
+        best: tuple[int, int] | None = None
+        via: list[tuple[str, str]] = []
+        for key in ("anilist", "mal"):
+            native = str(ids_from(item).get(key) or "").strip()
+            if not native:
+                continue
+            for row in query_edges(self.release_tag, key, native):
+                if str(row.get("target_provider") or "").strip().lower() == "anidb":
+                    via.append((str(row.get("target_id") or "").strip(), str(row.get("target_scope") or "").strip()))
+                    continue
+                best = _better_rank(best, _edge_rank(row, provider, show))
+        if best is None:
+            for anidb, scope in dict.fromkeys(via):
+                if not anidb:
+                    continue
+                for row in query_edges(self.release_tag, "anidb", anidb, scope=scope or None):
+                    best = _better_rank(best, _edge_rank(row, provider, show))
+        return best
+
+    def outranks(self, item: Mapping[str, Any], other: Mapping[str, Any]) -> bool:
+        first = canonical_key(item).split(":", 1)[0]
+        providers = (first, "tvdb" if first == "tmdb" else "tmdb") if first in ("tmdb", "tvdb") else ("tmdb", "tvdb")
+        mine_ids, their_ids = ids_from(item), ids_from(other)
+        ranks = [(self.entry_rank(item, p), self.entry_rank(other, p)) for p in providers
+                 if str(mine_ids.get(p) or "").strip() and str(mine_ids.get(p)).strip() == str(their_ids.get(p) or "").strip()]
+        for mine, theirs in ranks:
+            if mine is not None and theirs is not None:
+                return mine < theirs
+        for mine, theirs in ranks:
+            if mine is not None or theirs is not None:
+                return mine is not None
+        return False
+
+
+def _edge_rank(row: Mapping[str, Any], provider: str, show: str) -> tuple[int, int] | None:
+    if str(row.get("target_provider") or "").strip().lower() != provider or str(row.get("target_id") or "").strip() != show:
+        return None
+    scope = str(row.get("target_scope") or "").strip().lower()
+    if len(scope) < 2 or scope[0] != "s" or not scope[1:].isdigit() or int(scope[1:]) < 1:
+        return None
+    start = str(row.get("target_range") or "").strip().split(",", 1)[0].split("-", 1)[0].strip()
+    return int(scope[1:]), int(start) if start.isdigit() else 1
+
+
+def _better_rank(best: tuple[int, int] | None, rank: tuple[int, int] | None) -> tuple[int, int] | None:
+    if rank is None:
+        return best
+    return rank if best is None or rank < best else best
+
 
 def enrich_item(item: Mapping[str, Any], cfg: Mapping[str, Any] | None = None) -> dict[str, Any]:
     return AnimeMappingService(cfg).enrich_item(item)
@@ -604,47 +658,52 @@ def enrich_index_for_pair(
 ) -> dict[str, Any]:
     if not index or not mapping_enabled_for_pair(cfg, *providers):
         return dict(index or {})
-    svc = AnimeMappingService(cfg)
+    try:
+        override_rows = load_overrides()
+    except Exception:
+        override_rows = None
+    svc = AnimeMappingService(cfg, override_rows=override_rows)
     if not svc.ready():
         return dict(index or {})
     counts = stats if isinstance(stats, dict) else None
     if counts is not None:
         counts.update(new_enrich_stats())
     out: dict[str, Any] = {}
-    for key, value in (index or {}).items():
-        if not isinstance(value, Mapping):
-            out[str(key)] = value
-            continue
-        if counts is not None:
-            counts["items"] += 1
-        try:
-            enriched = svc.enrich_item(value)
-            mini = minimal(enriched)
-            new_key = canonical_key(mini) or str(key)
-            event = split_history_event_key(key)
-            if event and new_key != str(key):
-                new_key = f"{new_key}@{event[1]}"
+    with pinned_reader(svc.release_tag):
+        for key, value in (index or {}).items():
+            if not isinstance(value, Mapping):
+                out[str(key)] = value
+                continue
             if counts is not None:
-                seeded, dead_end = _seed_status(value, enriched)
-                if seeded:
-                    counts["seeded"] += 1
-                if dead_end:
-                    counts["dead_end"] += 1
-                if ids_from(enriched) != ids_from(value):
-                    counts["enriched"] += 1
-                if new_key != str(key):
-                    counts["rekeyed"] += 1
-            existing = out.get(new_key)
-            if isinstance(existing, Mapping):
+                counts["items"] += 1
+            try:
+                enriched = svc.enrich_item(value)
+                mini = minimal(enriched)
+                new_key = canonical_key(mini) or str(key)
+                event = split_history_event_key(key)
+                if event and new_key != str(key):
+                    new_key = f"{new_key}@{event[1]}"
                 if counts is not None:
-                    counts["merged"] += 1
-                merged = dict(existing)
-                merged["ids"] = merge_ids(existing.get("ids") if isinstance(existing.get("ids"), Mapping) else {}, mini.get("ids") if isinstance(mini.get("ids"), Mapping) else {})
-                out[new_key] = merged
-            else:
-                out[new_key] = mini
-        except Exception:
-            if counts is not None:
-                counts["failed"] += 1
-            out[str(key)] = value
+                    seeded, dead_end = _seed_status(value, enriched)
+                    if seeded:
+                        counts["seeded"] += 1
+                    if dead_end:
+                        counts["dead_end"] += 1
+                    if ids_from(enriched) != ids_from(value):
+                        counts["enriched"] += 1
+                    if new_key != str(key):
+                        counts["rekeyed"] += 1
+                existing = out.get(new_key)
+                if isinstance(existing, Mapping):
+                    if counts is not None:
+                        counts["merged"] += 1
+                    merged = dict(existing)
+                    merged["ids"] = merge_ids(existing.get("ids") if isinstance(existing.get("ids"), Mapping) else {}, mini.get("ids") if isinstance(mini.get("ids"), Mapping) else {})
+                    out[new_key] = merged
+                else:
+                    out[new_key] = mini
+            except Exception:
+                if counts is not None:
+                    counts["failed"] += 1
+                out[str(key)] = value
     return out

@@ -299,6 +299,8 @@ def record_watch(
     status: str = "ok",
     progress: Any = None,
     reason: str | None = None,
+    watched: bool = True,
+    reason_text: str | None = None,
 ) -> None:
     if status == "ok":
         event_type = _WATCH_TYPE.get(action)
@@ -320,6 +322,8 @@ def record_watch(
 
             get_service().mark_stale(source_provider, source_instance)
             get_service().mark_stale(destination_provider, destination_instance)
+            if not watched:
+                return
         from .playback_recorder import archive_event
 
         ev = archive_event(ev)
@@ -345,7 +349,7 @@ def record_watch(
             progress=progress if progress is not None else getattr(ev, "progress", None),
             session_key=getattr(ev, "session_key", None),
             reason_code=reason,
-            reason=reason,
+            reason=reason_text or reason,
             status=outcome,
         )
     except Exception:

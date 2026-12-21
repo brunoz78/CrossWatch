@@ -19,6 +19,7 @@ from .db import get_conn
 from . import query as _query
 from . import titles as _titles
 from .scrobble_recorder import session_token
+from ..reason_catalog import stored_rewatch_window_text
 from ..reason_labels import friendly_reason
 
 _LOG = logging.getLogger("crosswatch.event_archive")
@@ -112,7 +113,8 @@ def _with_reason_labels(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     for row in rows:
         reason = row.get("reason_code") or row.get("reason")
         if reason:
-            row["reason_label"] = friendly_reason(reason)
+            window = stored_rewatch_window_text(row.get("reason_code"), row.get("reason"))
+            row["reason_label"] = window[0] if window else friendly_reason(reason)
     return rows
 
 
@@ -640,10 +642,12 @@ def _summarize_scrobble(status: str, events: list[dict[str, Any]], dst: str) -> 
             reason = str(_pick(events, "reason_code") or _pick(events, "reason") or "")
             return f"Rating skipped: {name}{to}: {friendly_reason(reason)}" if reason else f"Rating skipped: {name}{to}"
         why = _skipped_delivery(_detail(playback or last))
+        skip = next((e for e in reversed(events) if e.get("event_type") == "scrobble_skipped"), None)
         if not why:
-            skip = next((e for e in reversed(events) if e.get("event_type") == "scrobble_skipped"), None)
             why = str((skip or {}).get("reason_code") or (skip or {}).get("reason") or "")
-        return f"Skipped {name}{to}{tail}: {friendly_reason(why)}" if why else f"Skipped {name}{to}{tail}"
+        window = stored_rewatch_window_text(why, (skip or {}).get("reason"))
+        label = window[0] if window else friendly_reason(why)
+        return f"Skipped {name}{to}{tail}: {label}" if why else f"Skipped {name}{to}{tail}"
     if status == "stopped":
         return f"Stopped before completion: {name}{to}{tail}"
     return f"Watching {name}{to}{tail}"
@@ -768,27 +772,33 @@ def _persist_titles(conn: sqlite3.Connection, ids: list[int]) -> None:
     if not ids:
         return
     try:
-        from .context import best_title
+        from .context import best_title, title_keys, title_records
     except Exception:
         return
     updates: list[tuple[Any, Any, Any, int]] = []
     CHUNK = 400
+    rows: list[Any] = []
     for i in range(0, len(ids), CHUNK):
         chunk = ids[i:i + CHUNK]
         qm = ",".join("?" for _ in chunk)
         try:
-            rows = conn.execute(
+            rows.extend(conn.execute(
                 f"SELECT id, item_key, title, year, media_type, season, episode FROM events "
                 f"WHERE id IN ({qm}) AND item_key IS NOT NULL AND item_key<>''",
                 list(chunk),
-            ).fetchall()
+            ).fetchall())
         except Exception:
             return
+    if rows:
+        try:
+            records = title_records({key for r in rows for key in title_keys(r["item_key"], r["media_type"])})
+        except Exception:
+            records = {}
         for r in rows:
             d = dict(r)
             info = best_title(
                 d.get("item_key"), title=d.get("title"), media_type=d.get("media_type"),
-                season=d.get("season"), episode=d.get("episode"),
+                season=d.get("season"), episode=d.get("episode"), records=records,
             )
             if not info:
                 continue
@@ -1296,6 +1306,7 @@ def run_problem_items(
     *,
     limit: int | None = None,
     offset: int = 0,
+    row_filter: Callable[[dict[str, Any]], bool] | None = None,
     conn: sqlite3.Connection | None = None,
 ) -> dict[str, Any]:
     c = conn or get_conn()
@@ -1320,6 +1331,10 @@ def run_problem_items(
         f"  AND ({' OR '.join(match)})"
         ")"
     )
+    permission_function = f"cw_run_item_allowed_{id(row_filter)}"
+    if row_filter:
+        c.create_function(permission_function, len(_GROUP_COLUMNS), lambda *values: int(bool(row_filter(dict(zip(_GROUP_COLUMNS, values))))))
+        base_sql += f" AND {permission_function}({','.join('g.' + col for col in _GROUP_COLUMNS)})=1"
     try:
         total = int(c.execute(f"SELECT COUNT(*) {base_sql}", params).fetchone()[0])
         sql = (
@@ -1337,6 +1352,9 @@ def run_problem_items(
     except Exception as exc:
         _LOG.warning("run problem items failed: %s", exc)
         return {"items": [], "total": 0, "limit": lim if lim is not None else limit, "offset": off}
+    finally:
+        if row_filter:
+            c.create_function(permission_function, len(_GROUP_COLUMNS), None)
     return {"items": _with_reason_labels([dict(r) for r in rows]), "total": total, "limit": lim if lim is not None else total, "offset": off}
 
 
