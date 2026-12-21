@@ -527,5 +527,11 @@
  "?refresh=1",
  "playlists?list={0}",
  "; continue; } list = null; item = null; child = false; if (para && !gap) para.text +=",
- "; else item.text +="
+ "; else item.text +=",
+ "/art/tmdb/tv/{0}?{1}kind={2}&av={3}&size={4}{5}",
+ "?away=1",
+ "?follow=1",
+ "fallback=2&",
+ "nowStreamKey(row) === nowStreamKey(item))) : 0; nav.hidden = streams.length",
+ "S{0}E{1}–E{2}"
 ]

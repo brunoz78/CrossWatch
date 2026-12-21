@@ -9289,6 +9289,9 @@ window.CW_I18N_DICT = {
   "• state {0}": "• Zustand {0}",
   "• {0} capture schedule{1}": "• {0} Erfassungsplan/-pläne",
   "• {0} event trigger{1}": "• {0} Ereignis-Auslöser",
+  "services": "Dienste",
+  "Zuletzt geprüft {0}": "Zuletzt geprüft {0}",
+  "Gespeicherte Daten von {0} · wird aktualisiert": "Daten {0} gespeichert · wird aktualisiert",
   "← Tracker": "← Tracker"
  }
 };
