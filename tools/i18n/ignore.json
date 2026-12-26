@@ -542,5 +542,11 @@
  "NFC",
  "NFKD",
  "ResizeObserver",
- "{0}PRO"
+ "{0}PRO",
+ "&full=1",
+ "&saved=1",
+ "DownloadsPanel",
+ "RADARR",
+ "SONARR",
+ "{0} TB"
 ]

@@ -9301,6 +9301,9 @@ window.CW_I18N_DICT = {
   "Open link.stremio.com, enter this code and sign in to approve CrossWatch.": "Öffne link.stremio.com, gib diesen Code ein und melde dich an, um CrossWatch zu bestätigen.",
   "Resume dropped and on hold shows": "Abgebrochene und pausierte Serien wieder aufnehmen",
   "Set a show back to Watching when you watch a new episode, also when you set the status yourself. Requires automatic status updates. A sync can set the status back while the show is still dropped on another service.": "Setzt eine Serie wieder auf «Am Schauen», wenn du eine neue Episode schaust, auch wenn du den Status selbst gesetzt hast. Braucht automatische Statusänderungen. Ein Abgleich kann den Status zurücksetzen, solange die Serie bei einem anderen Dienst noch abgebrochen ist.",
+  "4 digits": "4 Ziffern",
+  ". Set the Redirect URL to": ". Setze die Weiterleitungs-URL auf",
+  "Benachrichtigung entfernen: {0}": "Benachrichtigung entfernen: {0}",
   "← Tracker": "← Tracker"
  }
 };
