@@ -21,8 +21,8 @@ const EPISODES = {
   2: [{ episode: 1, name: "Hello, Ms. Cobel" }, { episode: 2, name: "Goodbye, Mrs. Selvig" }],
 };
 
-function harness({ presence = { ok: true }, actions, dataset = {} } = {}) {
-  const requests = [];
+function harness({ presence = { ok: true }, actions, dataset = {}, downloads = null } = {}) {
+  const requests = [], keydown = [], top = {};
   const body = { innerHTML: "", scrollTop: 0, querySelector: () => null };
   const panel = { innerHTML: "", contains: () => false };
   const focusable = { style: {}, focus() {} };
@@ -39,14 +39,15 @@ function harness({ presence = { ok: true }, actions, dataset = {} } = {}) {
     window: {
       addEventListener() {},
       requestAnimationFrame: (callback) => queueMicrotask(callback),
-      CW: { ItemActions: actions, Meta: { get: async () => META, tmdbId: (item) => String(item?.show_ids?.tmdb || item?.tmdb || item?.ids?.tmdb || "") }, ProfileDateTime: { format: (date) => date.toISOString().slice(0, 10) } },
+      CW: { ItemActions: actions, Meta: { get: async () => META, tmdbId: (item) => String(item?.show_ids?.tmdb || item?.tmdb || item?.ids?.tmdb || "") }, ProfileDateTime: { format: (date) => date.toISOString().slice(0, 10), html: (date) => date.toISOString().slice(0, 10) } },
     },
     navigator: { language: "en-US" },
-    document: { createElement: () => root, body: { appendChild() {} }, addEventListener() {}, documentElement: { dataset: { cwPermPlayback: "off", ...dataset }, classList: { add() {}, remove() {} } } },
+    document: { createElement: () => root, body: { appendChild() {} }, getElementById: () => null, querySelector: (selector) => top[selector] || null, addEventListener: (name, run) => { if (name === "keydown") keydown.push(run); }, documentElement: { dataset: { cwPermPlayback: "off", ...dataset }, classList: { add() {}, remove() {} } } },
     fetch: async (url) => {
       requests.push(url);
       if (url.startsWith("/api/metadata/tmdb/season")) return json({ ok: true, episodes: EPISODES[new URL(url, "http://x").searchParams.get("season")] || [] });
       if (url.startsWith("/api/profile/title")) return json(presence);
+      if (url.startsWith("/api/requests/title")) return json({ ok: true, servers: downloads || [] });
       return json({ ok: true });
     },
   };
@@ -59,7 +60,7 @@ function harness({ presence = { ok: true }, actions, dataset = {} } = {}) {
     await tick();
     await tick();
   };
-  return { api: context.window.CW.ProfileMediaModal, window: context.window, x, body, requests, click };
+  return { root, top, press: (key) => keydown.forEach((run) => run({ key, target: root, preventDefault() {}, stopImmediatePropagation() {} })), api: context.window.CW.ProfileMediaModal, window: context.window, x, body, requests, click };
 }
 
 test("an episode item opens that episode instead of its show", async () => {
@@ -360,4 +361,74 @@ test("the Hub card has the watch, rate and remove buttons on movies, shows, seas
   await reader.api.open(SHOW, { view: { season: 1, episode: 2 } });
   await tick();
   assert.doesNotMatch(reader.body.innerHTML, /cw-mm-trk-actions|data-mm-play-remove/);
+});
+
+const downloadActions = (extra = {}) => {
+  const page = { window: { CW: {}, addEventListener() {} }, document: { documentElement: { dataset: {} }, addEventListener() {} } };
+  vm.runInNewContext(readFileSync(new URL("../assets/js/item-actions.js", import.meta.url), "utf8"), page);
+  return { canWrite: () => true, downloadState: page.window.CW.ItemActions.downloadState, downloadTypes: async () => ["show"], ...extra };
+};
+const SONARR = { kind: "sonarr", instance: "default", label: "Sonarr", state: "partly_available", seasons: [{ number: 1, episodes: 3, available: 3 }, { number: 2, episodes: 2, available: 0 }] };
+
+test("the Downloads tile, button and tab show the state and lead to each other", async () => {
+  const f = harness({ actions: downloadActions(), downloads: [{ ...SONARR, instance: "P01", label: "Sonarr 4K", state: "not_requested", seasons: [] }, { ...SONARR, item_id: 1, monitored: true, state: "partly_available" }] });
+  const panels = [];
+  f.window.CW.DownloadsPanel = { create: (options) => { panels.push(options); return { html: () => "<p>panel</p>", update() {}, click() {}, close() { options.closed = true; } }; } };
+  await f.api.open(SHOW);
+  await tick();
+  assert.match(f.body.innerHTML, /cw-mm-downloads is-on/);
+  assert.match(f.body.innerHTML, /<strong>Downloads<\/strong><span title="">1 of 2 seasons/);
+  assert.match(f.body.innerHTML, /title="Sonarr 4K: Not added"/);
+  assert.match(f.body.innerHTML, /data-mm-tab="downloads"/);
+  assert.match(tag(f.body.innerHTML, 'class="cw-mm-btn is-icon" data-mm-downloads="title"'), /title="Downloads: 1 of 2 seasons"/);
+  assert.equal(f.requests.filter((url) => url.includes("full=1")).length, 0);
+  await f.click("[data-mm-downloads]", { mmDownloads: "title" });
+  assert.equal(f.x.state.tab, "downloads");
+  assert.equal(f.requests.filter((url) => url.includes("full=1")).length, 1);
+
+  await f.x.go({ view: { season: 1, episode: 2 } });
+  await tick();
+  assert.equal(panels[0].closed, true);
+  assert.match(tag(f.body.innerHTML, 'data-mm-downloads="1:2"'), /title="Downloads: Available"/);
+  await f.click("[data-mm-downloads]", { mmDownloads: "1:2" });
+  await tick();
+  assert.deepEqual(plain([f.x.state.tab, f.x.state.episode, panels.at(-1).focus]), ["downloads", null, { season: 1, episode: 2 }]);
+  await f.x.step(-1);
+  await tick();
+  assert.deepEqual(plain(f.x.state.episode), { season: 1, episode: 2 });
+});
+
+test("without a download server the title window stays the same and asks no server", async () => {
+  const f = harness({ actions: downloadActions({ downloadTypes: async () => ["movie"] }), downloads: [SONARR] });
+  await f.api.open(SHOW);
+  await tick();
+  assert.doesNotMatch(f.body.innerHTML, /cw-mm-downloads|data-mm-downloads|data-mm-tab="downloads"/);
+  assert.equal(f.requests.some((url) => url.startsWith("/api/requests/title")), false);
+});
+
+test("people who can only look can open the Downloads tab but not change anything", async () => {
+  const f = harness({ actions: downloadActions({ canWrite: () => false }), downloads: [SONARR] });
+  await f.api.open(SHOW);
+  await tick();
+  assert.match(f.body.innerHTML, /cw-mm-downloads/);
+  let options = null;
+  f.window.CW.DownloadsPanel = { create: (given) => { options = given; return { html: () => "", update() {}, close() {} }; } };
+  await f.click("[data-mm-downloads]", { mmDownloads: "title" });
+  assert.deepEqual(plain([options.admin, options.canRequest]), [false, false]);
+});
+
+test("Escape closes an open question or menu first and leaves the title window open", async () => {
+  const f = harness();
+  await f.api.open(SHOW);
+  f.top[".cw-page-confirm[open]"] = {};
+  f.press("Escape");
+  assert.equal(f.root.hidden, false);
+  delete f.top[".cw-page-confirm[open]"];
+  let closed = 0;
+  f.top[".cw-card-action-menu"] = { hidePopover: () => { closed += 1; } };
+  f.press("Escape");
+  assert.deepEqual([closed, f.root.hidden], [1, false]);
+  delete f.top[".cw-card-action-menu"];
+  f.press("Escape");
+  assert.equal(f.root.hidden, true);
 });

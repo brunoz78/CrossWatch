@@ -1803,3 +1803,199 @@ test("accounts that cannot store a date say what happens instead", async () => {
   assert.match(await check({ ...dateless, undated_write: true }, "release"), /Marks it watched without a date/);
   assert.doesNotMatch(await check({ dated_write: true }, "release"), /cannot take a date/);
 });
+
+const cloudSend = async (extraFor = () => undefined) => {
+  let pageRef;
+  const calls = [];
+  const extra = (url, opts = {}) => {
+    calls.push([opts.method || "GET", url]);
+    if (url.includes("/send/providers")) return { providers: [account("PLEX", { cloud_queue: { count: 18, seconds: 183 } }), account("TRAKT")] };
+    return extraFor(url, opts) ?? { ok: true };
+  };
+  const ctx = rowsCtx({ state: { kind: "history", instance: "default", mappingPair: "" }, fetchJSON: async (url, opts) => (await pageRef.fetch(url, opts)).json() });
+  const mounted = await mountQuickAdd({ mode: "rows", rowsCtx: ctx }, [], { extra, remembered: ["PLEX:default"] });
+  pageRef = mounted.page;
+  tap(mounted.root, "data-rx-op", "add");
+  next(mounted.root);
+  await settle();
+  return { ...mounted, calls };
+};
+
+test("sending to Plex shows the waiting cloud queue and the limit warning", async () => {
+  const { root } = await cloudSend();
+  assert.equal(step(root), "where");
+  assert.match(root.innerHTML, /18 titles queued for Plex cloud · about 4 min left/);
+  assert.match(root.innerHTML, /data-rx-cloud-warn hidden>Plex allows about 6 titles per minute/);
+  const warn = { hidden: true };
+  root.querySelector = (selector) => (selector === "[data-rx-cloud-warn]" ? warn : null);
+  root.change({ target: { checked: true, matches: (selector) => selector === "[data-rx-discover]" } });
+  assert.equal(warn.hidden, false);
+});
+
+test("the waiting cloud queue can be cancelled after a confirmation", async () => {
+  const { root, page, calls } = await cloudSend();
+  let agreed = false;
+  page.window.confirm = () => agreed;
+  tap(root, "data-rx-queue-cancel", "default");
+  await settle();
+  assert.equal(calls.some(([method]) => method === "DELETE"), false);
+  agreed = true;
+  tap(root, "data-rx-queue-cancel", "default");
+  await settle();
+  assert.deepEqual(calls.at(-1), ["DELETE", "/api/editor/send/cloud-queue?instance=default"]);
+  assert.doesNotMatch(root.innerHTML, /queued for Plex cloud/);
+});
+
+test("a failed cancel keeps the cloud queue visible", async () => {
+  const { root, page } = await cloudSend((url, opts) => (opts.method === "DELETE" ? { ok: false } : undefined));
+  page.window.confirm = () => true;
+  tap(root, "data-rx-queue-cancel", "default");
+  await settle();
+  assert.match(root.innerHTML, /18 titles queued for Plex cloud/);
+});
+
+test("queued titles are reported with the expected time", async () => {
+  const { root } = await cloudSend((url) => (url.endsWith("/api/editor/send") ? { ok: true, confirmed: 6, queued: 14, results: [
+    { provider: "PLEX", instance: "default", ok: true, result: { confirmed: 6, queued: 14, queue_seconds: 183, skipped: 0 } }] } : undefined));
+  next(root);
+  tap(root, "data-role", "send");
+  await settle();
+  assert.match(root.innerHTML, /14 titles queued for Plex cloud, written in the background in about 4 min/);
+  assert.doesNotMatch(root.innerHTML, /skipped/);
+});
+
+const shared = (() => {
+  const page = { window: { CW: {}, addEventListener() {} }, document: { documentElement: { dataset: {} }, addEventListener() {} } };
+  vm.runInNewContext(readFileSync(new URL("../assets/js/item-actions.js", import.meta.url), "utf8"), page);
+  return page.window.CW.ItemActions;
+})();
+const radarr = (extra = {}) => ({ kind: "radarr", instance: "default", label: "Radarr", uses: ["standard"], setup_needed: false, preselected: true, ...extra });
+const sonarr = (extra = {}) => radarr({ kind: "sonarr", label: "Sonarr", ...extra });
+const withDownloads = (servers, status, { providers = [account("TRAKT")], results = null, watched = null } = {}) => (url, opts) => {
+  if (url.includes("/api/manual/providers")) return { ok: true, providers, downloads: url.includes("tmdb=") ? servers : [], download_options: true };
+  if (url.includes("/api/requests/title")) return { ok: true, servers: status };
+  if (url.includes("/api/requests/seasons")) return { ok: true, seasons: [1, 2].map((number) => ({ number, monitored: false, episodes: 8, available: 0 })) };
+  if (url.includes("/api/requests/options")) return { ok: true, options: { root_folders: [{ path: "/a" }, { path: "/b" }], quality_profiles: [{ id: 4, name: "HD" }], tags: [{ id: 2, name: "kids" }] }, chosen: { root_folder: "/a", quality_profile_id: 4, tags: [], search: true } };
+  if (url.includes("/api/requests/add")) return results?.(JSON.parse(opts.body)) || { ok: true, results: JSON.parse(opts.body).servers.map((row) => ({ provider: row.server.split(":")[0], instance: row.server.split(":")[1], ok: true, outcome: "added", reason: "", searching: true })) };
+  if (url === "/api/manual/watched") return watched?.() || { ok: true, results: [{ provider: "TRAKT", instance: "default", outcome: { history: "saved" } }] };
+  return null;
+};
+const added = (posts) => posts.filter((row) => row.url.includes("/api/requests/add")).map((row) => row.body);
+
+test("Quick add shows no download option without a server", async () => {
+  const { root, gets } = await mountQuickAdd({ item: movie }, [], { extra: withDownloads([], []), itemActions: shared });
+  assert.doesNotMatch(root.innerHTML, /data-dl-toggle/);
+  assert.equal(gets.some((url) => url.includes("/api/requests/")), false);
+});
+
+test("the download option is off, asks nothing until it is picked and is never remembered", async () => {
+  const { root, gets, posts, saved } = await mountQuickAdd({ item: movie, action: "history" }, [], { extra: withDownloads([radarr()], [radarr({ state: "not_requested" })]), itemActions: shared, remembered: ["TRAKT:default"] });
+  assert.match(root.innerHTML, /data-dl-toggle aria-pressed="false"/);
+  assert.equal(gets.some((url) => url.includes("/api/requests/")), false);
+  tap(root, "data-dl-toggle");
+  await settle();
+  for (const expected of ["details", "where", "download", "check"]) { next(root); assert.equal(step(root), expected); }
+  assert.match(root.innerHTML, /Radarr<\/b><ul><li class="">.*?Adds it/s);
+  tap(root, "data-role", "send");
+  await settle();
+  assert.equal(posts.filter((row) => row.url === "/api/manual/watched").length, 1);
+  assert.deepEqual(added(posts).map((body) => [body.media_type, body.tmdb, body.background.op]), [["movie", "1", "download"]]);
+  assert.match(root.innerHTML, /looking for a download now/);
+  assert.match(root.innerHTML, /data-role="close">Done/);
+  assert.doesNotMatch(saved["cw.manualWatched.actions"], /download/);
+});
+
+test("only downloading skips the account steps and starts on the server step", async () => {
+  const { root, posts } = await mountQuickAdd({ item: movie, action: "download", direct: true, mode: "manage", download: "RADARR:default" }, [], { extra: withDownloads([radarr()], [radarr({ state: "requested", released: true })]), itemActions: shared, remembered: ["TRAKT:default"] });
+  assert.equal(step(root), "download");
+  assert.match(root.innerHTML, /data-dl-server="RADARR:default" role="switch" aria-checked="true"/);
+  tap(root, "data-role", "send");
+  await settle();
+  assert.equal(posts.some((row) => row.url === "/api/manual/watched"), false);
+  assert.deepEqual(added(posts)[0].servers, [{ server: "RADARR:default", op: "search" }]);
+});
+
+test("a server that has the movie cannot be picked", async () => {
+  const { root, posts } = await mountQuickAdd({ item: movie, action: "download", direct: true }, [], { extra: withDownloads([radarr()], [radarr({ state: "available" })]), itemActions: shared });
+  assert.match(root.innerHTML, /data-dl-server="RADARR:default" role="switch" aria-checked="false" disabled/);
+  tap(root, "data-role", "send");
+  await settle();
+  assert.equal(added(posts).length, 0);
+});
+
+test("a show on the server asks for seasons and skips complete ones", async () => {
+  const status = [sonarr({ state: "partly_available", seasons: [{ number: 1, episodes: 8, available: 8 }, { number: 2, episodes: 8, available: 3 }, { number: 0, episodes: 2, available: 0 }] })];
+  const { root, posts, gets } = await mountQuickAdd({ item: show, action: "download", direct: true }, [], { extra: withDownloads([sonarr()], status), itemActions: shared });
+  assert.doesNotMatch(root.innerHTML, /data-dl-mode/);
+  assert.match(root.innerHTML, /data-dl-season="1" aria-pressed="false" disabled/);
+  assert.match(root.innerHTML, /data-role="send" disabled/);
+  tap(root, "data-dl-seasons", "all");
+  assert.match(root.innerHTML, /data-dl-season="0" aria-pressed="false"/);
+  tap(root, "data-role", "send");
+  await settle();
+  assert.deepEqual(added(posts)[0].servers, [{ server: "SONARR:default", op: "search", seasons: [2] }]);
+  assert.equal(gets.some((url) => url.includes("/api/requests/seasons")), false);
+});
+
+test("a new show uses the server choice unless seasons are picked, with one-time options", async () => {
+  const { root, posts, gets } = await mountQuickAdd({ item: show, action: "download", direct: true }, [], { extra: withDownloads([sonarr()], [sonarr({ state: "not_requested" })]), itemActions: shared });
+  assert.equal(gets.some((url) => url.includes("/api/requests/seasons")), false);
+  tap(root, "data-dl-mode", "pick");
+  await settle();
+  tap(root, "data-dl-season", "2");
+  tap(root, "data-dl-options");
+  await settle();
+  root.change({ target: { value: "/b", matches: (selector) => selector === "[data-dl-field]", getAttribute: () => "root_folder" } });
+  tap(root, "data-dl-tag", "2");
+  tap(root, "data-dl-search");
+  tap(root, "data-role", "send");
+  await settle();
+  assert.deepEqual(added(posts)[0].servers, [{ server: "SONARR:default", op: "add", seasons: [2], options: { root_folder: "/b", quality_profile_id: 4, tags: [2], search: false } }]);
+});
+
+test("try again sends only the server that failed and never the watch again", async () => {
+  let failing = true;
+  const results = (body) => ({ ok: !failing, results: body.servers.map((row) => { const bad = failing && row.server === "RADARR:P01"; return { provider: "RADARR", instance: row.server.split(":")[1], ok: !bad, outcome: bad ? "failed" : "added", reason: bad ? "timeout" : "" }; }) });
+  const servers = [radarr(), radarr({ instance: "P01", label: "Radarr 4K", uses: ["4k"], preselected: false })];
+  const { root, posts } = await mountQuickAdd({ item: movie, action: "history" }, [], { extra: withDownloads(servers, servers.map((row) => ({ ...row, state: "not_requested" })), { results }), itemActions: shared, remembered: ["TRAKT:default"] });
+  tap(root, "data-dl-toggle");
+  await settle();
+  next(root); next(root); next(root);
+  assert.match(root.innerHTML, /data-dl-server="RADARR:P01" role="switch" aria-checked="false"/);
+  tap(root, "data-dl-server", "RADARR:P01");
+  next(root);
+  tap(root, "data-role", "send");
+  await settle();
+  assert.match(root.innerHTML, /Radarr 4K could not be reached/);
+  assert.match(root.innerHTML, /Try again/);
+  failing = false;
+  tap(root, "data-role", "send");
+  await settle();
+  assert.deepEqual(added(posts).map((body) => body.servers.map((row) => row.server)), [["RADARR:default", "RADARR:P01"], ["RADARR:P01"]]);
+  assert.equal(posts.filter((row) => row.url === "/api/manual/watched").length, 1);
+  assert.match(root.innerHTML, /data-role="close">Done/);
+});
+
+test("a failed watch does not send the download twice", async () => {
+  let watched = { ok: false, error: "broken" };
+  const { root, posts } = await mountQuickAdd({ item: movie, action: "history" }, [], { extra: withDownloads([radarr()], [radarr({ state: "not_requested" })], { watched: () => watched }), itemActions: shared, remembered: ["TRAKT:default"] });
+  tap(root, "data-dl-toggle");
+  await settle();
+  next(root); next(root); next(root); next(root);
+  tap(root, "data-role", "send");
+  await settle();
+  watched = null;
+  tap(root, "data-role", "send");
+  await settle();
+  assert.equal(added(posts).length, 1);
+  assert.equal(posts.filter((row) => row.url === "/api/manual/watched").length, 2);
+});
+
+test("a download state is told in plain words", () => {
+  const say = (row, isMovie = true) => shared.downloadState(row, isMovie).text;
+  assert.equal(say({ state: "downloading", downloads: [{ percent: 42, time_left: "00:09:30" }] }), "42%, 10m left");
+  assert.equal(say({ state: "downloading", downloads: [{ percent: 42, stuck: true }] }), "Download needs attention");
+  assert.equal(say({ state: "requested", released: false }), "Waiting for release");
+  assert.equal(say({ state: "partly_available", seasons: [{ number: 1, episodes: 8, available: 8 }, { number: 2, episodes: 8, available: 1 }] }, false), "1 of 2 seasons");
+  assert.equal(say({ state: "partly_available", seasons: [{ number: 1, episodes: 8, available: 3 }] }, false), "3 of 8 episodes");
+});

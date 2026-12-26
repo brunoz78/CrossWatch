@@ -27,6 +27,10 @@
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", fn, { once: true });
     else fn();
   };
+  const pageScriptsReady = document.readyState === "complete" ? Promise.resolve() : new Promise((resolve) => {
+    document.addEventListener("DOMContentLoaded", resolve, { once: true });
+    window.addEventListener("load", resolve, { once: true });
+  });
   const raf = (fn) => (window.requestAnimationFrame || ((cb) => setTimeout(cb, 0)))(fn);
 
   const PROVIDER_ORDER = Array.isArray(META.order) ? META.order : [];
@@ -1036,6 +1040,7 @@
     } catch (e) {
       console.warn("Settings insight load failed:", e);
     }
+    await pageScriptsReady;
     try { await window.loadConfig?.(); } catch {}
     try { await window.ensureProvidersPaneReady?.(); } catch {}
 
@@ -2198,7 +2203,10 @@
       if (typeof API.Pairs?.delete === "function") await API.Pairs.delete(id);
       else {
         const res = await fetch(`/api/pairs/${encodeURIComponent(id)}`, { method: "DELETE" });
-        if (res.status === 409) (window.CW?.MobileUI?.notice || window.alert)(T("dashboard.sync.deleteBusy"));
+        if (res.status === 409) {
+          const data = await res.json().catch(() => null);
+          (window.CW?.MobileUI?.notice || window.alert)(window.CW?.API?.pairInUseMessage?.(data) || T("dashboard.sync.deleteBusy"));
+        }
         if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
       }
       _invalidatePairsCache();

@@ -553,6 +553,7 @@ def _audit_api_action(request: Request, response: Response, user: dict[str, Any]
         ("/api/editor", "editor"),
         ("/api/snapshots", "captures"),
         ("/api/manual", "manual_entry"),
+        ("/api/requests", "downloads"),
         ("/api/pairs", "sync_pairs"),
         ("/api/config", "settings"),
         ("/api/provider-instances", "providers"),
@@ -1199,6 +1200,15 @@ async def _lifespan(app: Any) -> AsyncIterator[None]:
         except Exception:
             pass
     try:
+        from services.plex_cloud_worker import start as _start_plex_cloud
+
+        _start_plex_cloud(load_config)
+    except Exception as e:
+        try:
+            _UIHostLogger("SYNC")(f"Plex cloud worker startup error: {e}", level="ERROR")
+        except Exception:
+            pass
+    try:
         from services.health_alerts import start_worker as _start_health_alerts
 
         _start_health_alerts(app, load_config, log_fn=lambda msg: _UIHostLogger("SYNC", "SCHED")(msg, level="INFO"))
@@ -1260,6 +1270,12 @@ async def _lifespan(app: Any) -> AsyncIterator[None]:
             from services.pair_state_maintenance import stop as _stop_pair_state_cleanup
 
             _stop_pair_state_cleanup()
+        except Exception:
+            pass
+        try:
+            from services.plex_cloud_worker import stop as _stop_plex_cloud
+
+            _stop_plex_cloud()
         except Exception:
             pass
         try:

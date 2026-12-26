@@ -77,6 +77,10 @@ def _provider_down(exc: BaseException | None) -> bool:
     return False
 
 
+def _spotlight_fields(feature: str) -> tuple[str, ...]:
+    return _ARCHIVE_SUCCESS_FIELDS if feature == "ratings" else _SPOTLIGHT_FIELDS
+
+
 def _ui_spotlight_items(
     items: Sequence[Mapping[str, Any]],
     confirmed_keys: Sequence[str],
@@ -807,7 +811,8 @@ def apply_add(
             from ..id_map import canonical_key
 
             written = {*(res.get("confirmed_keys") or []), *(res.get("skipped_keys") or [])}
-            written.difference_update(res.get("deferred_keys") or ())
+            outcomes = res.get("cloud_outcomes") or {}
+            written.difference_update(key for key in res.get("deferred_keys") or () if outcomes.get(key) != "queued")
             if written:
                 _unresolved_mod.clear_superseded_keys(dst_name, feature, [item for item in items if canonical_key(item) in written], instance=(cfg or {}).get("_cw_provider_instance"))
         except Exception:
@@ -846,6 +851,7 @@ def apply_add(
             items,
             cast(Sequence[str], res.get("confirmed_keys") or []),
             fallback_count=_conf,
+            fields=_spotlight_fields(feature),
         )
         if spotlight:
             emit("ui:spotlight", feature=feature, action="add", items=spotlight, count=len(spotlight))
@@ -907,6 +913,7 @@ def apply_update(
             items,
             cast(Sequence[str], res.get("confirmed_keys") or []),
             fallback_count=_conf,
+            fields=_spotlight_fields(feature),
         )
         if spotlight:
             emit("ui:spotlight", feature=feature, action="update", items=spotlight, count=len(spotlight))

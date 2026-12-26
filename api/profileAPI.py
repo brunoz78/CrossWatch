@@ -71,7 +71,7 @@ from cw_platform.provider_instances import instances_for_user_profile, list_user
 from api.dashboardAPI import _dashboard_widgets_version
 from api.watchlistAPI import _item_for_user_filter as _watchlist_item_for_user_filter
 from api.watchlistAPI import _load_watchlist_state, _tmdb_api_key, _watchlist_version
-from cw_platform.access_policy import clean_managed_permissions, managed_user_can_write, scope_state_to_instances
+from cw_platform.access_policy import clean_managed_permissions, managed_user_can_write, request_user, scope_state_to_instances
 from services import hub_accounts, hub_missing, hub_tracker, profile_history, state_corrections
 from services import profile_history_store as pstore
 from services.media_scope import MediaScope
@@ -683,6 +683,7 @@ class CollectionIndex:
         self.partial = int(summary.get("partial") or 0)
         self.total = int(summary.get("total") or 0)
         self.built_at = float(summary.get("_store_built") or 0.0)
+        self.type_counts: dict[str, tuple[dict[str, int], dict[str, int], int]] = {}
 
     def available(self) -> bool:
         return self.store.available()
@@ -1314,6 +1315,27 @@ def _collection_entry_counts(entries: list[list[Any]]) -> tuple[dict[str, int], 
     return counts, provider_counts
 
 
+def _collection_type_counts(index: CollectionIndex, wanted_type: str) -> tuple[dict[str, int], dict[str, int], int]:
+    if wanted_type not in index.counts:
+        return dict.fromkeys(index.providers, 0), dict.fromkeys(index.missing, 0), 0
+    held = index.type_counts.get(wanted_type)
+    if held is not None:
+        return held
+    provider_counts = dict.fromkeys(index.providers, 0)
+    missing = dict.fromkeys(index.missing, 0)
+    partial = 0
+    for providers, gaps, count in index.store.scan(
+        "SELECT providers, gaps, COUNT(*) FROM rows WHERE type = ? GROUP BY providers, gaps", [wanted_type]
+    ):
+        for prov in providers.strip("\x1e").split("\x1e") if providers else ():
+            provider_counts[prov] = provider_counts.get(prov, 0) + count
+        for prov in gaps.strip("\x1e").split("\x1e") if gaps else ():
+            missing[prov] = missing.get(prov, 0) + count
+        partial += count if gaps else 0
+    index.type_counts[wanted_type] = (provider_counts, missing, partial)
+    return index.type_counts[wanted_type]
+
+
 def build_profile_collection_payload(
     state: dict[str, Any] | Any,
     cfg: dict[str, Any],
@@ -1345,10 +1367,14 @@ def build_profile_collection_payload(
     shelf_data = _shelf_state(shelf_owner)
     shelf_locations: list[str] = []
     synced = shelf_mode == "synced"
+    wanted_type = str(media_type or "all").strip().lower()
     if synced:
         expected = index.expected
-        counts, provider_counts = dict(index.counts), dict(index.providers)
-        missing_counts, partial = dict(index.missing), index.partial
+        counts = dict(index.counts)
+        if wanted_type in {"", "all"}:
+            provider_counts, missing_counts, partial = dict(index.providers), dict(index.missing), index.partial
+        else:
+            provider_counts, missing_counts, partial = _collection_type_counts(index, wanted_type)
         entries = _collection_synced_entries(
             index, shelf_data[1], media_type=media_type, provider=provider, coverage=coverage, missing=missing, search=search, keep=keep,
         )
@@ -1360,9 +1386,9 @@ def build_profile_collection_payload(
         if narrow is not None:
             entries = [entry for entry in entries if narrow(entry[4])]
         counts, provider_counts = _collection_entry_counts(entries)
-        wanted_type = str(media_type or "all").strip().lower()
         if wanted_type not in {"", "all"}:
             entries = [entry for entry in entries if entry[5] == wanted_type]
+            provider_counts = {**dict.fromkeys(provider_counts, 0), **_collection_entry_counts(entries)[1]}
         wanted_provider = str(provider or "").strip().lower()
         if wanted_provider:
             token = f"\x1e{wanted_provider}\x1e"
@@ -2579,6 +2605,7 @@ def api_profile_watchlist(
     tracker_status: str = Query("", max_length=20),
     tracker_tag: str = Query("", max_length=40),
     tracker_instance: str = Query("", max_length=64),
+    download: str = Query("", max_length=20),
 ) -> JSONResponse:
     ctx = _profile_context(request)
     if isinstance(ctx, JSONResponse):
@@ -2586,6 +2613,9 @@ def api_profile_watchlist(
     cfg, _a, uid, _raw, user, token = ctx
     if uid != ADMIN_USER_ID and not clean_managed_permissions(user.get("permissions")).get("watchlist"):
         return _json_error("Watchlist access required", 403)
+    from services.request_servers import library
+
+    viewer = request_user(request)
     profile_id = str(effective_user_profile_id(cfg, token, user_profile) or "").strip()
     payload = build_profile_history_payload(
         cfg,
@@ -2602,8 +2632,9 @@ def api_profile_watchlist(
         page=page,
         page_size=page_size,
         include_keys=include_keys,
-        keep=hub_tracker.note_matcher(cfg, request, user_profile, tracker_status, tracker_tag, tracker_instance),
+        keep=library.matcher(cfg, viewer, download, hub_tracker.note_matcher(cfg, request, user_profile, tracker_status, tracker_tag, tracker_instance)),
     )
+    library.attach(cfg, viewer, payload.get("items") or [])
     payload["cw_tracker"] = hub_tracker.attach_notes(cfg, request, payload.get("items") or [], user_profile, tracker_instance)
     return JSONResponse(payload, headers={"Cache-Control": "no-store"})
 
@@ -2742,7 +2773,7 @@ def _search_keeps(entry: dict[str, Any], filters: dict[str, Any]) -> bool:
         return False
     if "min" in filters:
         try:
-            return float(rating) >= filters["min"]
+            return rating is not None and float(rating) >= filters["min"]
         except (TypeError, ValueError):
             return False
     return True

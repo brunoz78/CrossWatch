@@ -1114,7 +1114,33 @@
       "fallbackTitle": "连接",
       "fallbackCopy": "设置此服务。",
       "openNamedGuide": "打开 {{name}} 指南",
-      "openGuide": "打开指南"
+      "openGuide": "打开指南",
+      "requests": {
+        "connectServer": "连接你的 {{name}} 服务器",
+        "authentication": "{{name}} 身份验证",
+        "connectWith": "使用服务器 URL 和 API 密钥连接 {{name}}。",
+        "connectTo": "连接到 {{name}}",
+        "stepServer": "添加 {{name}} 的 URL 和 API 密钥",
+        "stepCheck": "CrossWatch 确认可访问 {{name}}",
+        "radarr": {
+          "tab": "设置",
+          "tabHint": "选择新电影的存放位置",
+          "title": "Radarr 设置",
+          "copy": "适用于 CrossWatch 添加到此服务器的每部电影。",
+          "journey": "连接 Radarr 以添加你还没有的电影。Radarr 仅用于电影。",
+          "stepTitle": "选择文件夹和质量",
+          "stepCopy": "设置新电影的存储位置"
+        },
+        "sonarr": {
+          "tab": "设置",
+          "tabHint": "选择新剧集的存放位置",
+          "title": "Sonarr 设置",
+          "copy": "适用于 CrossWatch 添加到此服务器的每部剧集。",
+          "journey": "连接 Sonarr 以添加你还没有的剧集和季。Sonarr 仅用于剧集。",
+          "stepTitle": "选择文件夹和质量",
+          "stepCopy": "设置新剧集的存储位置"
+        }
+      }
     },
     "status": {
       "checkNamed": "检查连接：{{names}}",
@@ -1136,7 +1162,8 @@
       "mediaClient": "添加媒体用户端",
       "tracker": "添加追踪器",
       "anotherMetadata": "连接另一个元数据源。",
-      "anotherService": "连接另一个服务。"
+      "anotherService": "连接另一个服务。",
+      "requestServer": "添加请求服务器"
     },
     "instances": {
       "max_one": "已达到最多 {{count}} 个实例。",
@@ -1157,7 +1184,8 @@
       "mediaClients": "媒体用户端",
       "others": "其他",
       "metadata": "元数据",
-      "profiles": "个人资料"
+      "profiles": "个人资料",
+      "requests": "请求与下载"
     },
     "metaItems": {
       "tmdb": "TMDb 元数据",
@@ -1178,9 +1206,11 @@
       "trackers": "管理追踪器连接。",
       "clients": "管理媒体用户端连接。",
       "metadata": "管理元数据服务和映射。",
-      "others": "管理监控连接。"
+      "others": "管理监控连接。",
+      "requests": "管理用于获取缺失影视的服务器。"
     },
     "scrobbleOnly": "仅限播放记录上报（播放监控或事件回调）",
+    "beta": "测试版",
     "slowWrites": "无批量 API：大量同步会逐个作品发送，可能较慢",
     "tier": {
       "gold": "CrossWatch 金牌：成熟可靠的 API，功能支持完整，每个版本都经过测试",
@@ -1280,7 +1310,17 @@
       "runUpdated": "{{n}} 已更新",
       "runFailed": "失败 · 查看日志",
       "runCancelled": "已取消",
-      "runNoChanges": "无更改"
+      "runNoChanges": "无更改",
+      "cloudQueued_one": "{{count}} 个条目正在排队写入 Plex 云端 · 约剩 {{time}}",
+      "cloudQueued_other": "{{count}} 个条目正在排队写入 Plex 云端 · 约剩 {{time}}",
+      "cloudPaused_one": "{{count}} 个条目正在排队写入 Plex 云端 · 配对停用期间暂停",
+      "cloudPaused_other": "{{count}} 个条目正在排队写入 Plex 云端 · 配对停用期间暂停",
+      "cloudCancel": "取消",
+      "cloudCancelTip": "清空此配对的 Plex 云端队列",
+      "cloudCancelConfirm": "要清空此配对的 Plex 云端队列吗？\n\n已写入的条目会保留在 Plex 中。下次同步会将其余条目重新加入队列，除非你为此配对关闭写入 Plex 云端。",
+      "cloudCancelFailed": "无法清空队列，请重试。",
+      "queueMinutes": "{{n}} 分钟",
+      "queueHours": "{{n}} 小时"
     },
     "auth": {
       "usage": {
@@ -1294,10 +1334,14 @@
         "routeN": "播放监控路由 {{id}}",
         "aRoute": "一个播放监控路由",
         "webhook": "{{source}} 事件回调（{{side}}）",
+        "captureN": "快照调度 {{n}}",
+        "playlistN": "播放列表端点 {{name}}",
+        "playlists_one": "{{count}} 个播放列表端点",
+        "playlists_other": "{{count}} 个播放列表端点",
         "unknown": "一个未知的设置",
         "connection": "{{name}} 连接",
         "instance": "{{name}} 实例 {{inst}}",
-        "cannotDelete": "无法删除 {{subject}}，因为它被 {{details}} 使用中。请先从同步配对、播放监控或事件回调中移除此实例。"
+        "cannotDelete": "无法删除 {{subject}}，因为它被 {{details}} 使用中。请先从同步配对、播放监控、事件回调、调度或播放列表中移除此实例。"
       },
       "reconnect": "重新连接",
       "wait": {
@@ -1913,7 +1957,87 @@
       "empty": "留空 = 所有媒体库。"
     },
     "instanceOf": "{{name}} 实例",
-    "connectionWord": "连接"
+    "connectionWord": "连接",
+    "requests": {
+      "serverUrl": "服务器 URL",
+      "apiKey": "API 密钥",
+      "verifySsl": "验证 SSL 证书",
+      "verifySslHint": "如果服务器使用 https 和受信任的证书，请开启。",
+      "keyHint": {
+        "radarr": "API 密钥：Radarr > Settings > General。",
+        "sonarr": "API 密钥：Sonarr > Settings > General。"
+      },
+      "connectFirst": "请先连接 {{name}}。",
+      "version": "{{name}} {{version}}",
+      "choose": "请选择",
+      "free": "可用 {{size}}",
+      "notAccessible": "无法访问",
+      "notOnServer": "{{value}}（服务器上已不存在）",
+      "useFor": "此服务器用于",
+      "useForHint": "下载这些内容时，CrossWatch 会自动为您选择此服务器。",
+      "uses": {
+        "radarr": {
+          "standard": "电影",
+          "4k": "4K 电影",
+          "anime": "动画电影"
+        },
+        "sonarr": {
+          "standard": "剧集",
+          "4k": "4K 剧集",
+          "anime": "动画"
+        }
+      },
+      "rootFolder": "根文件夹",
+      "qualityProfile": "质量配置",
+      "monitor": "监控",
+      "monitorChoices": {
+        "radarr": {
+          "movieOnly": "仅电影",
+          "movieAndCollection": "电影及其系列",
+          "none": "不监控"
+        },
+        "sonarr": {
+          "all": "所有剧集",
+          "future": "未来剧集",
+          "firstSeason": "第一季",
+          "latestSeason": "最新一季",
+          "pilot": "仅第一集",
+          "none": "不监控"
+        }
+      },
+      "availability": "在电影处于以下状态时搜索",
+      "availabilityChoices": {
+        "announced": "已公布",
+        "inCinemas": "上映中",
+        "released": "已发行"
+      },
+      "seriesType": "剧集类型",
+      "seriesTypes": {
+        "standard": "标准（动画按动画类型添加）",
+        "daily": "每日",
+        "anime": "动画"
+      },
+      "tags": "标签",
+      "noTags": "{{name}} 没有标签。",
+      "searchOnAdd": "添加后立即搜索",
+      "seasonFolders": "使用季文件夹",
+      "dropped": "停止监控已弃剧的剧集",
+      "droppedOff": "关闭",
+      "droppedIn": "在 {{name}} 中弃剧",
+      "droppedHint": "当你弃剧时，Sonarr 会停止监控该剧集。你的文件会保留。剧集不再是已弃剧状态时会恢复监控。之前弃剧的剧集也包括在内。",
+      "errors": {
+        "api_key_again": "更改服务器 URL 时请重新输入 API 密钥。",
+        "invalid_url": "请输入有效的 {{name}} URL。",
+        "redirected": "{{name}} 重定向到其他地址。请输入最终地址，包括 URL 前缀。",
+        "wrong_server": "此地址属于 {{found}}，而不是 {{name}}。",
+        "not_found": "在此 URL 未找到 {{name}} API。如果 {{name}} 使用 URL 前缀，请一并填写。",
+        "root_folder_required": "添加影视前请选择根文件夹。",
+        "root_folder_missing": "所选根文件夹在 {{name}} 上已不存在。",
+        "quality_profile_required": "添加影视前请选择质量配置。",
+        "quality_profile_missing": "所选质量配置在 {{name}} 上已不存在。",
+        "tag_missing": "所选的某个标签在 {{name}} 上已不存在。保存设置即可移除。"
+      }
+    }
   },
   "sync": {
     "schedule": {
@@ -2173,7 +2297,8 @@
         "dated": "Plex 云端：已看，并已还原原始日期",
         "present": "Plex 云端：已看过，未变更",
         "cached": "Plex 云端：先前已确认",
-        "pending": "Plex 云端：日期修复待处理"
+        "pending": "Plex 云端：日期修复待处理",
+        "queued": "Plex 云端：已排队"
       },
       "byFeature": "依功能和目的地的结果",
       "byFeatureHint": "同步引擎为此操作报告的数量。",
@@ -2267,7 +2392,10 @@
       "providerWord": "服务",
       "exclude": "排除",
       "excludeHint": "永不将 {{title}} 添加到任何列表",
-      "excludedToast": "{{title}} 现已从所有列表同步中排除"
+      "excludedToast": "{{title}} 现已从所有列表同步中排除",
+      "cloudQueue": "Plex 云端队列",
+      "cloudQueued_one": "{{count}} 个条目已排队等待写入 Plex 云端。Plex 每分钟约允许 6 个，因此 CrossWatch 会在后台写入。预计时间：约 {{time}}。",
+      "cloudQueued_other": "{{count}} 个条目已排队等待写入 Plex 云端。Plex 每分钟约允许 6 个，因此 CrossWatch 会在后台写入。预计时间：约 {{time}}。"
     },
     "mapping": {
       "change": {
@@ -2962,6 +3090,7 @@
       "chooseProvider": "下一步：为 {{name}} 选择服务",
       "configuredProvider": "为 {{name}} 选择已设置的服务",
       "configuredInstance": "{{name}}：请选择已设置的服务实例。",
+      "missingInstance": "{{name}}：此服务实例已不存在。请选择其他实例。",
       "chooseFeature": "下一步：为 {{name}} 选择功能",
       "featureUnsupported": "{{name}}：{{feature}} 不适用于 {{provider}}",
       "noRoutes": "没有为事件触发设置已启用的播放监控或事件回调路由。",
@@ -4327,6 +4456,7 @@
       "how2": "导入前请先查看比对结果。其他搜索服务可以识别作品，但无法获取 Plex 已不再提供的观看记录。",
       "how3": "将你的选择导入 CW 追踪器。之后使用该追踪器的调度配对可以同步它。",
       "shared": "共用或受管理用户的连接可能无法访问服务器的完整播放记录。",
+      "cloud": "旧服务器已不存在，或你不是服务器所有者？只要 CrossWatch 已连接到你可以使用的 Plex 服务器，仍可读取保存在你 Plex 账号中的播放记录。创建从 Plex 到 CrossWatch 的单向配对，并在观看记录中打开「包含 Plex 云端观看记录」。",
       "expiry": "恢复审查和已保存的比对在重新启动后仍会保留，并在空闲 24 小时后或你选择「关闭恢复」时过期。被重新启动中断的扫描需要重新开始。已导入的观看记录会保留在你的追踪器中。",
       "progress": "恢复进度",
       "candidates": "找到的记录是待审查的候选项目。重复的观看会以最近的观看日期显示在同一个项目下。扫描期间不会导入任何内容。",
@@ -5148,7 +5278,8 @@
       "needsBingebasePro": "需要 BingeBase PRO",
       "readCloud": "读取云端观看记录",
       "includeCloud": "包含 Plex 云端观看记录",
-      "writeCloud": "写入云端备援"
+      "writeCloud": "写入云端备援",
+      "cloudWarn": "Plex 对整个账号每分钟约允许 6 个条目。其余条目会在后台写入：1,000 个条目约需 3 小时。这些播放记录会添加到你的 Plex 账号，CrossWatch 无法再将其移除。"
     },
     "statusMap": {
       "title": "状态映射",
@@ -5243,7 +5374,7 @@
       "cxEmWlMode": "Emby：待看清单模式\nEmby 没有原生的待看清单。CrossWatch 会将其映射到：\n• 最爱：设置「最爱」标记\n• 播放列表：写入有名称的播放列表（仅限集数；不含剧集）\n• 收藏：写入有名称的收藏\n变更模式不会移动现有的项目。\n提示：最爱或收藏的兼容性最好。",
       "plxMarkedWatched": "Plex：已标记为已看\n包含 Plex 媒体库中已看的项目，即使没有播放记录项目。只套用到此配对。",
       "plxCloudRead": "Plex 云端观看记录：Plex 到服务\n读取服务器和账号的观看记录，包括服务器媒体库以外的作品。服务器媒体库筛选不会限制这些账号范围的云端读取。在双向配对中，「读取云端观看记录」与「写入云端备援」互相独立。\n启用时会禁用观看记录移除。无法使用云端读取时，此功能会失败，而不会回传部分的观看记录。已删除或无法比对的目录项目会被略过，并计入读取日志。不支持受管理或切换的用户。",
-      "plxDiscoverFallback": "Plex 云端观看记录：服务到 Plex\n正常写入你的 Plex 服务器。对于缺少的电影和集数，使用你的 Plex 账号将它们标记为已看并还原其原始观看日期。只适用于添加；现有的云端播放记录保持不变。受速率限制或未完成的日期更新会保持未解析并重试。在双向配对中，「写入云端备援」与「读取云端观看记录」互相独立。\n打开此选项会关闭此配对的「只限目的地媒体库中的项目」。\n只适用于使用自己令牌连接的一般 Plex 账号。不适用于受管理的用户，或切换的 Plex 家庭和共用用户。",
+      "plxDiscoverFallback": "Plex 云端观看记录：服务到 Plex\n正常写入你的 Plex 服务器。对于缺少的电影和集数，使用你的 Plex 账号将它们标记为已看并还原其原始观看日期。只适用于添加；现有的云端播放记录保持不变。Plex 每分钟约允许 6 个条目，因此其余条目会排队并在后台写入。在双向配对中，「写入云端备援」与「读取云端观看记录」互相独立。\n打开此选项会关闭此配对的「只限目的地媒体库中的项目」。\n只适用于使用自己令牌连接的一般 Plex 账号。不适用于受管理的用户，或切换的 Plex 家庭和共用用户。",
       "plxWlPms": "Plex 待看清单：允许 PMS 备援\nPlex 待看清单存在于你的 Plex 账号中，因此 CrossWatch 会先在 Plex 在线目录（Discover）中找到每部作品。\n找不到时，改依 ID 在你自己的 Plex 服务器媒体库中查找作品，并从那里将其加入待看清单。\n对 Discover 找不到的作品有帮助，但只适用于你媒体库中的作品。默认关闭。",
       "plxWlTitle": "Plex 待看清单：标题文本搜索\n当在 Plex 在线目录中依 ID 查找找不到任何结果时，改依标题、年份或 slug 搜索。\n能找到更多作品，但对于重拍片或同名作品有小幅比对错误的风险。\n关闭此选项则只依 ID 添加作品；没有比对结果的作品会保持未解析。默认打开。",
       "plxStrictIds": "Plex：严格 ID 比对\n启用时，CrossWatch 只依 ID（Plex ID + 外部 ID）比对。标题／年份搜索会禁用。配对的「依文件路径比对」选项可以另外启用文件路径备援。",

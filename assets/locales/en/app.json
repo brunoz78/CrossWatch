@@ -67,6 +67,7 @@
       "addWatchlist": "Add to watchlist",
       "rate": "Rate",
       "addCollection": "Add to collection",
+      "download": "Download",
       "showIn": "Show in {{list}}",
       "findTmdb": "Search TMDB for {{query}}",
       "moreActions": "More actions",
@@ -406,7 +407,8 @@
       "noDetails": "Item details are unavailable for this run.",
       "loading": "Loading sync results…",
       "notConfigured": "Feature not configured",
-      "noChanges": "No changes"
+      "noChanges": "No changes",
+      "lastSynced": "Last synced {{when}}"
     },
     "quickAdd": {
       "tabLabel": "Quick add a movie or show",
@@ -481,7 +483,7 @@
         "remove": "Removing",
         "generic": "Writing"
       },
-      "underMinute": "<1 min left",
+      "underMinute": "< 1 min left",
       "minutesLeft_one": "~{{count}} min left",
       "minutesLeft_other": "~{{count}} min left",
       "progressOf": "{{done}} of {{total}}",
@@ -1993,6 +1995,17 @@
       "noEpisodes": "No episodes",
       "noPremieres": "No premieres in this period.",
       "noFinales": "No finales in this period.",
+      "noMissing": "No missing episodes in this period.",
+      "download": {
+        "have": "Downloaded",
+        "scheduled": "Will be downloaded",
+        "missing": "Missing",
+        "notMonitored": "Not monitored",
+        "searching": "Search started",
+        "search": "Search",
+        "monitor": "Monitor",
+        "unreachable": "{{name}} could not be reached, so its download icons are missing."
+      },
       "noEpisodesMonth": "No episodes in this period.",
       "episodes_one": "{{count}} episode",
       "episodes_other": "{{count}} episodes",

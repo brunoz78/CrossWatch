@@ -13,6 +13,7 @@ from cw_platform.access_policy import request_user, user_can_access_instance, us
 from cw_platform.config_base import load_config
 from cw_platform import playlists_runner as runner
 from services import playlists as svc
+from services.request_servers import library
 
 router = APIRouter(prefix="/api/playlists", tags=["playlists"])
 
@@ -282,6 +283,8 @@ def api_playlist_endpoint_items(endpoint_id: str = FPath(...), refresh: bool = Q
     if not _endpoint_allowed(cfg, request, runner.get_endpoint(cfg, endpoint_id)):
         return _scope_denied()
     res = svc.endpoint_items(cfg, endpoint_id, refresh=refresh)
+    if res.get("ok"):
+        library.attach(cfg, request_user(request), res["items"], absent="none")
     return JSONResponse(res, status_code=(200 if res.get("ok") else 400), headers={"Cache-Control": "no-store"})
 
 
@@ -487,7 +490,8 @@ def api_playlist_mapping_delete(mapping_id: str = FPath(...), request: Request =
     if not _mapping_allowed(cfg, request, svc.get_mapping(cfg, mapping_id)):
         return _scope_denied()
     res = svc.delete_mapping(cfg, mapping_id)
-    return JSONResponse(res, status_code=(200 if res.get("ok") else 400))
+    status = 200 if res.get("ok") else 409 if res.get("error") == "pair_in_use" else 400
+    return JSONResponse(res, status_code=status)
 
 
 @router.post("/mappings/{mapping_id}/preview")

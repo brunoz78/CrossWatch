@@ -693,6 +693,16 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
     return { title: item?.[0] || "", type: item?.[1] === "movie" ? "movie" : "show", tmdb, ids: tmdb ? { tmdb } : {} };
   };
 
+  function lastSynced(feature) {
+    const titles = _activity?.available ? _activity.features?.[feature]?.titles || {} : {};
+    const day = Math.max(-1, ...Object.keys(titles).filter(key => titles[key]?.items?.length).map(Number));
+    if (day < 0) return null;
+    const items = titles[day].items.map(item => ({ ...activityMediaItem(item), detail: item[3] || {} }));
+    return { ago: Math.max(0, (_activity.days || 30) - 1 - day), count: Math.max(titles[day].count | 0, items.length), items };
+  }
+
+  const announceActivity = () => w.dispatchEvent(new CustomEvent("cw:activity-changed"));
+
   function openActivityItem(item) {
     const media = activityMediaItem(item);
     const modal = w.CW?.ProfileMediaModal;
@@ -932,7 +942,10 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
   async function renderFromData(data, statsOnly = false, forceConfigured = false) {
     const revision = _scopeRevision, profile = overviewProfileId(), feature = _feature;
     _lastInsightsData = data || {};
-    if (data?.activity) _activity = data.activity;
+    if (data?.activity) {
+      _activity = data.activity;
+      announceActivity();
+    }
     const blk = hydrateBlock(data);
     footWrap();
     ensureSwitch();
@@ -1033,6 +1046,7 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
     _fullInsightsTimer = 0;
     _lastInsightsData = {};
     _activity = null;
+    announceActivity();
     _activityKey = "";
     _activityDay = -1;
     _tilesPainted = false;
@@ -1055,7 +1069,7 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
 
   w.Insights = Object.assign(w.Insights || {}, {
     refreshInsights, refreshStats, fetchJSON, animateNumber, titleOf, subtitleOf,
-    switchFeature, refreshInsightsFastThenFull, clearState: clearInsightsState, get feature() { return _feature; }
+    switchFeature, lastSynced, refreshInsightsFastThenFull, clearState: clearInsightsState, get feature() { return _feature; }
   });
   w.refreshInsights = refreshInsights;
   w.refreshStats = refreshStats;
@@ -1082,10 +1096,13 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
       badges.dataset.insightsShellWatch = "1";
       new MutationObserver(() => { if (!paintCachedTiles()) paintTileShell(); }).observe(badges, { childList: true, subtree: true });
     }
-    if (!authSetupPending()) {
+    const start = () => {
+      if (authSetupPending()) return;
       if (!paintCachedTiles()) paintTileShell();
       w.scheduleInsights();
-    }
+    };
+    if (authSetupPending()) Promise.resolve(w.__cwAuthBootstrapPromise).then(start, start);
+    else start();
   });
   w.addEventListener("cw-auth-setup-pending", (ev) => {
     if (ev?.detail?.pending !== false) return;
@@ -1121,7 +1138,7 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
       try { await postOK(`/api/crosswatch/select-snapshot?feature=${encodeURIComponent(feature)}&snapshot=${encodeURIComponent(name)}&provider_instance=${encodeURIComponent(profile)}`); }
       catch (err) {
         console.error("[Insights] Failed to select snapshot", err);
-        return void w.cxToast?.(T("dashboard.insights.snap.setFailed"));
+        return void w.cxToast?.(T("dashboard.insights.snap.setFailed"), false);
       }
       try { localStorage.setItem(CW_SNAPSHOT_PROFILE_KEY, profile); } catch {}
       closeCrosswatchSnapshotPicker();

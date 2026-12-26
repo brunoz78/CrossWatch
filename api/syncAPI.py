@@ -10,7 +10,7 @@ from datetime import datetime, timezone, date
 from contextlib import contextmanager
 from copy import deepcopy
 
-import dataclasses as _dc, importlib, inspect, json, os, re, shlex, shutil, threading, time, uuid
+import dataclasses as _dc, importlib, inspect, json, os, re, shlex, shutil, sqlite3, threading, time, uuid
 import asyncio
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
@@ -20,6 +20,7 @@ from cw_platform.modules_registry import get_sync_module_path_by_name, sync_prov
 from cw_platform.access_policy import filter_pairs_for_profile, filter_pairs_for_user, managed_profile_id, managed_profile_instances, pair_ids_for_user, request_user, requested_assign_profile, user_can_access_pair
 from cw_platform.identity_links import clean_identity_map
 from cw_platform.provider_instances import DEFAULT_OVERVIEW_SCOPE, list_user_profiles, normalize_overview_scope, normalize_user_profile_id
+from cw_platform.provider_usage import find_pair_schedule_usage, pair_conflict_payload
 from cw_platform.local_db.legacy_files import LAST_SYNC_JSON
 from cw_platform.memory_release import clear_caches, release_memory
 from cw_platform.reason_labels import friendly_reason, reason_hint, reason_message
@@ -1933,6 +1934,8 @@ def _merge_spotlight_items(dst: list[Any], items: list[Any], *, limit: int = 25)
             idx = by_sig[sig]
             if _spot_is_placeholder(dst[idx]) and not _spot_is_placeholder(item):
                 dst[idx] = item
+            elif isinstance(dst[idx], dict) and item.get("rating") not in (None, ""):
+                dst[idx]["rating"] = item["rating"]
             continue
         dst.append(item)
         by_sig[sig] = len(dst) - 1
@@ -2619,7 +2622,31 @@ def api_pairs_last_runs(request: Request = cast(Request, None)) -> JSONResponse:
         ids = [str(p.get("id") or "") for p in filter_pairs_for_user(cfg, _request_user(request), _cfg_pairs(cfg)) if isinstance(p, dict)]
     except Exception:
         return JSONResponse({"ok": False, "error": _public_error("pairs_list_failed")}, status_code=500)
-    return JSONResponse({"pairs": pair_last_runs(ids)})
+    from services import plex_cloud_worker
+
+    try:
+        queued = plex_cloud_worker.status(cfg)
+    except Exception:
+        queued = {}
+    return JSONResponse({"pairs": pair_last_runs(ids), "cloud_queue": {pid: queued[pid] for pid in ids if pid in queued}})
+
+
+@router.delete("/pairs/{pair_id}/cloud-queue")
+def api_pairs_cancel_cloud_queue(pair_id: str, request: Request = cast(Request, None)) -> dict[str, Any]:
+    from services import plex_cloud_worker
+
+    load_config, _ = _env()
+    cfg = load_config()
+    pair = next((it for it in _cfg_pairs(cfg) if str(it.get("id")) == str(pair_id)), None)
+    if pair is None:
+        return {"ok": False, "error": "pair_not_found"}
+    if _managed_pair_blocked(cfg, request, pair):
+        return {"ok": False, "error": "profile_scope_denied"}
+    try:
+        return {"ok": True, "removed": plex_cloud_worker.cancel(cfg, pair_id)}
+    except (OSError, sqlite3.Error):
+        return {"ok": False, "error": "cloud_queue_cancel_failed"}
+
 
 def _default_pair_library_only(item: dict[str, Any]) -> None:
     from cw_platform import library_presence
@@ -2880,7 +2907,7 @@ def _purge_pair_state(pair_id: str, scopes: Sequence[str] = ()) -> dict[str, Any
     return {'removed': removed, 'errors': errors}
 
 @router.delete("/pairs/{pair_id}", dependencies=[Depends(_pair_mutation_guard)])
-def api_pairs_delete(pair_id: str, purge_state: bool = True, request: Request = cast(Request, None)) -> dict[str, Any]:
+def api_pairs_delete(pair_id: str, purge_state: bool = True, request: Request = cast(Request, None)) -> Any:
     load_config, save_config = _env()
     state = {"removed": [], "errors": []}
     try:
@@ -2891,6 +2918,9 @@ def api_pairs_delete(pair_id: str, purge_state: bool = True, request: Request = 
             return {"ok": False, "error": "profile_scope_denied"}
         if pair is not None and _playlist_managed_pair(pair):
             return {"ok": False, "error": "playlist_managed_pair"}
+        usages = find_pair_schedule_usage(cfg, pair_id) if pair is not None else []
+        if usages:
+            return JSONResponse(pair_conflict_payload(pair_id, usages), status_code=409)
         scopes: list[str] = []
         if purge_state and pair is not None:
             try:

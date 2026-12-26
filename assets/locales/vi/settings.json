@@ -1114,7 +1114,33 @@
       "fallbackTitle": "Kết nối",
       "fallbackCopy": "Cấu hình dịch vụ này.",
       "openNamedGuide": "Mở hướng dẫn {{name}}",
-      "openGuide": "Mở hướng dẫn"
+      "openGuide": "Mở hướng dẫn",
+      "requests": {
+        "connectServer": "Kết nối máy chủ {{name}}",
+        "authentication": "Xác thực {{name}}",
+        "connectWith": "Kết nối {{name}} bằng URL máy chủ và khóa API.",
+        "connectTo": "Kết nối với {{name}}",
+        "stepServer": "Thêm URL và khóa API của {{name}}",
+        "stepCheck": "CrossWatch xác nhận quyền truy cập {{name}}",
+        "radarr": {
+          "tab": "Cài đặt",
+          "tabHint": "Chọn nơi lưu phim mới",
+          "title": "Cài đặt Radarr",
+          "copy": "Áp dụng cho mọi phim CrossWatch thêm vào máy chủ này.",
+          "journey": "Kết nối Radarr để thêm phim bạn chưa có. Radarr chỉ dùng cho phim điện ảnh.",
+          "stepTitle": "Chọn thư mục và chất lượng",
+          "stepCopy": "Đặt nơi lưu phim mới"
+        },
+        "sonarr": {
+          "tab": "Cài đặt",
+          "tabHint": "Chọn nơi lưu phim bộ mới",
+          "title": "Cài đặt Sonarr",
+          "copy": "Áp dụng cho mọi phim bộ CrossWatch thêm vào máy chủ này.",
+          "journey": "Kết nối Sonarr để thêm phim bộ và mùa bạn chưa có. Sonarr chỉ dùng cho phim bộ.",
+          "stepTitle": "Chọn thư mục và chất lượng",
+          "stepCopy": "Đặt nơi lưu phim bộ mới"
+        }
+      }
     },
     "status": {
       "checkNamed": "Kiểm tra kết nối: {{names}}",
@@ -1136,7 +1162,8 @@
       "mediaClient": "Thêm ứng dụng nội dung",
       "tracker": "Thêm trình theo dõi",
       "anotherMetadata": "Kết nối một nguồn siêu dữ liệu khác.",
-      "anotherService": "Kết nối một dịch vụ khác."
+      "anotherService": "Kết nối một dịch vụ khác.",
+      "requestServer": "Thêm máy chủ yêu cầu"
     },
     "instances": {
       "max_one": "Đã đạt tối đa {{count}} kết nối.",
@@ -1157,7 +1184,8 @@
       "mediaClients": "Ứng dụng nội dung",
       "others": "Khác",
       "metadata": "Siêu dữ liệu",
-      "profiles": "Hồ sơ"
+      "profiles": "Hồ sơ",
+      "requests": "Yêu cầu và tải xuống"
     },
     "metaItems": {
       "tmdb": "TMDb Siêu dữ liệu",
@@ -1178,9 +1206,11 @@
       "trackers": "Quản lý kết nối trình theo dõi.",
       "clients": "Quản lý kết nối ứng dụng nội dung.",
       "metadata": "Quản lý dịch vụ siêu dữ liệu và ánh xạ.",
-      "others": "Quản lý kết nối giám sát."
+      "others": "Quản lý kết nối giám sát.",
+      "requests": "Quản lý các máy chủ lấy những tựa còn thiếu."
     },
     "scrobbleOnly": "Chỉ ghi nhận lượt xem (Trình giám sát hoặc Thông báo sự kiện)",
+    "beta": "Thử nghiệm",
     "slowWrites": "Không có API hàng loạt: các lần đồng bộ lớn được gửi từng tựa một và có thể chậm",
     "tier": {
       "gold": "CrossWatch Vàng: API đã được kiểm chứng, hỗ trợ đầy đủ tính năng, được kiểm thử ở mỗi bản phát hành",
@@ -1280,7 +1310,17 @@
       "runUpdated": "{{n}} đã cập nhật",
       "runFailed": "Thất bại · xem nhật ký",
       "runCancelled": "Đã hủy",
-      "runNoChanges": "Không có thay đổi"
+      "runNoChanges": "Không có thay đổi",
+      "cloudQueued_one": "{{count}} mục đang chờ ghi lên đám mây Plex · còn khoảng {{time}}",
+      "cloudQueued_other": "{{count}} mục đang chờ ghi lên đám mây Plex · còn khoảng {{time}}",
+      "cloudPaused_one": "{{count}} mục đang chờ ghi lên đám mây Plex · tạm dừng khi cặp bị tắt",
+      "cloudPaused_other": "{{count}} mục đang chờ ghi lên đám mây Plex · tạm dừng khi cặp bị tắt",
+      "cloudCancel": "Hủy",
+      "cloudCancelTip": "Xóa hàng đợi đám mây Plex của cặp này",
+      "cloudCancelConfirm": "Xóa hàng đợi đám mây Plex của cặp này?\n\nCác mục đã ghi vẫn ở trong Plex. Lần đồng bộ tiếp theo sẽ thêm lại phần còn lại vào hàng đợi, trừ khi bạn tắt ghi lên đám mây Plex cho cặp này.",
+      "cloudCancelFailed": "Không thể xóa hàng đợi. Vui lòng thử lại.",
+      "queueMinutes": "{{n}} phút",
+      "queueHours": "{{n}} giờ"
     },
     "auth": {
       "usage": {
@@ -1294,10 +1334,14 @@
         "routeN": "Tuyến Trình giám sát {{id}}",
         "aRoute": "một tuyến Trình giám sát",
         "webhook": "Thông báo sự kiện {{source}} ({{side}})",
+        "captureN": "Lịch chụp {{n}}",
+        "playlistN": "Điểm cuối danh sách phát {{name}}",
+        "playlists_one": "{{count}} điểm cuối danh sách phát",
+        "playlists_other": "{{count}} điểm cuối danh sách phát",
         "unknown": "một cấu hình không rõ",
         "connection": "Kết nối {{name}}",
         "instance": "Kết nối {{inst}} của {{name}}",
-        "cannotDelete": "Không thể xóa {{subject}} vì nó đang được {{details}} dùng. Hãy gỡ kết nối này khỏi Cặp đồng bộ, Trình giám sát hoặc Thông báo sự kiện trước."
+        "cannotDelete": "Không thể xóa {{subject}} vì nó đang được {{details}} dùng. Hãy gỡ kết nối này khỏi Cặp đồng bộ, Trình giám sát, Thông báo sự kiện, Lập lịch hoặc Danh sách phát trước."
       },
       "reconnect": "Kết nối lại",
       "wait": {
@@ -1913,7 +1957,87 @@
       "empty": "Để trống = mọi thư viện."
     },
     "instanceOf": "Kết nối {{name}}",
-    "connectionWord": "Kết nối"
+    "connectionWord": "Kết nối",
+    "requests": {
+      "serverUrl": "URL máy chủ",
+      "apiKey": "Khóa API",
+      "verifySsl": "Xác minh chứng chỉ SSL",
+      "verifySslHint": "Bật khi máy chủ dùng https với chứng chỉ đáng tin cậy.",
+      "keyHint": {
+        "radarr": "Khóa API: Radarr > Settings > General.",
+        "sonarr": "Khóa API: Sonarr > Settings > General."
+      },
+      "connectFirst": "Hãy kết nối {{name}} trước.",
+      "version": "{{name}} {{version}}",
+      "choose": "Chọn",
+      "free": "còn trống {{size}}",
+      "notAccessible": "không truy cập được",
+      "notOnServer": "{{value}} (không còn trên máy chủ)",
+      "useFor": "Dùng máy chủ này cho",
+      "useForHint": "CrossWatch tự chọn máy chủ này khi bạn tải các nội dung này.",
+      "uses": {
+        "radarr": {
+          "standard": "Phim điện ảnh",
+          "4k": "Phim 4K",
+          "anime": "Phim anime"
+        },
+        "sonarr": {
+          "standard": "Phim bộ",
+          "4k": "Phim bộ 4K",
+          "anime": "Anime"
+        }
+      },
+      "rootFolder": "Thư mục gốc",
+      "qualityProfile": "Hồ sơ chất lượng",
+      "monitor": "Theo dõi",
+      "monitorChoices": {
+        "radarr": {
+          "movieOnly": "Phim",
+          "movieAndCollection": "Phim và bộ sưu tập",
+          "none": "Không theo dõi"
+        },
+        "sonarr": {
+          "all": "Tất cả các tập",
+          "future": "Các tập sắp tới",
+          "firstSeason": "Mùa đầu tiên",
+          "latestSeason": "Mùa mới nhất",
+          "pilot": "Chỉ tập đầu tiên",
+          "none": "Không theo dõi"
+        }
+      },
+      "availability": "Tìm khi phim",
+      "availabilityChoices": {
+        "announced": "Đã công bố",
+        "inCinemas": "Đang chiếu rạp",
+        "released": "Đã phát hành"
+      },
+      "seriesType": "Loại phim bộ",
+      "seriesTypes": {
+        "standard": "Tiêu chuẩn (anime được thêm dưới dạng Anime)",
+        "daily": "Hằng ngày",
+        "anime": "Anime"
+      },
+      "tags": "Thẻ",
+      "noTags": "{{name}} không có thẻ nào.",
+      "searchOnAdd": "Tìm ngay sau khi thêm",
+      "seasonFolders": "Dùng thư mục theo mùa",
+      "dropped": "Ngừng theo dõi phim bộ đã bỏ dở",
+      "droppedOff": "Tắt",
+      "droppedIn": "Đã bỏ dở trong {{name}}",
+      "droppedHint": "Khi bạn bỏ dở một phim bộ, Sonarr sẽ ngừng theo dõi phim đó. Tệp của bạn vẫn được giữ. Việc theo dõi được bật lại khi phim không còn ở trạng thái Bỏ dở. Các phim đã bỏ dở trước đây cũng được tính.",
+      "errors": {
+        "api_key_again": "Nhập lại khóa API khi bạn đổi URL máy chủ.",
+        "invalid_url": "Nhập URL {{name}} hợp lệ.",
+        "redirected": "{{name}} chuyển hướng sang địa chỉ khác. Nhập địa chỉ cuối cùng, gồm cả URL base.",
+        "wrong_server": "Địa chỉ này thuộc về {{found}}, không phải {{name}}.",
+        "not_found": "Không tìm thấy API {{name}} tại URL này. Hãy thêm URL base nếu {{name}} có dùng.",
+        "root_folder_required": "Chọn thư mục gốc trước khi thêm tựa.",
+        "root_folder_missing": "Thư mục gốc đã chọn không còn trên {{name}}.",
+        "quality_profile_required": "Chọn hồ sơ chất lượng trước khi thêm tựa.",
+        "quality_profile_missing": "Hồ sơ chất lượng đã chọn không còn trên {{name}}.",
+        "tag_missing": "Một thẻ đã chọn không còn trên {{name}}. Lưu cài đặt để gỡ bỏ."
+      }
+    }
   },
   "sync": {
     "schedule": {
@@ -2173,7 +2297,8 @@
         "dated": "Đám mây Plex: đã xem và đã khôi phục ngày gốc",
         "present": "Đám mây Plex: đã xem, không thay đổi",
         "cached": "Đám mây Plex: đã xác nhận trước đó",
-        "pending": "Đám mây Plex: đang chờ sửa ngày"
+        "pending": "Đám mây Plex: đang chờ sửa ngày",
+        "queued": "Đám mây Plex: đang chờ"
       },
       "byFeature": "Kết quả theo tính năng và đích",
       "byFeatureHint": "Số lượng do bộ máy đồng bộ báo cáo cho thao tác này.",
@@ -2267,7 +2392,10 @@
       "providerWord": "Dịch vụ",
       "exclude": "Loại trừ",
       "excludeHint": "Không bao giờ thêm {{title}} vào danh sách nào",
-      "excludedToast": "{{title}} hiện bị loại trừ khỏi mọi đồng bộ danh sách"
+      "excludedToast": "{{title}} hiện bị loại trừ khỏi mọi đồng bộ danh sách",
+      "cloudQueue": "Hàng đợi đám mây Plex",
+      "cloudQueued_one": "{{count}} mục đang chờ ghi lên đám mây Plex. Plex cho phép khoảng 6 mục mỗi phút, nên CrossWatch ghi trong nền. Thời gian dự kiến: khoảng {{time}}.",
+      "cloudQueued_other": "{{count}} mục đang chờ ghi lên đám mây Plex. Plex cho phép khoảng 6 mục mỗi phút, nên CrossWatch ghi trong nền. Thời gian dự kiến: khoảng {{time}}."
     },
     "mapping": {
       "change": {
@@ -2962,6 +3090,7 @@
       "chooseProvider": "Tiếp theo: chọn dịch vụ cho {{name}}",
       "configuredProvider": "Chọn một dịch vụ đã cấu hình cho {{name}}",
       "configuredInstance": "{{name}}: chọn một kết nối dịch vụ đã cấu hình.",
+      "missingInstance": "{{name}}: kết nối dịch vụ này không còn tồn tại. Hãy chọn kết nối khác.",
       "chooseFeature": "Tiếp theo: chọn tính năng cho {{name}}",
       "featureUnsupported": "{{name}}: {{feature}} không khả dụng cho {{provider}}",
       "noRoutes": "Không có tuyến Trình giám sát hoặc Thông báo sự kiện nào được bật cho trình kích hoạt sự kiện.",
@@ -4327,6 +4456,7 @@
       "how2": "Xem lại các khớp trước khi nhập. Các dịch vụ tìm kiếm khác có thể nhận diện tựa, nhưng không thể lấy lại lịch sử mà Plex không còn cung cấp.",
       "how3": "Nhập lựa chọn của bạn vào CW trình theo dõi. Các cặp theo lịch dùng trình theo dõi đó có thể đồng bộ nó sau.",
       "shared": "Kết nối dạng chia sẻ hoặc người dùng được quản lý có thể không có quyền truy cập toàn bộ lịch sử phát của máy chủ.",
+      "cloud": "Máy chủ cũ không còn hoặc bạn không phải chủ máy chủ? Vẫn có thể đọc các lượt phát đã lưu trong tài khoản Plex của bạn khi CrossWatch đang kết nối với một máy chủ Plex mà bạn dùng được. Hãy tạo cặp một chiều từ Plex đến CrossWatch và bật \"Bao gồm lịch sử đám mây Plex\" trong phần Lịch sử.",
       "expiry": "Phần xem lại khôi phục và các khớp đã lưu vẫn còn sau khi khởi động lại và hết hạn sau 24 giờ không hoạt động hoặc khi bạn chọn Đóng khôi phục. Một lần quét bị gián đoạn do khởi động lại cần được bắt đầu lại. Lịch sử đã nhập vẫn ở trong trình theo dõi của bạn.",
       "progress": "Tiến độ khôi phục",
       "candidates": "Các bản ghi tìm thấy là ứng viên để xem lại. Lượt xem lặp lại hiển thị dưới một mục với ngày xem gần nhất. Không có gì được nhập trong lúc quét.",
@@ -5148,7 +5278,8 @@
       "needsBingebasePro": "cần BingeBase PRO",
       "readCloud": "Đọc lịch sử đám mây",
       "includeCloud": "Bao gồm lịch sử đám mây Plex",
-      "writeCloud": "Ghi dự phòng lên đám mây"
+      "writeCloud": "Ghi dự phòng lên đám mây",
+      "cloudWarn": "Plex cho phép khoảng 6 mục mỗi phút cho toàn bộ tài khoản của bạn. Phần còn lại được ghi trong nền: 1.000 mục mất khoảng 3 giờ. Các lượt phát này được thêm vào tài khoản Plex của bạn và CrossWatch không thể gỡ chúng."
     },
     "statusMap": {
       "title": "Ánh xạ trạng thái",
@@ -5243,7 +5374,7 @@
       "cxEmWlMode": "Emby: Chế độ danh sách xem\nEmby không có Danh sách xem gốc. CrossWatch ánh xạ nó sang:\n• Yêu thích: đặt cờ Yêu thích\n• Danh sách phát: ghi vào một danh sách phát có tên (chỉ tập; không có phim bộ)\n• Bộ sưu tập: ghi vào một bộ sưu tập có tên\nĐổi chế độ không di chuyển các mục hiện có.\nMẹo: Yêu thích hoặc Bộ sưu tập tương thích tốt nhất.",
       "plxMarkedWatched": "Plex: Đã đánh dấu đã xem\nBao gồm các mục đã xem từ thư viện Plex, ngay cả khi không có mục lịch sử phát. Chỉ áp dụng cho cặp này.",
       "plxCloudRead": "Lịch sử đám mây Plex: Plex đến dịch vụ\nĐọc lịch sử xem của máy chủ và tài khoản, kể cả các tựa ngoài thư viện máy chủ. Bộ lọc thư viện máy chủ không giới hạn các lần đọc đám mây toàn tài khoản này. Trong cặp hai chiều, Đọc lịch sử đám mây độc lập với Ghi dự phòng lên đám mây.\nViệc gỡ lịch sử bị tắt khi bật. Khi không đọc được đám mây, tính năng sẽ thất bại thay vì trả về lịch sử một phần. Các mục danh mục đã xóa hoặc không khớp được bị bỏ qua và được đếm trong nhật ký đọc. Không hỗ trợ người dùng được quản lý hoặc người dùng chuyển đổi.",
-      "plxDiscoverFallback": "Lịch sử đám mây Plex: Dịch vụ đến Plex\nGhi vào máy chủ Plex như bình thường. Với phim và tập còn thiếu, dùng tài khoản Plex để đánh dấu đã xem và khôi phục ngày xem gốc. Chỉ áp dụng cho việc thêm; lượt phát đám mây hiện có giữ nguyên. Các cập nhật ngày bị giới hạn tốc độ hoặc chưa xong vẫn ở trạng thái chưa giải quyết và được thử lại. Trong cặp hai chiều, Ghi dự phòng lên đám mây độc lập với Đọc lịch sử đám mây.\nBật tùy chọn này sẽ tắt Chỉ các mục trong thư viện đích cho cặp này.\nChỉ dành cho tài khoản Plex thường được kết nối bằng mã thông báo riêng. Không dành cho người dùng được quản lý hoặc người dùng Plex Home chuyển đổi và người dùng được chia sẻ.",
+      "plxDiscoverFallback": "Lịch sử đám mây Plex: Dịch vụ đến Plex\nGhi vào máy chủ Plex như bình thường. Với phim và tập còn thiếu, dùng tài khoản Plex để đánh dấu đã xem và khôi phục ngày xem gốc. Chỉ áp dụng cho việc thêm; lượt phát đám mây hiện có giữ nguyên. Plex cho phép khoảng 6 mục mỗi phút, nên phần còn lại được đưa vào hàng đợi và ghi trong nền. Trong cặp hai chiều, Ghi dự phòng lên đám mây độc lập với Đọc lịch sử đám mây.\nBật tùy chọn này sẽ tắt Chỉ các mục trong thư viện đích cho cặp này.\nChỉ dành cho tài khoản Plex thường được kết nối bằng mã thông báo riêng. Không dành cho người dùng được quản lý hoặc người dùng Plex Home chuyển đổi và người dùng được chia sẻ.",
       "plxWlPms": "Danh sách xem Plex: Cho phép dự phòng PMS\nDanh sách xem Plex nằm trong tài khoản Plex của bạn, nên CrossWatch trước tiên tìm từng tựa trong danh mục trực tuyến của Plex (Discover).\nKhi không tìm được, tra cứu tựa theo ID trong thư viện máy chủ Plex của bạn và thêm vào danh sách xem từ đó.\nGiúp ích cho các tựa Discover không tìm thấy, nhưng chỉ dùng được với các tựa có trong thư viện của bạn. Mặc định tắt.",
       "plxWlTitle": "Danh sách xem Plex: Tìm theo tên\nKhi tra cứu theo ID trong danh mục trực tuyến của Plex không tìm thấy gì, hãy tìm theo tên, năm hoặc slug.\nTìm được nhiều tựa hơn, với rủi ro nhỏ khớp sai cho bản làm lại hoặc tựa trùng tên.\nTắt để chỉ thêm tựa theo ID; tựa không có khớp sẽ ở trạng thái chưa giải quyết. Mặc định bật.",
       "plxStrictIds": "Plex: Khớp ID nghiêm ngặt\nKhi bật, CrossWatch chỉ khớp theo ID (ID Plex + ID bên ngoài). Tìm theo tên/năm bị tắt. Tùy chọn Khớp theo đường dẫn tệp của cặp có thể bật riêng phương án dự phòng theo đường dẫn tệp.",

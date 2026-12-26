@@ -67,6 +67,7 @@
       "addWatchlist": "Toevoegen aan watchlist",
       "rate": "Beoordelen",
       "addCollection": "Toevoegen aan collectie",
+      "download": "Downloaden",
       "showIn": "Toon in {{list}}",
       "findTmdb": "Zoek {{query}} op TMDB",
       "moreActions": "Meer acties",
@@ -406,7 +407,8 @@
       "noDetails": "Itemdetails zijn niet beschikbaar voor deze ronde.",
       "loading": "Syncresultaten laden…",
       "notConfigured": "Functie niet geconfigureerd",
-      "noChanges": "Geen wijzigingen"
+      "noChanges": "Geen wijzigingen",
+      "lastSynced": "Laatst gesynchroniseerd: {{when}}"
     },
     "quickAdd": {
       "tabLabel": "Snel een film of serie toevoegen",
@@ -481,7 +483,7 @@
         "remove": "Verwijderen",
         "generic": "Schrijven"
       },
-      "underMinute": "<1 min resterend",
+      "underMinute": "< 1 min resterend",
       "minutesLeft_one": "~{{count}} min resterend",
       "minutesLeft_other": "~{{count}} min resterend",
       "progressOf": "{{done}} van {{total}}",
@@ -1993,6 +1995,17 @@
       "noEpisodes": "Geen afleveringen",
       "noPremieres": "Geen premières in deze periode.",
       "noFinales": "Geen finales in deze periode.",
+      "noMissing": "Geen ontbrekende afleveringen in deze periode.",
+      "download": {
+        "have": "Gedownload",
+        "scheduled": "Wordt gedownload",
+        "missing": "Ontbreekt",
+        "notMonitored": "Niet gevolgd",
+        "searching": "Zoeken gestart",
+        "search": "Zoeken",
+        "monitor": "Volgen",
+        "unreachable": "{{name}} is niet bereikbaar, daarom ontbreken de downloadpictogrammen."
+      },
       "noEpisodesMonth": "Geen afleveringen in deze periode.",
       "episodes_one": "{{count}} aflevering",
       "episodes_other": "{{count}} afleveringen",

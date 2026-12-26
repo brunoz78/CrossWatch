@@ -3,7 +3,7 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
-from ..path_matching import PathAliases, rekey_by_path
+from ..path_matching import PathAliases, rekey_by_path, without_placeholders, without_replaced_paths
 
 from ._episode_groups import HistoryGroups, note_identity_conflicts
 
@@ -123,6 +123,18 @@ def filter_provider_adds(ops, cfg, feature, items):
         return provider_call(lambda view: hook(view, items, feature=feature), cfg)
     except Exception:
         return items
+
+
+def settle_queued_adds(ops, cfg, feature, items, *, complete, dbg):
+    hook = getattr(ops, "settle_queued_adds", None)
+    if not complete or feature != "history" or not callable(hook):
+        return
+    try:
+        dropped = provider_call(lambda view: hook(view, items, feature=feature), cfg)
+        if dropped:
+            dbg("history.queued_dropped", feature=feature, dropped=dropped)
+    except Exception as exc:
+        dbg("history.queued_settle_failed", feature=feature, error=type(exc).__name__)
 
 
 def compute_effective_add(
@@ -250,8 +262,9 @@ def select_baseline_keys(success_keys, result) -> list:
 from ..provider_instances import normalize_instance_id
 
 from ..collection_media import media_update as _collection_media_update
-from ..id_map import migrate_media_index, minimal as _minimal, canonical_key as _ck, merge_ids as _merge_ids, episode_own_ids as _episode_own_ids, _norm_type, part_fragment as _part_fragment
+from ..id_map import migrate_media_index, minimal as _minimal, canonical_key as _ck, merge_ids as _merge_ids, episode_own_ids as _episode_own_ids, _norm_type, part_fragment as _part_fragment, kind_suffixes as _kind_suffixes, match_order as _match_order, KIND_SCOPED_ID_KEYS
 from ..history_events import has_history_watch, history_sync_key, minimal_history_item
+from ._anime_kinds import learn_anime_kinds, match_type as _match_type, split_merged_rows, with_anime_kinds
 from ..anime_mapping.service import (
     anime_mapping_pair_feature_options as _anime_pair_feature_options,
     anime_only_adds as _anime_only_adds,
@@ -300,6 +313,11 @@ from ._pairs_utils import (
     collection_copy_details_for,
     declared_types_for,
     config_with_pair_libraries as _config_with_pair_libraries,
+    LIBRARIES_APPLIED_BY_ADAPTER,
+    library_baseline,
+    library_id_of,
+    library_ids_by_key,
+    missing_libraries,
     _supports_feature,
     _resolve_flags,
     _health_status,
@@ -363,7 +381,10 @@ def _rekey_index_to_match_other_keys(
         for ck, it in (idx or {}).items():
             if not isinstance(it, Mapping):
                 continue
+            anime = _match_type(it) == "anime"
             for tok in typed_tokens(it):
+                if anime and tok in out and _match_type(idx[out[tok]]) != "anime":
+                    continue
                 out[str(tok)] = str(ck)
         return out
 
@@ -383,7 +404,7 @@ def _rekey_index_to_match_other_keys(
             out[ck_s] = dict(it)
             continue
 
-        toks = typed_tokens(it)
+        toks = _match_order(typed_tokens(it), _match_type(it))
         mk: str | None = None
 
         for tok in toks:
@@ -663,7 +684,8 @@ def _effective_library_whitelist(
 
     lib_cfg = fcfg.get("libraries")
     if isinstance(lib_cfg, dict):
-        libs = pair_feature_libraries(fcfg, provider_name, cfg.get("_cw_provider_instance"))
+        if str(provider_name).upper() not in LIBRARIES_APPLIED_BY_ADAPTER:
+            libs = pair_feature_libraries(fcfg, provider_name, cfg.get("_cw_provider_instance"))
     elif isinstance(lib_cfg, (list, tuple)):
         libs = [str(x).strip() for x in lib_cfg if str(x).strip()]
 
@@ -804,6 +826,7 @@ def _media_type_filter_index(idx: dict[str, Any], fcfg: Mapping[str, Any]) -> di
     return {k: v for k, v in (idx or {}).items() if _keep(v)}
 
 # One-way sync core
+@with_anime_kinds
 def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
     ctx,
     src: str,
@@ -919,7 +942,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
     path_aliases = PathAliases((), False)
 
     def _typed_tokens(it: Mapping[str, Any]) -> set[str]:
-        typ = _norm_type(it.get("type"))
+        typ = _match_type(it)
         show_ids_raw = it.get("show_ids") if isinstance(it.get("show_ids"), Mapping) else {}
         ids_raw = it.get("ids") if isinstance(it.get("ids"), Mapping) else {}
         show_ids = dict(show_ids_raw or {})
@@ -978,8 +1001,8 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
             for k, v in ids.items():
                 if v is None or str(v) == "":
                     continue
-                suffix = "#show" if str(k).lower() == "tmdb" and typ in ("show", "anime") else _part_fragment(it)
-                toks.add(f"{str(k).lower()}:{str(v).lower()}{suffix}")
+                for suffix in _kind_suffixes(k, typ):
+                    toks.add(f"{str(k).lower()}:{str(v).lower()}{suffix or _part_fragment(it)}")
 
         return toks
 
@@ -1020,9 +1043,10 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
     def _show_level_tokens(it: Mapping[str, Any]) -> set[str]:
         ids_raw = it.get("show_ids") if isinstance(it.get("show_ids"), Mapping) else it.get("ids")
         ids = ids_raw if isinstance(ids_raw, Mapping) else {}
+        is_movie = _match_type(it) == "movie"
         out: set[str] = set()
         for k, v in ids.items():
-            if v is None or str(v) == "":
+            if v is None or str(v) == "" or (is_movie and str(k).lower() in KIND_SCOPED_ID_KEYS):
                 continue
             out.add(f"{str(k).lower()}:{str(v).lower()}")
         return out
@@ -1045,7 +1069,10 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
         for ck, it in (idx or {}).items():
             if not isinstance(it, Mapping):
                 continue
+            anime = _match_type(it) == "anime"
             for tok in _typed_tokens(it):
+                if anime and tok in m and _match_type(idx[m[tok]]) != "anime":
+                    continue
                 m[tok] = ck
         return m
 
@@ -1073,15 +1100,16 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
         if ck and ck in idx:
             v = idx.get(ck)
             return v if isinstance(v, Mapping) else None
-        is_episode = _norm_type(it.get("type")) == "episode"
-        for tok in _typed_tokens(it):
+        typ = _match_type(it)
+        is_episode = typ == "episode"
+        for tok in _match_order(_typed_tokens(it), typ):
             dk = alias.get(tok)
             if not dk:
                 continue
             v = idx.get(dk)
             if not isinstance(v, Mapping):
                 return None
-            if (_norm_type(v.get("type")) == "episode") != is_episode:
+            if (_match_type(v) == "episode") != is_episode:
                 continue
             return v
         if feature == "history" and str(it.get("type") or "").strip().lower() == "show":
@@ -1113,7 +1141,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
                 out[dk_s] = dv
                 continue
 
-            toks = _typed_tokens(dv)
+            toks = _match_order(_typed_tokens(dv), _match_type(dv))
             mk: str | None = None
 
             for tok in toks:
@@ -1251,6 +1279,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
 
     prev_src = _prev_items(prev_provs, src, src_inst, feature)
     prev_dst = _prev_items(prev_provs, dst, dst_inst, feature)
+    src_cur, dst_cur = split_merged_rows((src_cur, dst_cur), prev_src, prev_dst, manual_adds)
 
     drop_guard = bool(sync_cfg.get("drop_guard", True))
     suspect_min_prev = int((cfg.get("runtime") or {}).get("suspect_min_prev", 20))
@@ -1299,14 +1328,23 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
     allow_unknown_eff_src = allow_unknown_src or feature == "collection"
     allow_unknown_eff_dst = allow_unknown_dst or feature == "collection"
 
+    keep_library_src = bool(libs_src) and not allow_unknown_prev_src
+    keep_library_dst = bool(libs_dst) and not allow_unknown_prev_dst
+
     if libs_src:
         prev_src = _filter_index_by_libraries(prev_src, libs_src, allow_unknown=allow_unknown_prev_src)
+        src_read = src_cur
         src_cur  = _filter_index_by_libraries(src_cur,  libs_src, allow_unknown=allow_unknown_src)
+        if keep_library_src:
+            prev_src = library_baseline(prev_src, src_read, src_cur, provider=src, cfg=src_cfg, feature=feature, emit=emit)
         eff_src  = _filter_index_by_libraries(eff_src,  libs_src, allow_unknown=allow_unknown_eff_src)
 
     if libs_dst:
         prev_dst = _filter_index_by_libraries(prev_dst, libs_dst, allow_unknown=allow_unknown_prev_dst)
+        dst_read = dst_cur
         dst_cur  = _filter_index_by_libraries(dst_cur,  libs_dst, allow_unknown=allow_unknown_dst)
+        if keep_library_dst:
+            prev_dst = library_baseline(prev_dst, dst_read, dst_cur, provider=dst, cfg=dst_cfg, feature=feature, emit=emit)
         eff_dst  = _filter_index_by_libraries(eff_dst,  libs_dst, allow_unknown=allow_unknown_eff_dst)
 
     if feature == "collection":
@@ -1366,6 +1404,10 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
     specials_keep_dst = (specials_prev_dst | specials_cur_dst) if dst_sem == "delta" else specials_eff_dst
     specials_keep_src = (specials_prev_src | specials_cur_src) if src_sem == "delta" else specials_eff_src
 
+    if feature == "history" and cfg.get("_cw_path_matching") and not history_event_mode:
+        dst_full, src_idx = (without_placeholders(dst_full, prev_src, src_idx, saved=prev_dst),
+                             without_placeholders(src_idx, prev_dst, dst_full))
+
     # Keep metadata when the provider index is presence-only.
     dst_full = _enrich_index_payload(dst_full, prev_dst, feature)
     src_idx = _enrich_index_payload(src_idx, prev_src, feature)
@@ -1383,6 +1425,9 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
             dbg("anime_mapping.enrich", feature=feature, side=dst, role="target", **dst_stats)
         if len(src_idx) != src_before or len(dst_full) != dst_before:
             dbg("anime_mapping.rekeyed", feature=feature, src=src, dst=dst, src_items=len(src_idx), dst_items=len(dst_full))
+
+    src_libraries = library_ids_by_key(src_idx) if keep_library_src else None
+    dst_libraries = library_ids_by_key(dst_full) if keep_library_dst else None
 
     if feature == "history":
         if history_event_mode:
@@ -1411,6 +1456,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
     note_identity_conflicts(ctx, feature, [src_idx, dst_full], [manual_adds, {}], [manual_blocks, set()],
                             announce=not (ctx.dry_run or sync_cfg.get("dry_run", False)))
 
+    learn_anime_kinds(src_idx, dst_full, prev_src, prev_dst, manual_adds)
     path_aliases = PathAliases((dict(prev_src) | src_idx, dict(prev_dst) | dst_full), bool(cfg.get("_cw_path_matching")) and not history_event_mode)
     coord_aliases = _build_history_coordinate_aliases(cfg, feature, (src_idx, dst_full))
     if coord_aliases.enabled:
@@ -1464,7 +1510,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
             entry = (dst_full or {}).get(_ck(it))
             if isinstance(entry, Mapping):
                 return entry
-            for tok in _typed_tokens(it):
+            for tok in _match_order(_typed_tokens(it), _match_type(it)):
                 key = dst_alias_tmp.get(tok)
                 entry = (dst_full or {}).get(key) if key else None
                 if isinstance(entry, Mapping):
@@ -1700,6 +1746,22 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
 
     removes: list[dict[str, Any]] = []
 
+    def _removal_target(it: Mapping[str, Any], source: dict[str, Any], alias: dict[str, str]) -> Mapping[str, Any] | None:
+        found = _find_in_idx(dst_full, dst_alias, it)
+        kind = _match_type(it)
+        if not found or _match_type(found) == kind:
+            return found
+        keys = {dst_alias[tok] for tok in _typed_tokens(it) if tok in dst_alias}
+        rows = [found, *(row for key in keys if isinstance(row := dst_full.get(key), Mapping) and row is not found)]
+        same = next((row for row in rows if _match_type(row) == kind), None)
+        if same:
+            return same
+        rows = [row for row in rows if not _present(source, alias, row)]
+        if len({_match_type(row) for row in rows}) > 1:
+            title = str(it.get("title") or "").strip().casefold()
+            rows = [row for row in rows if title and str(row.get("title") or "").strip().casefold() == title]
+        return rows[0] if len({_match_type(row) for row in rows}) == 1 else None
+
     def _observed_source_removes() -> list[dict[str, Any]]:
         observed_removes: list[dict[str, Any]] = []
         if not (include_observed and not src_suspect and src_sem != "delta" and prev_src):
@@ -1714,8 +1776,12 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
                 src_obs = collapse_history_latest(src_obs)
         src_obs_alias = _alias_index(src_obs)
 
+        baseline = prev_src
+        if feature in ("history", "ratings", "progress") and not history_event_mode:
+            baseline = without_replaced_paths(prev_src, src_obs, bool(cfg.get("_cw_path_matching")))
+
         observed: list[Mapping[str, Any]] = []
-        for pk, it in (prev_src or {}).items():
+        for pk, it in baseline.items():
             if not isinstance(it, Mapping):
                 continue
             if feature == "history" and history_event_mode:
@@ -1735,7 +1801,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
 
         seen: set[str] = set()
         for it in observed:
-            dv = _find_history_event_in_idx(dst_full, it) if (feature == "history" and history_event_mode) else _find_in_idx(dst_full, dst_alias, it)
+            dv = _find_history_event_in_idx(dst_full, it) if (feature == "history" and history_event_mode) else _removal_target(it, src_obs, src_obs_alias)
             if not dv:
                 continue
             rk = _sync_key(dv) or _sync_key(it)
@@ -1770,6 +1836,9 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
                         pass
         else:
             removes = _observed_source_removes()
+        if remove_mode == "mirror" and removes and keep_library_src and (missing := missing_libraries(set(libs_src), src_cur, src, src_cfg)):
+            emit("debug", msg="library.missing", provider=src, feature=feature, libraries=len(missing), kept=len(removes))
+            removes = []
 
         if not dst_suspect:
             planned = {k for k in (_sync_key(it) for it in removes) if k}
@@ -1792,7 +1861,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
                     if key:
                         stale_pending.append(key)
                     continue
-                dv = _find_history_event_in_idx(dst_full, item) if (feature == "history" and history_event_mode) else _find_in_idx(dst_full, dst_alias, item)
+                dv = _find_history_event_in_idx(dst_full, item) if (feature == "history" and history_event_mode) else _removal_target(item, src_idx, src_alias)
                 if not dv:
                     if key:
                         stale_pending.append(key)
@@ -1926,6 +1995,8 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
                  kept=len(adds), skipped=len(library_skipped), error=presence_error or None)
             library_absent[(dst, dst_inst)] = None if presence_error else _library_presence.absent_tokens(library_skipped)
 
+    settle_queued_adds(dst_ops, dst_cfg, feature, adds, dbg=dbg,
+                       complete=not (ctx.dry_run or sync_cfg.get("dry_run") or src_down or dst_down or src_suspect or dst_suspect))
     adds, same_watch_skipped = split_same_watch(ctx, dst_ops, dst_cfg, feature, adds, event_mode=history_event_mode,
                                                 call=provider_call, provider=dst, instance=dst_inst,
                                                 prefilter=filter_provider_adds)
@@ -2537,7 +2608,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
                     pprov = insts.setdefault(inst, {})
                 return pprov.setdefault(feat, {"baseline": {"items": {}}, "checkpoint": None})
 
-            def _commit_baseline(pmap, prov, inst, feat, items):
+            def _commit_baseline(pmap, prov, inst, feat, items, *, libraries=None):
                 pf = _ensure_pf(pmap, prov, inst, feat)
                 pkey = _PROVIDER_KEY_MAP.get(str(prov or "").upper(), str(prov or "").strip().lower())
 
@@ -2554,6 +2625,8 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
                         continue
 
                     mv = _sync_minimal(v, str(k))
+                    if libraries is not None and (lib_id := library_id_of(v) or libraries.get(str(k).split("@", 1)[0])):
+                        mv["library_id"] = lib_id
                     if inst != "default":
                         mv["_cw_instance"] = inst
                     kept[str(k)] = v if isinstance(v, dict) and mv == v else mv
@@ -2624,8 +2697,8 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
             if planned_redates and retain_unconfirmed_redates(planned_redates, confirmed_redates, prev_src, src_idx,
                                                               _find_history_event_in_idx, _sync_key):
                 now_cp_src = prev_checkpoint(prev_state, src, feature, src_inst)
-            _commit_baseline(provs_block, src, src_inst, feature, specials_keep_src | src_idx)
-            _commit_baseline(provs_block, dst, dst_inst, feature, specials_keep_dst | dst_commit)
+            _commit_baseline(provs_block, src, src_inst, feature, specials_keep_src | src_idx, libraries=src_libraries)
+            _commit_baseline(provs_block, dst, dst_inst, feature, specials_keep_dst | dst_commit, libraries=dst_libraries)
             _commit_checkpoint(provs_block, src, src_inst, feature, now_cp_src)
             _commit_checkpoint(provs_block, dst, dst_inst, feature, now_cp_dst)
 
