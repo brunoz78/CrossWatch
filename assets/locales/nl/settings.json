@@ -169,6 +169,7 @@
         "flatLight": "Plat licht",
         "auto": "Automatisch (volgt systeem)",
         "original": "Origineel",
+        "ownTheme": "Je eigen thema is {{theme}}. Wijzig dit in Mijn account, Weergave.",
         "mediaDetails": "Mediadetails",
         "mediaCardFull": "Volledige mediakaart",
         "mediaCardCompact": "Compacte mediakaart",
@@ -931,12 +932,11 @@
       },
       "bingebase": {
         "bingebaseAuthentication": "Aanmelden bij BingeBase",
-        "connectBingebaseWithADeviceCode": "Koppel BingeBase met een apparaatcode en optionele gegevens voor de realtime webhook.",
+        "connectBingebaseWithADeviceCode": "Koppel BingeBase met een apparaatcode. CrossWatch heeft een eigen app-id voor BingeBase, dus er zijn geen sleutels nodig.",
         "connectToBingebase": "Koppelen met BingeBase",
-        "clickConnectBingebaseAndApproveThe": "Klik op BingeBase koppelen en keur de code goed op bingebase.com/activate.\nBingeBase biedt alleen scrobbelen.",
+        "clickConnectBingebaseAndApproveThe": "Klik op BingeBase koppelen en keur de code goed op bingebase.com/activate. Er zijn geen API-sleutels nodig - CrossWatch heeft een eigen app-id voor BingeBase.",
         "enterTheCodeAtBingebaseCom": "Voer de code in op bingebase.com/activate",
-        "realtime": "Realtime",
-        "useTheAutoFilledKodiWebhook": "Gebruik de automatisch ingevulde Kodi-webhook of plak een vervanging"
+        "crosswatchConfirmsBingebaseAccess": "CrossWatch bevestigt de toegang tot BingeBase"
       },
       "flicklist": {
         "flicklistAuthentication": "Aanmelden bij FlickList",
@@ -994,21 +994,19 @@
         "crosswatchChecksKodiAndJsonRpc": "CrossWatch controleert de versies van Kodi en JSON-RPC"
       },
       "stremio": {
-        "connectWithStremioAccount": "Koppelen met Stremio-account",
         "scrobbling": "Scrobble",
         "installTheCrosswatchAddOn": "Installeer de CrossWatch-add-on",
         "stremioAuthentication": "Aanmelden bij Stremio",
-        "connectWithYourStremioAccountCrosswatch": "Koppel met je Stremio-account. CrossWatch bewaart alleen de ontvangen aanmeldsleutel.",
         "stremioScrobbling": "Scrobbelen met Stremio",
         "letStremioReportPlaybackToCrosswatch": "Laat Stremio het afspelen via een add-on aan CrossWatch doorgeven.",
         "connectToStremio": "Koppelen met Stremio",
-        "enterYourStremioEmailAndPassword": "Voer je e-mailadres en wachtwoord van Stremio één keer in. CrossWatch wisselt ze in voor een aanmeldsleutel en bewaart het wachtwoord niet.",
-        "enterAccount": "Account invoeren",
-        "useYourStremioEmailAndPassword": "Gebruik je e-mailadres en wachtwoord van Stremio",
-        "exchangeKey": "Sleutel inwisselen",
-        "crosswatchRequestsAnAuthKey": "CrossWatch vraagt een aanmeldsleutel aan",
         "storeKey": "Sleutel bewaren",
-        "onlyTheAuthKeyIsSaved": "Alleen de aanmeldsleutel wordt opgeslagen"
+        "onlyTheAuthKeyIsSaved": "Alleen de aanmeldsleutel wordt opgeslagen",
+        "deviceOrAccount": "Koppelen met apparaatcode of account",
+        "connectWithDeviceOrAccount": "Koppel Stremio met een apparaatcode of je e-mailadres en wachtwoord.",
+        "journey": "Koppel met een apparaatcode (aanbevolen) of voer je e-mailadres en wachtwoord van Stremio in. CrossWatch bewaart alleen de ontvangen aanmeldsleutel, nooit je wachtwoord.",
+        "useDeviceOrAccount": "Gebruik een apparaatcode of je e-mailadres en wachtwoord",
+        "approveOrSignIn": "Keur de code goed bij Stremio of meld je aan"
       },
       "kitsu": {
         "connectYourKitsuAccount": "Koppel je Kitsu-account",
@@ -1571,9 +1569,7 @@
         "popup": "Pop-up geblokkeerd - open bingebase.com/activate en voer de code in."
       },
       "startDevice": "Start eerst een apparaataanmelding.",
-      "connectedWebhook": "Verbonden; realtime webhook klaar.",
       "connectedDot": "Verbonden.",
-      "webhookStaged": "Webhook-URL klaargezet voor realtime scrobbelen.",
       "notConnectedDot": "Niet verbonden.",
       "expiresIn": "Verloopt over {{time}}",
       "clearFailed": "Wissen mislukt",
@@ -1627,7 +1623,10 @@
         "confirmNew": "Een nieuwe add-on-URL maken? De geïnstalleerde add-on werkt niet meer totdat je hem opnieuw installeert.",
         "newUrl": "Nieuwe Stremio-add-on-URL gemaakt",
         "confirmOff": "De Stremio-scrobble-add-on uitzetten? Je kunt hem daarna in Stremio verwijderen.",
-        "off": "Stremio-scrobble-add-on uitgezet"
+        "off": "Stremio-scrobble-add-on uitgezet",
+        "withAccount": "Verbonden met e-mailadres en wachtwoord",
+        "open": "Open link.stremio.com, voer deze code in en meld je aan om CrossWatch goed te keuren.",
+        "popup": "Pop-up geblokkeerd - open link.stremio.com en voer de code in."
       },
       "requestFailedShort": "Verzoek mislukt",
       "codeExpiredStart": "Koppelcode verlopen. Begin opnieuw.",
@@ -4297,6 +4296,7 @@
         "ready": "Klaar om te importeren",
         "review": "Titelmatch controleren",
         "exists": "Al in de tracker",
+        "sameWatch": "Zelfde kijkbeurt",
         "missing": "Heeft een match nodig",
         "invalid": "Ongeldige geschiedenis",
         "duplicate": "Dubbel in scan",
@@ -4363,6 +4363,7 @@
       "items": "Items",
       "needReview": "Controle / match nodig",
       "duplicateHint": "Zelfde gematcht item en kijktijd als een andere gebeurtenis in deze scan.",
+      "sameWatchHint": "Binnen het rewatch-venster van een kijkbeurt die al in de tracker staat. Selecteer om toch te importeren.",
       "editMatch": "Match bewerken",
       "noMatches": "Geen herstelde geschiedenis past bij deze weergave.",
       "checkingDuplicates": "Dubbele en bestaande kijkgebeurtenissen controleren…",
@@ -4438,6 +4439,7 @@
         "all": "Alle resultaten",
         "ready": "Klaar om te importeren",
         "exists": "Al in de tracker",
+        "sameWatch": "Zelfde kijkbeurt",
         "duplicate": "Dubbel",
         "missing": "ID's ontbreken",
         "invalid": "Ongeldige gegevens",
@@ -5143,6 +5145,7 @@
       "noInstance": "Geen ingestelde instantie",
       "traktResets": "Trakt-herbekijkresets volgen",
       "needsVip": "vereist Trakt VIP",
+      "needsBingebasePro": "vereist BingeBase PRO",
       "readCloud": "Cloudgeschiedenis lezen",
       "includeCloud": "Plex-cloudgeschiedenis meenemen",
       "writeCloud": "Cloudterugval schrijven"

@@ -160,6 +160,14 @@ def _make_sink(name: str, instance_id: str, cfg_provider: Callable[[], dict[str,
         from providers.scrobble.tofa.sink import TofaSink
 
         cls = TofaSink
+    elif sink == "nuvio":
+        from providers.scrobble.nuvio.sink import NuvioSink
+
+        cls = NuvioSink
+    elif sink == "stremio":
+        from providers.scrobble.stremio.sink import StremioSink
+
+        cls = StremioSink
     else:
         raise ValueError(f"Unknown sink: {sink}")
     for kwargs in (

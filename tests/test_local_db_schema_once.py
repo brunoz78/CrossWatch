@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import sqlite3
 import threading
+from unittest.mock import Mock
 
 import pytest
 
@@ -38,6 +39,30 @@ def _tables(path) -> set[str]:
         return {str(row[0]) for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     finally:
         conn.close()
+
+
+def test_concurrent_worker_adds_column_after_schema_check(tmp_path) -> None:
+    path = tmp_path / "state.db"
+    first = sqlite3.connect(path)
+    second = sqlite3.connect(path)
+    try:
+        first.execute("CREATE TABLE items (id INTEGER)")
+        worker = Mock(wraps=first)
+
+        def execute(sql):
+            if sql.startswith("ALTER TABLE"):
+                second.execute(sql)
+                second.commit()
+            return first.execute(sql)
+
+        worker.execute.side_effect = execute
+        local_schema._ensure_column(worker, "items", "path_metadata_json", "TEXT")
+        assert [row[1] for row in first.execute("PRAGMA table_info(items)")] == ["id", "path_metadata_json"]
+        with pytest.raises(sqlite3.OperationalError, match="no such table"):
+            local_schema._ensure_column(first, "missing", "extra", "TEXT")
+    finally:
+        first.close()
+        second.close()
 
 
 def test_new_connections_to_a_ready_database_skip_schema_setup(tmp_path, monkeypatch) -> None:
@@ -106,3 +131,25 @@ def test_event_schema_is_not_rerun_on_every_get_conn(tmp_path, monkeypatch) -> N
         thread.join()
     assert len(calls) == 1
     assert "events" in _tables(db.crosswatch_db_path())
+
+
+def test_old_statistics_tables_are_dropped(tmp_path) -> None:
+    path = tmp_path / "state.db"
+    conn = sqlite3.connect(str(path))
+    conn.execute("PRAGMA foreign_keys=ON")
+    conn.execute("CREATE TABLE statistics_current_items (feature TEXT, item_key TEXT, PRIMARY KEY(feature, item_key))")
+    conn.execute(
+        "CREATE TABLE statistics_current_providers (feature TEXT, item_key TEXT, provider TEXT, "
+        "FOREIGN KEY(feature, item_key) REFERENCES statistics_current_items(feature, item_key) ON DELETE CASCADE)"
+    )
+    conn.execute("CREATE TABLE statistics_meta (key TEXT PRIMARY KEY, updated_at INTEGER)")
+    conn.execute("INSERT INTO statistics_current_items VALUES ('watchlist', 'tmdb:1')")
+    conn.execute("INSERT INTO statistics_current_providers VALUES ('watchlist', 'tmdb:1', 'PLEX')")
+    conn.commit()
+    conn.close()
+
+    db.connect(path).close()
+
+    tables = _tables(path)
+    assert not {name for name in tables if name.startswith("statistics_")}
+    assert "sync_run_reports" in tables

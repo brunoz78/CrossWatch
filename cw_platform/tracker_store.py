@@ -23,7 +23,7 @@ from io import BytesIO
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
-from .history_events import history_event_key
+from .history_events import history_epoch_from_value, history_event_key
 from .tracker_automation import TrackerAutomation
 from .id_map import canonical_key
 from .provider_instances import _safe_profile_dir_name, normalize_instance_id
@@ -88,6 +88,42 @@ _ITEM_NOTE_KEY = (
     " WHEN coalesce(items.imdb, '') != '' THEN 'movie:imdb:' || items.imdb"
     " ELSE 'movie:key:' || CASE WHEN instr(items.item_key, '@') > 0 THEN substr(items.item_key, 1, instr(items.item_key, '@') - 1) ELSE items.item_key END END"
 )
+
+
+def _duplicate_groups(conn: sqlite3.Connection, window: int) -> list[list[str]]:
+    plays: dict[tuple[Any, ...], list[tuple[int, str]]] = {}
+    names: dict[tuple[Any, ...], str] = {}
+    for key, title, kind, show_key, season, episode, when, name in conn.execute(
+        f"SELECT item_key, {_ITEM_NOTE_KEY}, kind, show_key, season, episode, when_at, sort_title FROM items "
+        "WHERE scope='' AND feature='history' AND coalesce(when_at, '') != ''"
+    ):
+        epoch = history_epoch_from_value(when)
+        if epoch is None:
+            continue
+        key = str(key)
+        if kind in ("episode", "season") and not show_key:
+            title = "key:" + key.split("@", 1)[0]
+        identity = (title, kind, season, episode)
+        plays.setdefault(identity, []).append((epoch, key))
+        names.setdefault(identity, str(name or ""))
+    found: list[tuple[str, int, int, int, list[str]]] = []
+    for identity, rows in plays.items():
+        if len(rows) < 2:
+            continue
+        rows.sort()
+        order = (names[identity], identity[2] if identity[2] is not None else -1, identity[3] if identity[3] is not None else -1)
+        anchor, group = rows[0][0], [rows[0][1]]
+        for epoch, key in rows[1:] + [(None, "")]:
+            if epoch is not None and ((epoch == anchor) if window <= 0 else (epoch - anchor < window)):
+                group.append(key)
+                continue
+            if len(group) > 1:
+                found.append((*order, anchor, group))
+            if epoch is not None:
+                anchor, group = epoch, [key]
+    found.sort(key=lambda row: row[:4])
+    return [row[4] for row in found]
+
 
 _SCHEMA = (
     "CREATE TABLE IF NOT EXISTS automatic_batches(batch TEXT PRIMARY KEY, group_id TEXT NOT NULL)",
@@ -1562,6 +1598,34 @@ class TrackerStore(TrackerAutomation):
         except Exception:
             raise TrackerUnreadable(feature, [DB_NAME])
 
+    def duplicate_groups(self, window: int) -> list[list[str]]:
+        with self._db() as conn:
+            if conn is None:
+                return []
+            try:
+                return self._cached(conn, "duplicate_groups", (max(0, int(window)),),
+                                    lambda: _duplicate_groups(conn, max(0, int(window))))
+            except sqlite3.Error as exc:
+                raise TrackerUnreadable("history", [DB_NAME]) from exc
+
+    def history_rows(self, keys: Iterable[str]) -> dict[str, Any]:
+        wanted = list(dict.fromkeys(str(key) for key in keys))
+        out: dict[str, Any] = {}
+        with self._db() as conn:
+            if conn is None:
+                return out
+            try:
+                for start in range(0, len(wanted), 500):
+                    chunk = wanted[start:start + 500]
+                    marks = ", ".join("?" for _ in chunk)
+                    for key, data in conn.execute(
+                        f"SELECT item_key, data FROM items WHERE scope='' AND feature='history' AND item_key IN ({marks})", chunk,
+                    ):
+                        out[str(key)] = json.loads(data)
+            except (sqlite3.Error, ValueError) as exc:
+                raise TrackerUnreadable("history", [DB_NAME]) from exc
+        return out
+
     def history_titles(
         self, *, text: str = "", status: str = "", tag: str = "", sort: str = "recent", media: str = "",
         offset: int = 0, limit: int = 60,
@@ -1949,8 +2013,9 @@ class TrackerStore(TrackerAutomation):
                     self._follow_note(conn, follow, batch, now)
                 if note_status is not None:
                     note_key = str(note_status["key"])
-                    self._status_origin(conn, batch, note_key, "manual", now)
                     before_note = self._note_get(conn, note_key)
+                    self._status_origin(conn, batch, note_key, "manual", now,
+                                        changed=((before_note or {}).get("status") or None) != (note_status["status"] or None))
                     after_note = _note_norm({**note_status, **(before_note or {}), "status": note_status["status"]})
                     if not any(after_note.get(field) for field in ("status", "started", "finished", "notes", "tags", "fields")):
                         after_note = None
@@ -2186,7 +2251,8 @@ class TrackerStore(TrackerAutomation):
                     raise TrackerConflict("changed_since", key)
                 if origin == "sync" and (after or {}).get("status") == "dropped":
                     conn.execute("DELETE FROM status_pending WHERE title_key=?", (key,))
-                control_changed = self._status_origin(conn, batch, key, origin, now) if origin else False
+                control_changed = self._status_origin(
+                    conn, batch, key, origin, now, changed=(before or {}).get("status") != (after or {}).get("status")) if origin else False
                 if before == after and not control_changed:
                     return None
                 if before != after:
@@ -2215,7 +2281,8 @@ class TrackerStore(TrackerAutomation):
                         after = None
                     if origin == "sync" and (after or {}).get("status") == "dropped":
                         conn.execute("DELETE FROM status_pending WHERE title_key=?", (key,))
-                    control_changed = self._status_origin(conn, batch, key, origin, now) if origin else False
+                    control_changed = self._status_origin(
+                        conn, batch, key, origin, now, changed=(before or {}).get("status") != (after or {}).get("status")) if origin else False
                     if before == after and not control_changed:
                         continue
                     if before != after:
@@ -2347,7 +2414,7 @@ class TrackerStore(TrackerAutomation):
                         continue
                     self._note_put(conn, key, after, now)
                     self._note_change(conn, batch, key, key, before, after, now)
-                    self._status_origin(conn, batch, key, "sync", now)
+                    self._status_origin(conn, batch, key, "sync", now, changed=True)
                     changed += 1
                 if changed:
                     self._bump(conn)
@@ -2395,9 +2462,8 @@ class TrackerStore(TrackerAutomation):
                     raise TrackerConflict("already_undone")
                 for feature, old_key, new_key, before, after in (row[:1] + row[2:6] for row in rows):
                     if feature == "status_control":
-                        if self._control_get(conn, old_key) != _safe_loads(after):
+                        if not self._undo_control(conn, undo_batch, old_key, _safe_loads(before), _safe_loads(after), now):
                             raise TrackerConflict("changed_since", old_key)
-                        self._control_change(conn, undo_batch, old_key, _safe_loads(before), now)
                         conn.execute("UPDATE changes SET action='undo',undo_of=? WHERE batch=? AND feature='status_control'", (batch, undo_batch))
                         continue
                     if feature == NOTES:
@@ -2655,7 +2721,8 @@ class TrackerStore(TrackerAutomation):
                 self._control_put(conn, str(key), None)
         for key, value in _map_of(raw.get("status_control")).items():
             if isinstance(value, Mapping) and value.get("origin") in {"manual", "sync", "automatic"}:
-                self._control_put(conn, str(key), {"origin": value["origin"], "manual": value.get("manual") is True})
+                since = {"at": value["at"]} if type(value.get("at")) is int else {}
+                self._control_put(conn, str(key), {"origin": value["origin"], "manual": value.get("manual") is True, **since})
         self._bump(conn)
 
     def import_zip(self, fp: Any) -> dict[str, Any]:

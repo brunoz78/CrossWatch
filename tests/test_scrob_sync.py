@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import pytest
+import requests
 
 from providers.sync import _mod_SCROB as mod
 from providers.sync.scrob import _collection, _history, _progress, _ratings, _watchlist
@@ -793,6 +794,72 @@ def test_collection_add_maps_each_scope():
     assert bodies[3] == {"tmdb_id": 63056, "media_type": "episode", "series_tmdb_id": 1399, "season_number": 1, "episode_number": 1}
 
 
+def _season_reply(season: int, *episodes: tuple[int, int], canonical_season: int | None = None) -> ResponseStub:
+    rows = [
+        {"tmdb_id": ep_tmdb, "season_number": season, "episode_number": number,
+         "canonical_season_number": season if canonical_season is None else canonical_season, "canonical_episode_number": number}
+        for number, ep_tmdb in episodes
+    ]
+    return ResponseStub(200, {"episodes": rows})
+
+
+def _jellyfin_episode(episode: int, season: int = 1) -> dict[str, Any]:
+    return {"type": "episode", "ids": {"tvdb": str(349000 + episode)}, "show_ids": {"tmdb": "1396", "tvdb": "81189"}, "season": season, "episode": episode}
+
+
+def test_collection_add_finds_episode_tmdb_ids_from_one_season_read():
+    adapter = FakeAdapter({
+        ("GET", "shows/1396/season/1"): _season_reply(1, (1, 62085), (2, 62086)),
+        ("POST", "media/collect"): ResponseStub(200, {"status": "ok"}),
+    })
+
+    result = _collection.add(adapter, [_jellyfin_episode(1), _jellyfin_episode(2)])
+
+    assert result["confirmed_keys"] == ["tmdb:1396#s01e01", "tmdb:1396#s01e02"]
+    assert _calls(adapter, "GET") == ["shows/1396/season/1"]
+    assert [call["json"] for call in adapter.calls if call["method"] == "POST"] == [
+        {"tmdb_id": 62085, "media_type": "episode", "series_tmdb_id": 1396, "season_number": 1, "episode_number": 1},
+        {"tmdb_id": 62086, "media_type": "episode", "series_tmdb_id": 1396, "season_number": 1, "episode_number": 2},
+    ]
+
+
+def test_collection_add_reads_the_season_again_on_the_next_call():
+    adapter = FakeAdapter({("GET", "shows/1396/season/1"): _season_reply(1, (2, 62086))})
+
+    for _ in range(2):
+        assert _collection.add(adapter, [_jellyfin_episode(2)], dry_run=True)["confirmed_keys"] == ["tmdb:1396#s01e02"]
+
+    assert _calls(adapter, "GET") == ["shows/1396/season/1", "shows/1396/season/1"]
+    assert _calls(adapter, "POST") == []
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        ResponseStub(404, {"detail": "Season not found"}),
+        ResponseStub(503, {"detail": "down"}),
+        requests.ConnectionError("down"),
+        _season_reply(1, (1, 62085)),
+        _season_reply(1, (2, 62086), canonical_season=2),
+    ],
+    ids=["not-found", "unavailable", "unreachable", "episode-missing", "other-episode-order"],
+)
+def test_collection_add_leaves_episode_unresolved_without_a_season_match(reply):
+    def respond(_kwargs: dict[str, Any]) -> Any:
+        if isinstance(reply, BaseException):
+            raise reply
+        return reply
+
+    adapter = FakeAdapter({("GET", "shows/1396/season/1"): respond})
+
+    result = _collection.add(adapter, [_jellyfin_episode(2)])
+
+    assert result["confirmed_keys"] == []
+    assert result["unresolved_keys"] == ["tmdb:1396#s01e02"]
+    assert result["unresolved"][0]["reason"] == "missing_supported_id_or_type"
+    assert _calls(adapter, "POST") == []
+
+
 def _episode_export(show_tmdb: int, season: int, episode: int, ep_tmdb: int) -> list[dict[str, Any]]:
     return [{
         "type": "episode",
@@ -1336,3 +1403,66 @@ def test_episode_rating_scrob_does_not_have_is_reported_as_not_in_library():
     other = FakeAdapter({("POST", "ratings"): ResponseStub(400, {"detail": "Invalid media_type: x"})})
     failed = _ratings.add(other, [episode])
     assert not failed["ok"] and failed["unresolved"][0]["reason"] == "http:400"
+
+
+def _history_episode(episode: int, **extra: Any) -> dict[str, Any]:
+    return {**_jellyfin_episode(episode), "watched_at": "2026-08-02T21:30:00.000Z", **extra}
+
+
+def test_history_add_finds_episode_tmdb_ids_from_one_season_read():
+    adapter = FakeAdapter({
+        ("GET", "shows/1396/season/1"): _season_reply(1, (1, 62085), (2, 62086)),
+        ("POST", "history"): ResponseStub(200, {"status": "ok"}),
+    })
+
+    result = _history.add(adapter, [_history_episode(1), _history_episode(2)])
+
+    assert result["ok"]
+    assert _calls(adapter, "GET") == ["shows/1396/season/1"]
+    assert [call["json"]["tmdb_id"] for call in adapter.calls if call["method"] == "POST"] == [62085, 62086]
+
+
+def test_history_add_with_own_episode_tmdb_id_reads_no_season():
+    adapter = FakeAdapter({("POST", "history"): ResponseStub(200, {"status": "ok"})})
+
+    assert _history.add(adapter, [_history_episode(2, ids={"tmdb": "62086"})])["ok"]
+    assert _calls(adapter, "GET") == []
+    assert [call["json"]["tmdb_id"] for call in adapter.calls if call["method"] == "POST"] == [62086]
+
+
+def test_history_add_without_a_season_match_sends_the_request_as_before():
+    adapter = FakeAdapter({
+        ("GET", "shows/1396/season/1"): ResponseStub(404, {"detail": "Season not found"}),
+        ("POST", "history"): ResponseStub(200, {"status": "ok"}),
+    })
+
+    assert _history.add(adapter, [_history_episode(2)])["ok"]
+    posts = [call["json"] for call in adapter.calls if call["method"] == "POST"]
+    assert len(posts) == 1 and posts[0]["tmdb_id"] == 0 and posts[0]["series_tmdb_id"] == 1396
+
+
+def test_episode_tmdb_id_equal_to_the_show_id_is_treated_as_missing():
+    adapter = FakeAdapter({
+        ("GET", "shows/1396/season/1"): _season_reply(1, (1, 62085), (2, 62086)),
+        ("POST", "history"): ResponseStub(200, {"status": "ok"}),
+        ("POST", "media/collect"): ResponseStub(200, {"status": "ok"}),
+    })
+    item = _history_episode(2, ids={"tmdb": "1396"})
+
+    assert _history.add(adapter, [item])["ok"]
+    _collection.add(adapter, [{**item, "ids": {"tmdb": "1396"}}])
+    rated = _ratings.add(adapter, [{**item, "rating": 8}])
+
+    posts = [call["json"]["tmdb_id"] for call in adapter.calls if call["method"] == "POST" and call["path"] in ("history", "media/collect")]
+    assert posts == [62086, 62086]
+    assert rated["unresolved"] and not [call for call in adapter.calls if call["path"] == "ratings"]
+
+
+def test_removals_never_send_the_show_tmdb_id_as_the_episode_id():
+    adapter = FakeAdapter({("DELETE", "history/item"): ResponseStub(200, {"status": "ok"}),
+                           ("DELETE", "media/collect"): ResponseStub(200, {"status": "ok"})})
+    item = _history_episode(2, ids={"tmdb": "1396"})
+
+    assert _history.remove(adapter, [item])["unresolved"]
+    assert _collection.remove(adapter, [item])["unresolved"]
+    assert not [call for call in adapter.calls if (call.get("params") or {}).get("tmdb_id") == 1396]

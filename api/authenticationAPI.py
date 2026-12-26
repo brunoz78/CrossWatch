@@ -1745,6 +1745,41 @@ def register_auth(app, *, log_fn: Optional[Callable[[str, str], None]] = None, p
             _safe_log(log_fn, "STREMIO", f"[STREMIO:{inst}] connect failed error_type={type(exc).__name__}")
             return JSONResponse({"ok": False, "error": "Stremio connection failed", "instance": inst}, 500)
 
+    @app.post("/api/stremio/device/start", tags=["auth"])
+    def api_stremio_device_start(instance: str | None = Query(None)) -> dict[str, Any]:
+        inst = normalize_instance_id(instance)
+        try:
+            res = _provider_auth().start_device_code("stremio", None, instance_id=inst)
+            _safe_log(log_fn, "STREMIO", f"[STREMIO:{inst}] device start ok={bool(res.get('ok'))}")
+            return res
+        except Exception as exc:
+            _safe_log(log_fn, "STREMIO", f"[STREMIO:{inst}] device start failed error_type={type(exc).__name__}")
+            return {"ok": False, "error": "internal", "instance": inst}
+
+    @app.post("/api/stremio/device/poll", tags=["auth"])
+    def api_stremio_device_poll(instance: str | None = Query(None)) -> dict[str, Any]:
+        inst = normalize_instance_id(instance)
+        try:
+            res = _provider_auth().poll_device_code("stremio", None, instance_id=inst)
+            if res.get("ok"):
+                _probe_bust("stremio")
+                _safe_log(log_fn, "STREMIO", f"[STREMIO:{inst}] connected with device code")
+            return res
+        except Exception as exc:
+            _safe_log(log_fn, "STREMIO", f"[STREMIO:{inst}] device poll failed error_type={type(exc).__name__}")
+            return {"ok": False, "status": "internal", "instance": inst}
+
+    @app.post("/api/stremio/device/cancel", tags=["auth"])
+    def api_stremio_device_cancel(instance: str | None = Query(None)) -> dict[str, Any]:
+        inst = normalize_instance_id(instance)
+        try:
+            from providers.auth import _auth_STREMIO as stremio_auth
+
+            return stremio_auth.cancel_device_code(instance_id=inst)
+        except Exception as exc:
+            _safe_log(log_fn, "STREMIO", f"[STREMIO:{inst}] device cancel failed error_type={type(exc).__name__}")
+            return {"ok": False, "error": "internal", "instance": inst}
+
     @app.get("/api/stremio/status", tags=["auth"])
     def api_stremio_status(instance: str | None = Query(None), verify: int | None = Query(None)) -> dict[str, Any]:
         inst = normalize_instance_id(instance)
@@ -2838,15 +2873,6 @@ def register_auth(app, *, log_fn: Optional[Callable[[str, str], None]] = None, p
         cfg = load_config()
         inst = normalize_instance_id(instance)
         p = ensure_instance_block(cfg, "bingebase", inst)
-        try:
-            from providers.auth import _auth_BINGEBASE as bingebase_auth
-
-            if bingebase_auth.ensure_default_webhook(p):
-                save_config(cfg)
-                if isinstance(probe_cache, dict):
-                    probe_cache["bingebase"] = (0.0, False)
-        except Exception:
-            pass
         out = _provider_auth().status_for_block("bingebase", p)
         out["instance"] = inst
         return out

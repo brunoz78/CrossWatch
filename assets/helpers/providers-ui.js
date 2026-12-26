@@ -335,7 +335,7 @@
     if (p === "wetrakr") return hasConfiguredValue(b.access_token) && !b.reauth_required;
     if (p === "punchplay") return hasConfiguredValue(b.access_token);
     if (p === "movieparadise") return hasConfiguredValue(b.access_token) && b.auth_error !== "reconnect_required";
-    if (p === "bingebase") return hasConfiguredValue(b.access_token) || hasConfiguredValue(b.webhook_url);
+    if (p === "bingebase") return hasConfiguredValue(b.access_token) && b.auth_error !== "reconnect_required";
     if (p === "flicklist") return hasConfiguredValue(b.api_key) || hasConfiguredValue(b.access_token) || hasConfiguredValue(b.token);
     if (p === "floppy") return hasConfiguredValue(b.server_url || b.server) && hasConfiguredValue(b.api_token || b.token);
     if (p === "scrob") return hasConfiguredValue(b.server_url) && hasConfiguredValue(b.api_key) && hasConfiguredValue(b.username) && hasConfiguredValue(b.password);
@@ -958,12 +958,12 @@
       actions: [{ row: ".mp-actions", status: "#movieparadise_msg", buttons: "#movieparadise_device_start, #movieparadise_device_cancel, #movieparadise_device_restart" }]
     },
     BINGEBASE: {
-      provider: "bingebase", logo: "BINGEBASE", help: window.CW.HelpLinks.url("bingebase"), deleteSelector: "#bingebase_disconnect", allowSaveWithoutConnection: true,
+      provider: "bingebase", logo: "BINGEBASE", help: window.CW.HelpLinks.url("bingebase"), deleteSelector: "#bingebase_disconnect",
       tabs: { auth: ["lock", T("connections.modal.shared.authentication"), T("connections.modal.shared.connectWithADeviceCode")] },
       copy: { auth: [T("connections.modal.bingebase.bingebaseAuthentication"), T("connections.modal.bingebase.connectBingebaseWithADeviceCode")] },
       journey: [T("connections.modal.bingebase.connectToBingebase"), T("connections.modal.bingebase.clickConnectBingebaseAndApproveThe"), "255,133,51", "248,241,232", "BINGEBASE"],
-      steps: [["1", T("connections.modal.shared.startDeviceLogin"), T("connections.modal.shared.crosswatchShowsAShortLinkCode")], ["2", T("connections.modal.shared.approveAccess"), T("connections.modal.bingebase.enterTheCodeAtBingebaseCom")], ["3", T("connections.modal.bingebase.realtime"), T("connections.modal.bingebase.useTheAutoFilledKodiWebhook")]],
-      order: ["#bingebase_realtime_panel", ".bb-actions", "#bingebase_device_panel"],
+      steps: [["1", T("connections.modal.shared.startDeviceLogin"), T("connections.modal.shared.crosswatchShowsAShortLinkCode")], ["2", T("connections.modal.shared.approveAccess"), T("connections.modal.bingebase.enterTheCodeAtBingebaseCom")], ["3", T("connections.modal.shared.validateAccount"), T("connections.modal.bingebase.crosswatchConfirmsBingebaseAccess")]],
+      order: ["#bingebase_device_panel", ".bb-actions"],
       code: ["#bingebase_device_panel"],
       actions: [{ row: ".bb-actions", status: "#bingebase_msg", buttons: "#bingebase_device_start, #bingebase_device_cancel, #bingebase_device_restart" }]
     },
@@ -1016,12 +1016,13 @@
     },
     STREMIO: {
       provider: "stremio", logo: "STREMIO", help: window.CW.HelpLinks.url("stremio"), deleteSelector: "#stremio_disconnect",
-      tabs: { auth: ["lock", T("connections.modal.shared.authentication"), T("connections.modal.stremio.connectWithStremioAccount")], scrobble: ["podcasts", T("connections.modal.stremio.scrobbling"), T("connections.modal.stremio.installTheCrosswatchAddOn")] },
-      copy: { auth: [T("connections.modal.stremio.stremioAuthentication"), T("connections.modal.stremio.connectWithYourStremioAccountCrosswatch")], scrobble: [T("connections.modal.stremio.stremioScrobbling"), T("connections.modal.stremio.letStremioReportPlaybackToCrosswatch")] },
-      journey: [T("connections.modal.stremio.connectToStremio"), T("connections.modal.stremio.enterYourStremioEmailAndPassword"), "114,44,254", "22,182,255", "STREMIO"],
-      steps: [["1", T("connections.modal.stremio.enterAccount"), T("connections.modal.stremio.useYourStremioEmailAndPassword")], ["2", T("connections.modal.stremio.exchangeKey"), T("connections.modal.stremio.crosswatchRequestsAnAuthKey")], ["3", T("connections.modal.stremio.storeKey"), T("connections.modal.stremio.onlyTheAuthKeyIsSaved")]],
-      order: [".grid2", ".inline"],
-      actions: [{ row: ".inline", status: "#stremio_msg", buttons: "#stremio_connect" }]
+      tabs: { auth: ["lock", T("connections.modal.shared.authentication"), T("connections.modal.stremio.deviceOrAccount")], scrobble: ["podcasts", T("connections.modal.stremio.scrobbling"), T("connections.modal.stremio.installTheCrosswatchAddOn")] },
+      copy: { auth: [T("connections.modal.stremio.stremioAuthentication"), T("connections.modal.stremio.connectWithDeviceOrAccount")], scrobble: [T("connections.modal.stremio.stremioScrobbling"), T("connections.modal.stremio.letStremioReportPlaybackToCrosswatch")] },
+      journey: [T("connections.modal.stremio.connectToStremio"), T("connections.modal.stremio.journey"), "114,44,254", "22,182,255", "STREMIO"],
+      steps: [["1", T("connections.modal.shared.chooseMethod"), T("connections.modal.stremio.useDeviceOrAccount")], ["2", T("connections.modal.shared.approveAccess"), T("connections.modal.stremio.approveOrSignIn")], ["3", T("connections.modal.stremio.storeKey"), T("connections.modal.stremio.onlyTheAuthKeyIsSaved")]],
+      order: [".str-method-row", "#stremio_credentials_panel", "#stremio_device_panel", ".cw-connection-method-action-row", ".inline"],
+      code: ["#stremio_qc_state"],
+      actions: [{ row: ".str-method-row", status: "#stremio_msg", buttons: "#stremio_device_start, #stremio_device_cancel, #stremio_connect", extract: ".str-actions", order: "6" }]
     },
     KITSU: {
       provider: "kitsu", logo: "KITSU", help: window.CW.HelpLinks.url("kitsu"), deleteSelector: "#kitsu_disconnect",

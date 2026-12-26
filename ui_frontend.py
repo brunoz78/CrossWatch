@@ -395,6 +395,13 @@ _NAV_BELL = (
     'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/>'
     '<path d="M9 17a3 3 0 0 0 6 0"/></svg><span class="cw-notifications-count" hidden aria-hidden="true"></span></button>'
 )
+_NAV_SEARCH = (
+    '<button id="cw-search-button" class="cw-search-trigger" type="button" aria-haspopup="dialog" '
+    'aria-label="[[t:navigation.search.open]]" title="[[t:navigation.search.open]]">'
+    '<span class="material-symbols-rounded" aria-hidden="true">search</span>'
+    '<span class="cw-search-trigger-text" aria-hidden="true">[[t:navigation.search.placeholder]]</span>'
+    '<kbd class="cw-search-trigger-key" aria-hidden="true">Ctrl K</kbd></button>\n  '
+)
 _NAV_ASK_LABELS = {"full": "on", "wiki": "wiki", "off": "off"}
 
 
@@ -547,20 +554,21 @@ def _finish_primary_nav(html: str, *, ask_mode: str | None = None) -> str:
     rest.append(inner[cursor:])
     nav = '<nav class="tabs" aria-label="[[t:navigation.primary]]" id="cw-primary-navigation">'
     body = '<div id="cw-mobile-navigation" class="cw-mobile-navigation">' + "".join(panel) + "</div>" + "".join(rest)
-    return html[:start] + _NAV_TOGGLE + nav + body + html[inner_end:]
+    return html[:start] + _NAV_SEARCH + _NAV_TOGGLE + nav + body + html[inner_end:]
 
 
-def _profile_bulk_bar(bar_id: str, scope: str) -> str:
+def _profile_bulk_bar(bar_id: str, scope: str, *, status_only: bool = False) -> str:
+    visible = "" if status_only else f'<button class="cw-selection-button" type="button" data-{scope}-select="visible"><span class="material-symbols-rounded" aria-hidden="true">visibility</span>[[t:common.selection.visible]]</button>'
     return (
         f'    <div id="{bar_id}" class="cw-tl-bulk cw-selection-bar" role="group" aria-label="[[t:common.selection.label]]" hidden>\n'
         f'      <button class="cw-selection-pick" type="button" aria-haspopup="menu" aria-expanded="false"><span class="cw-selection-count" aria-live="polite"><span class="material-symbols-rounded" aria-hidden="true">check_box_outline_blank</span><strong data-{scope}-count>0</strong><span>[[t:common.selection.selected]]</span></span><span class="material-symbols-rounded cw-selection-caret" aria-hidden="true">expand_more</span></button>\n'
-        f'      <span class="cw-selection-picks" hidden><button class="cw-selection-button" type="button" data-{scope}-select="visible"><span class="material-symbols-rounded" aria-hidden="true">visibility</span>[[t:common.selection.visible]]</button><button class="cw-selection-button" type="button" data-{scope}-select="all"><span class="material-symbols-rounded" aria-hidden="true">checklist</span>[[t:common.selection.allResults]]</button></span>\n'
+        f'      <span class="cw-selection-picks" hidden>{visible}<button class="cw-selection-button" type="button" data-{scope}-select="all"><span class="material-symbols-rounded" aria-hidden="true">checklist</span>[[t:common.selection.allResults]]</button></span>\n'
         '      <span class="cw-selection-actions">\n'
         '        <button class="cw-selection-button" type="button" data-hub-bulk-status hidden aria-haspopup="menu"><span class="material-symbols-rounded" aria-hidden="true">flag</span>[[t:tracker.selection.setStatus]]</button>\n'
-        f'        <button class="cw-selection-button" type="button" data-{scope}-copy hidden><span class="material-symbols-rounded" aria-hidden="true">content_copy</span>[[t:profile.selection.copyTo]]</button>\n'
+        + ("" if status_only else f'        <button class="cw-selection-button" type="button" data-{scope}-copy hidden><span class="material-symbols-rounded" aria-hidden="true">content_copy</span>[[t:profile.selection.copyTo]]</button>\n')
         + ('        <button class="cw-selection-button" type="button" data-timeline-review hidden><span class="material-symbols-rounded" aria-hidden="true">notifications_off</span><span data-review-label>[[t:profile.selection.markReviewed]]</span></button>\n' if scope == "timeline" else "")
-        + f'        <button class="cw-selection-button is-danger" type="button" data-{scope}-remove><span class="material-symbols-rounded" aria-hidden="true">delete</span>[[t:common.actions.remove]]</button>\n'
-        '      </span>\n'
+        + ("" if status_only else f'        <button class="cw-selection-button is-danger" type="button" data-{scope}-remove><span class="material-symbols-rounded" aria-hidden="true">delete</span>[[t:common.actions.remove]]</button>\n')
+        + '      </span>\n'
         f'      <button class="cw-selection-button cw-selection-clear" type="button" data-{scope}-select="none" title="[[t:common.actions.clear]]" aria-label="[[t:common.actions.clear]]"><span class="material-symbols-rounded" aria-hidden="true">close</span></button>\n'
         '    </div>\n'
     )
@@ -721,12 +729,21 @@ def _profile_upnext_panel() -> str:
         <div class="cw-hub-field"><span>[[t:common.labels.provider]]</span>
           <select id="profile-upnext-account" aria-label="[[t:profile.records.providerFilter]]"><option value="">[[t:profile.records.allProviders]]</option></select>
         </div>
+        <div class="cw-hub-field"><span>[[t:profile.upNext.age.label]]</span>
+          <select id="profile-upnext-age" aria-label="[[t:profile.upNext.age.label]]">
+            <option value="">[[t:profile.upNext.age.any]]</option>
+            <option value="180">[[t:profile.upNext.age.m6]]</option>
+            <option value="365">[[t:profile.upNext.age.y1]]</option>
+            <option value="730">[[t:profile.upNext.age.y2]]</option>
+          </select>
+        </div>
         <div class="cw-hub-field"><span>[[t:common.labels.sort]]</span>
           <select id="profile-upnext-sort" aria-label="[[t:common.labels.sort]]">
             <option value="recent">[[t:profile.upNext.sort.recent]]</option>
             <option value="finish">[[t:profile.upNext.sort.finish]]</option>
             <option value="behind">[[t:profile.upNext.sort.behind]]</option>
             <option value="aired">[[t:profile.upNext.sort.aired]]</option>
+            <option value="oldest">[[t:profile.upNext.sort.oldest]]</option>
             <option value="title">[[t:profile.playback.sort.title]]</option>
           </select>
         </div>
@@ -755,8 +772,7 @@ def _profile_upnext_panel() -> str:
       </div>
     </section>
     <div id="profile-upnext-list" class="cw-un-list" aria-live="polite"></div>
-  </section>
-"""
+""" + _profile_bulk_bar("profile-upnext-bulk", "upnext", status_only=True) + "  </section>\n"
 
 
 def _profile_playback_panel() -> str:
@@ -1253,6 +1269,7 @@ __CW_I18N_HEAD__
 <link rel="stylesheet" href="/assets/ui-shell.css?v=__CW_VERSION__">
 <link rel="stylesheet" href="/assets/css/account-menu.css?v=__CW_VERSION__">
 <link id="cw-notifications-css" rel="stylesheet" href="/assets/css/notifications.css?v=__CW_VERSION__">
+<link rel="stylesheet" href="/assets/css/global-search.css?v=__CW_VERSION__">
 <link rel="stylesheet" href="/assets/css/app-users.css?v=__CW_VERSION__">
 <link rel="stylesheet" href="/assets/css/user-profile-wizard.css?v=__CW_VERSION__">
 <link rel="stylesheet" href="/assets/css/ai-settings.css?v=__CW_VERSION__">
@@ -1401,10 +1418,10 @@ __CW_NAV_PROFILE_MENU__
 <div id="cw-main-loading" role="status">[[t:dashboard.loading]]</div>
 <main id="layout">
   <section id="ops-card" class="card cw-main-card cw-main-card--sync">
-    <div class="title">[[t:dashboard.syncHub.title]]</div>
     <div class="ops-header cw-main-card-head">
-      <div class="cw-main-card-head-copy">
-        <h2>[[t:dashboard.syncHub.title]]</h2>
+      <div id="sync-heading" class="cw-main-card-head-copy">
+        <h2 class="sb-title">[[t:dashboard.syncbar.checking]]</h2>
+        <div class="sb-line"><p class="sb-detail"></p></div>
       </div>
       <div class="cw-main-card-head-side">
         <div id="conn-badges" class="vip-badges"></div>
@@ -1423,16 +1440,7 @@ __CW_NAV_PROFILE_MENU__
     </div>
 
     <div class="sync-status" style="display:none"><div id="sync-icon"></div><div id="sync-status-text"></div><span id="sched-inline" style="display:none"></span></div>
-    <div id="ux-progress">
-      <div class="sb-head">
-        <div class="sb-head-main">
-          <div>
-            <div class="sb-label">[[t:dashboard.progress.title]]</div>
-            <div class="sb-phase"><div class="sb-phase-text">[[t:dashboard.progress.waiting]]</div></div>
-          </div>
-        </div>
-        <div class="sb-head-side"><div class="sb-note hide"></div><div class="sb-badge">[[t:dashboard.progress.idle]]</div></div>
-      </div>
+    <div id="ux-progress" class="is-idle">
       <div class="sb-rail"><div class="sb-fill"></div><div class="sb-fly hide"></div></div>
       <div class="sb-steps"><span data-step="start">[[t:dashboard.progress.phase.start]]</span><span data-step="discovering">[[t:dashboard.progress.phase.discovering]]</span><span data-step="syncing">[[t:dashboard.progress.phase.syncing]]</span><span data-step="done">[[t:dashboard.progress.phase.done]]</span></div>
     </div><div id="ux-lanes"></div><div id="ux-spotlight"></div>
@@ -1516,14 +1524,21 @@ __CW_NAV_PROFILE_MENU__
       </div>
     </div>
 
-    <div class="stats-modern v2">
-      <div class="now"><div class="label">[[t:dashboard.stats.now]]</div><div id="stat-now" class="value" data-v="0">0</div><div class="chips"><span id="trend-week" class="stat-trend flat"></span></div></div>
-      <div class="facts">
-        <div class="fact"><span class="k">[[t:dashboard.stats.lastWeek]]</span><span id="stat-week" class="v" data-v="0">0</span></div>
-        <div class="fact"><span class="k">[[t:dashboard.stats.lastMonth]]</span><span id="stat-month" class="v" data-v="0">0</span></div>
-        <div class="mini-legend"><span class="dot add"></span><span class="l">[[t:dashboard.stats.added]]</span><span id="stat-added" class="n">0</span><span class="dot del"></span><span class="l">[[t:dashboard.stats.removed]]</span><span id="stat-removed" class="n">0</span></div>
-        <div class="stat-meter" aria-hidden="true"><span id="stat-fill"></span></div>
+    <div class="cw-stats-activity" id="stats-activity">
+      <div class="cw-stats-activity-wash" aria-hidden="true"></div>
+      <div class="cw-stats-activity-body">
+        <div class="cw-stats-activity-copy">
+          <div class="cw-stats-activity-kicker" id="stat-feature-label">[[t:dashboard.stats.now]]</div>
+          <div id="stat-now" class="cw-stats-activity-now" data-v="0">0</div>
+          <div class="cw-stats-activity-line" id="stat-activity-line"></div>
+          <div class="cw-stats-activity-last" id="stat-activity-last"></div>
+        </div>
+        <div class="cw-stats-activity-art" id="stat-activity-art"></div>
       </div>
+      <div class="cw-stats-activity-strip" id="stat-activity-strip" role="group" aria-label="[[t:dashboard.stats.activityDays]]"></div>
+      <div class="cw-stats-activity-axis" aria-live="polite"><span id="stat-activity-start">[[t:dashboard.stats.axisStart]]</span><span id="stat-activity-end">[[t:dashboard.stats.axisEnd]]</span></div>
+      <div class="cw-stats-activity-rail is-off" id="stat-activity-rail" role="group" aria-label="[[t:dashboard.stats.railLabel]]"></div>
+      <div class="cw-stats-activity-tabs" id="stats-activity-tabs"></div>
     </div>
 
     <div class="stat-tiles" id="stat-providers"></div>
@@ -1534,7 +1549,7 @@ __CW_NAV_PROFILE_MENU__
     </div>
 
     <div class="stat-block cw-recent-feed">
-      <div class="stat-block-header"><span class="pill plain">[[t:dashboard.stats.recentSyncs]]</span><button class="cw-page-feed-action refresh-insights" type="button" onclick="refreshInsights()" title="[[t:common.actions.refresh]]" aria-label="[[t:dashboard.stats.refreshRecentSyncs]]"><span class="material-symbols-rounded" aria-hidden="true">refresh</span></button></div>
+      <div class="stat-block-header"><span class="pill plain">[[t:dashboard.stats.recentSyncs]]</span><button id="recent-syncs-refresh" class="cw-page-feed-action refresh-insights" type="button" onclick="refreshInsights()" title="[[t:common.actions.refresh]]" aria-label="[[t:dashboard.stats.refreshRecentSyncs]]"><span class="material-symbols-rounded" aria-hidden="true">refresh</span></button></div>
       <div id="sync-history" class="history-list"></div>
     </div>
   </section>
@@ -2081,12 +2096,13 @@ __CW_NAV_PROFILE_MENU__
                             <label class="cw-page-settings-label" for="ui_theme">[[t:settings.ui.appearance.theme]]</label>
                             <button type="button" class="cw-field-help material-symbols-rounded" title="[[t:settings.ui.appearance.themeHelp]]" aria-label="[[t:settings.ui.appearance.themeHelpLabel]]">help</button>
                           </div>
-                          <select id="ui_theme" name="ui_theme">
+                          <select id="ui_theme" name="ui_theme" aria-describedby="ui_theme_own">
                             <option value="flat-dark">[[t:settings.ui.appearance.flatDark]]</option>
                             <option value="flat-light">[[t:settings.ui.appearance.flatLight]]</option>
                             <option value="auto">[[t:settings.ui.appearance.auto]]</option>
                             <option value="original">[[t:settings.ui.appearance.original]]</option>
                           </select>
+                          <div class="sub" id="ui_theme_own" hidden></div>
                         </div>
                         <div>
                           <div class="cw-field-label-row"><label class="cw-page-settings-label" for="ui_media_card">[[t:settings.ui.appearance.mediaDetails]]</label></div>
@@ -2678,7 +2694,7 @@ __CW_ASSET_BLOCK__
 <script>(()=>{const panes='#page-settings .cw-settings-pane',nav='#cw-settings-nav .cw-settings-nav-btn',norm=v=>String(v||'overview').trim().toLowerCase(),apply=p=>{const name=norm(p);let found=false;document.querySelectorAll(panes).forEach(n=>{const on=norm(n.dataset.pane)===name;n.classList.toggle('active',on);found=found||on});if(!found){const first=norm(document.querySelector(panes)?.dataset?.pane);if(first&&first!==name)return apply(first)}document.querySelectorAll(nav).forEach(b=>{const on=norm(b.dataset.pane)===name;b.classList.toggle('active',on);b.setAttribute('aria-current',on?'page':'false')});window.__cwSettingsPane=name;delete document.documentElement.dataset.cwInitialPane;document.dispatchEvent(new CustomEvent('cw-settings-pane-changed',{detail:{pane:name}}))};window.cwSettingsSelect=p=>{const changed=norm(p)!==window.__cwSettingsPane;apply(p);const main=document.getElementById('cw-settings-left');if(changed&&main&&window.innerWidth<1200)main.scrollIntoView({behavior:'instant',block:'start'})};apply(window.__cwSettingsPane||'overview');document.addEventListener('DOMContentLoaded',()=>apply(window.__cwSettingsPane||'overview'),{once:true});document.addEventListener('tab-changed',e=>((e?.detail?.id||e?.detail?.tab)==='settings')&&setTimeout(()=>apply(window.__cwSettingsPane||'overview'),0))})();</script>
 <script>(()=>{const sync=e=>{const pane=String(e?.detail?.pane||window.__cwSettingsPane||'overview').toLowerCase();document.querySelectorAll('#cw-settings-menu .cw-menu-item[data-settings-pane]').forEach(item=>{const active=item.dataset.settingsPane===pane;item.classList.toggle('active',active);if(active)item.setAttribute('aria-current','page');else item.removeAttribute('aria-current')})};document.addEventListener('cw-settings-pane-changed',sync);document.addEventListener('DOMContentLoaded',sync,{once:true})})();</script>
 
-<script>(()=>{const ready=()=>{const input=document.querySelector('#cw-settings-nav .cw-settings-search input'),items=[...document.querySelectorAll('#cw-settings-nav .cw-settings-nav-btn')];if(!input||!items.length)return;const apply=()=>{const q=input.value.trim().toLowerCase();items.forEach(btn=>{btn.hidden=!!q&&!btn.textContent.toLowerCase().includes(q)})};input.addEventListener('input',apply);document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&String(e.key).toLowerCase()==='k'){e.preventDefault();window.showTab?.('settings');setTimeout(()=>input.focus(),0)}})};document.readyState==='loading'?document.addEventListener('DOMContentLoaded',ready,{once:true}):ready()})();</script>
+<script>(()=>{const ready=()=>{const input=document.querySelector('#cw-settings-nav .cw-settings-search input'),items=[...document.querySelectorAll('#cw-settings-nav .cw-settings-nav-btn')];if(!input||!items.length)return;const apply=()=>{const q=input.value.trim().toLowerCase();items.forEach(btn=>{btn.hidden=!!q&&!btn.textContent.toLowerCase().includes(q)})};input.addEventListener('input',apply)};document.readyState==='loading'?document.addEventListener('DOMContentLoaded',ready,{once:true}):ready()})();</script>
 
 <script>(()=>{const scrollTo=id=>document.getElementById(id)?.scrollIntoView({behavior:'smooth',block:'start'});window.cwSyncJump=()=>window.cwSettingsSelect?.('sync');window.cwProvidersJump=sectionId=>{if(sectionId==='sec-sync')return window.cwSyncJump?.();window.cwSettingsSelect?.('providers');setTimeout(()=>{window.openSection?.(sectionId);scrollTo(sectionId)},0)};window.cwOverviewJump=(sectionId,authGroupId='')=>{if(sectionId==='sec-sync')return window.cwSyncJump?.();return(window.cwSettingsSelect?.('providers'),setTimeout(async()=>{if(sectionId==='sec-auth'){window.openSection?.('sec-auth');try{await window.mountAuthProviders?.()}catch{}if(authGroupId){window.openSection?.(authGroupId);scrollTo(authGroupId)}else scrollTo('sec-auth');return}window.openSection?.(sectionId);scrollTo(sectionId)},0))}})();</script>
 <script>
@@ -2888,7 +2904,7 @@ def _seed_media_card_style(html: str, user: dict | None = None) -> str:
     clock = ""
     if isinstance(user, dict):
         prefs = clean_user_preferences(user.get("preferences"))
-        clock = f' data-cw-timezone="{html_lib.escape(prefs["timezone"], quote=True)}" data-cw-time-format="{prefs["time_format"]}" data-cw-date-format="{prefs["date_format"]}"'
+        clock = f' data-cw-timezone="{html_lib.escape(prefs["timezone"], quote=True)}" data-cw-time-format="{prefs["time_format"]}" data-cw-date-format="{prefs["date_format"]}" data-cw-week-start="{prefs["week_start"]}"'
         if prefs.get("theme"):
             clock += f' data-cw-user-theme="{prefs["theme"]}"'
     return html.replace('<html lang="en"', f'<html lang="en" data-cw-media-card="{style}" data-cw-art="{art_version(cfg)}" data-cw-art-ov="{html_lib.escape(chosen, quote=True)}"{clock}', 1)
@@ -3477,6 +3493,10 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
             <label class="cw-set-copy" for="profile-pref-date-format"><strong>[[t:profile.settings.dateFormat]]</strong><small>[[t:profile.settings.dateFormatHint]]</small></label>
             <span class="cw-set-inline"><select id="profile-pref-date-format" class="cw-set-input"><option value="auto">[[t:profile.settings.autoBrowser]]</option><option value="dmy">[[t:profile.settings.dateDmy]]</option><option value="mdy">[[t:profile.settings.dateMdy]]</option><option value="ymd">[[t:profile.settings.dateYmd]]</option></select></span>
           </div>
+          <div class="cw-set-row">
+            <label class="cw-set-copy" for="profile-pref-week-start"><strong>[[t:profile.settings.weekStart]]</strong><small>[[t:profile.settings.weekStartHint]]</small></label>
+            <span class="cw-set-inline"><select id="profile-pref-week-start" class="cw-set-input"><option value="auto">[[t:profile.settings.autoBrowser]]</option><option value="monday">[[t:profile.settings.weekMonday]]</option><option value="sunday">[[t:profile.settings.weekSunday]]</option></select></span>
+          </div>
         </section>
         <section id="settings-security" class="cw-set-card" data-settings-section="security" hidden>
           <div class="cw-set-head"><div><h2>[[t:profile.account.sections.security]]</h2><p>[[t:profile.security.intro]]</p></div></div>
@@ -3607,6 +3627,7 @@ __CW_I18N_HEAD__
 <link rel="stylesheet" href="/assets/ui-shell.css?v=__CW_VERSION__">
 <link rel="stylesheet" href="/assets/css/account-menu.css?v=__CW_VERSION__">
 <link id="cw-notifications-css" rel="stylesheet" href="/assets/css/notifications.css?v=__CW_VERSION__">
+<link rel="stylesheet" href="/assets/css/global-search.css?v=__CW_VERSION__">
 <link rel="stylesheet" href="/assets/css/profile-page.css?v=__CW_VERSION__">
 <link rel="stylesheet" href="/assets/css/ai-settings.css?v=__CW_VERSION__">
 <link rel="preload" href="/assets/fonts/material-symbols-rounded-full-v355.woff2" as="font" type="font/woff2" crossorigin>

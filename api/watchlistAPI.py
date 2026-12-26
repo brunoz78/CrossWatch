@@ -6,7 +6,7 @@ from __future__ import annotations
 import hashlib
 import json
 import urllib.parse
-from typing import Any, Literal, cast
+from typing import Any, Callable, Literal, cast
 
 from fastapi import APIRouter, Body, Path as FPath, Query, Request
 from fastapi.responses import JSONResponse
@@ -35,6 +35,7 @@ def _watchlist_version(
     locale: str | None = None,
     limit: int = 0,
     max_meta: int = 250,
+    config_stamp: Callable[[], Any] | None = None,
 ) -> str:
     try:
         from cw_platform.config_base import CONFIG, config_path, load_config
@@ -62,7 +63,7 @@ def _watchlist_version(
             "state": sqlite_state.fingerprint(CONFIG, {"watchlist"}),
             "policy": sqlite_manual_policy.fingerprint(CONFIG, {"watchlist"}),
             "hidden": sqlite_watchlist_hide.fingerprint(CONFIG),
-            "config": cfg_stamp,
+            "config": config_stamp() if config_stamp is not None else cfg_stamp,
             "media_scope": MediaScope(load_config() or {}).fingerprint(),
             "profile": requested_profile,
             "overview": overview,
@@ -354,7 +355,7 @@ def _candidate_keys_from_ids(ids: dict[str, Any]) -> list[str]:
 
 def _bulk_delete(provider: str, keys_raw: list[Any], provider_instance: str | None = None, allowed_instances: dict[str, list[str]] | None = None) -> dict[str, Any]:
     from cw_platform.config_base import load_config
-    from crosswatch import STATS, _append_log
+    from crosswatch import _append_log
 
     if not isinstance(keys_raw, list) or not keys_raw:
         return {"ok": False, "error": "keys must be a non-empty array"}
@@ -432,11 +433,6 @@ def _bulk_delete(provider: str, keys_raw: list[Any], provider_instance: str | No
         except Exception as e:
             results.append({"provider": p, "ok": False, "error": _public_error("delete_failed")})
             _append_log("SYNC", f"[WL] delete on {p} failed: {e}")
-
-    try:
-        STATS.refresh({"watchlist"}, count_changes=True)
-    except Exception:
-        pass
 
     any_ok = any(r.get("ok") for r in results)
     all_ok = all(r.get("ok") for r in results)
@@ -842,7 +838,7 @@ def api_watchlist_delete(
     provider_instance: str | None = Query(None, description="Provider instance id (optional)"),
 ) -> JSONResponse:
     from cw_platform.config_base import load_config
-    from crosswatch import STATS, _append_log
+    from crosswatch import _append_log
 
     if "%" in (key or ""):
         key = urllib.parse.unquote(key)
@@ -867,12 +863,6 @@ def api_watchlist_delete(
         res = raw_res
     else:
         res = {"ok": bool(raw_res)}
-
-    if res.get("ok"):
-        try:
-            STATS.refresh({"watchlist"}, count_changes=True)
-        except Exception:
-            pass
 
     res.setdefault("provider", prov)
     

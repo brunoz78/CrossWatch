@@ -169,6 +169,7 @@
         "flatLight": "扁平淺色",
         "auto": "自動（跟隨系統）",
         "original": "原始",
+        "ownTheme": "你自己的主題是{{theme}}。可在「我的帳戶」的「顯示」中變更。",
         "mediaDetails": "媒體詳細資料",
         "mediaCardFull": "完整媒體卡片",
         "mediaCardCompact": "精簡媒體卡片",
@@ -931,12 +932,11 @@
       },
       "bingebase": {
         "bingebaseAuthentication": "BingeBase 驗證",
-        "connectBingebaseWithADeviceCode": "使用裝置代碼和選用的即時事件回呼憑證連線 BingeBase。",
+        "connectBingebaseWithADeviceCode": "使用裝置代碼連線 BingeBase。CrossWatch 內建自己的 BingeBase 應用程式 ID，因此不需要金鑰。",
         "connectToBingebase": "連線到 BingeBase",
-        "clickConnectBingebaseAndApproveThe": "點選「連線 BingeBase」並在 bingebase.com/activate 核准代碼。\nBingeBase 只提供播放紀錄回報。",
+        "clickConnectBingebaseAndApproveThe": "點選「連線 BingeBase」並在 bingebase.com/activate 核准代碼。不需要 API 金鑰 - CrossWatch 內建自己的 BingeBase 應用程式 ID。",
         "enterTheCodeAtBingebaseCom": "在 bingebase.com/activate 輸入代碼",
-        "realtime": "即時",
-        "useTheAutoFilledKodiWebhook": "使用自動填入的 Kodi 事件回呼或貼上覆寫值"
+        "crosswatchConfirmsBingebaseAccess": "CrossWatch 確認 BingeBase 存取權"
       },
       "flicklist": {
         "flicklistAuthentication": "FlickList 驗證",
@@ -994,21 +994,19 @@
         "crosswatchChecksKodiAndJsonRpc": "CrossWatch 會檢查 Kodi 和 JSON-RPC 版本"
       },
       "stremio": {
-        "connectWithStremioAccount": "使用 Stremio 帳號連線",
         "scrobbling": "播放紀錄回報",
         "installTheCrosswatchAddOn": "安裝 CrossWatch 附加元件",
         "stremioAuthentication": "Stremio 驗證",
-        "connectWithYourStremioAccountCrosswatch": "使用你的 Stremio 帳號連線。CrossWatch 只會儲存回傳的驗證金鑰。",
         "stremioScrobbling": "Stremio 播放紀錄回報",
         "letStremioReportPlaybackToCrosswatch": "讓 Stremio 透過附加元件向 CrossWatch 回報播放狀態。",
         "connectToStremio": "連線到 Stremio",
-        "enterYourStremioEmailAndPassword": "輸入一次你的 Stremio 電子郵件和密碼。CrossWatch 會用它們換取驗證金鑰，且不會保留密碼。",
-        "enterAccount": "輸入帳號",
-        "useYourStremioEmailAndPassword": "使用你的 Stremio 電子郵件和密碼",
-        "exchangeKey": "換取金鑰",
-        "crosswatchRequestsAnAuthKey": "CrossWatch 請求驗證金鑰",
         "storeKey": "儲存金鑰",
-        "onlyTheAuthKeyIsSaved": "只會儲存驗證金鑰"
+        "onlyTheAuthKeyIsSaved": "只會儲存驗證金鑰",
+        "deviceOrAccount": "使用裝置代碼或帳號連線",
+        "connectWithDeviceOrAccount": "使用裝置代碼或電子郵件和密碼連線 Stremio。",
+        "journey": "使用裝置代碼連線（建議）或輸入你的 Stremio 電子郵件和密碼。CrossWatch 只會儲存回傳的驗證金鑰，絕不儲存密碼。",
+        "useDeviceOrAccount": "使用裝置代碼或電子郵件和密碼",
+        "approveOrSignIn": "在 Stremio 核准代碼或登入"
       },
       "kitsu": {
         "connectYourKitsuAccount": "連線你的 Kitsu 帳號",
@@ -1571,9 +1569,7 @@
         "popup": "快顯視窗被封鎖 - 請開啟 bingebase.com/activate 並輸入代碼。"
       },
       "startDevice": "請先開始裝置登入。",
-      "connectedWebhook": "已連線；即時事件回呼已就緒。",
       "connectedDot": "已連線。",
-      "webhookStaged": "已準備好用於即時播放紀錄回報的事件回呼 URL。",
       "notConnectedDot": "未連線。",
       "expiresIn": "{{time}}後過期",
       "clearFailed": "清除失敗",
@@ -1627,7 +1623,10 @@
         "confirmNew": "要建立新的附加元件 URL 嗎？已安裝的附加元件會停止運作，直到你重新安裝為止。",
         "newUrl": "已建立新的 Stremio 附加元件 URL",
         "confirmOff": "要關閉 Stremio 播放紀錄回報附加元件嗎？之後你可以在 Stremio 中移除它。",
-        "off": "Stremio 播放紀錄回報附加元件已關閉"
+        "off": "Stremio 播放紀錄回報附加元件已關閉",
+        "withAccount": "已使用電子郵件和密碼連線",
+        "open": "開啟 link.stremio.com，輸入此代碼並登入以核准 CrossWatch。",
+        "popup": "快顯視窗被封鎖 - 請開啟 link.stremio.com 並輸入代碼。"
       },
       "requestFailedShort": "請求失敗",
       "codeExpiredStart": "連結代碼已過期。請重新開始。",
@@ -4297,6 +4296,7 @@
         "ready": "準備匯入",
         "review": "檢閱作品比對",
         "exists": "已在追蹤器中",
+        "sameWatch": "同一次觀看",
         "missing": "需要比對",
         "invalid": "無效的觀看紀錄",
         "duplicate": "掃描中重複",
@@ -4363,6 +4363,7 @@
       "items": "項目",
       "needReview": "需要審查／比對",
       "duplicateHint": "與此次掃描中另一個事件的比對項目和觀看時間相同。",
+      "sameWatchHint": "在追蹤器中已有播放記錄的重看時間窗口內。選擇它即可仍然匯入。",
       "editMatch": "編輯比對",
       "noMatches": "沒有符合此檢視的已復原觀看紀錄。",
       "checkingDuplicates": "正在檢查重複項目和現有的觀看事件…",
@@ -4438,6 +4439,7 @@
         "all": "所有結果",
         "ready": "準備匯入",
         "exists": "已在追蹤器中",
+        "sameWatch": "同一次觀看",
         "duplicate": "重複",
         "missing": "缺少 ID",
         "invalid": "無效的資料",
@@ -5143,6 +5145,7 @@
       "noInstance": "沒有已設定的執行個體",
       "traktResets": "跟隨 Trakt 重看重設",
       "needsVip": "需要 Trakt VIP",
+      "needsBingebasePro": "需要 BingeBase PRO",
       "readCloud": "讀取雲端觀看紀錄",
       "includeCloud": "包含 Plex 雲端觀看紀錄",
       "writeCloud": "寫入雲端備援"

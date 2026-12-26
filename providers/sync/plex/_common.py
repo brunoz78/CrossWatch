@@ -35,6 +35,7 @@ from cw_platform.memory_release import register_cache
 from cw_platform.id_map import ids_from
 from cw_platform.config_base import state_dir as cw_state_dir
 
+import plexapi
 import requests
 
 STATE_DIR: Path | None = None
@@ -315,7 +316,21 @@ def stable_client_id() -> str:
             return cid
 
 
+def _apply_plexapi_identity(client_id: str) -> None:
+    plexapi.BASE_HEADERS.update(
+        {
+            "X-Plex-Client-Identifier": client_id,
+            "X-Plex-Product": "CrossWatch",
+            "X-Plex-Platform": "CrossWatch",
+            "X-Plex-Version": app_version(),
+            "X-Plex-Device": "CrossWatch",
+            "X-Plex-Device-Name": "CrossWatch",
+        }
+    )
+
+
 CLIENT_ID = stable_client_id()
+_apply_plexapi_identity(CLIENT_ID)
 
 def set_client_id(value: str | None) -> str:
     global _CLIENT_ID_CACHE, CLIENT_ID
@@ -325,6 +340,7 @@ def set_client_id(value: str | None) -> str:
         CLIENT_ID = cid
     for k in ("CW_PLEX_CID", "PLEX_CLIENT_IDENTIFIER", "X_PLEX_CLIENT_IDENTIFIER"):
         os.environ[k] = cid
+    _apply_plexapi_identity(cid)
     return cid
 
 def make_logger(feature: str):
@@ -1334,21 +1350,21 @@ def _release_id_files() -> None:
         _FBGUID_MEMO_PATH = None
 
 
-def discard_id_files() -> None:
+def discard_id_files(*, save_dirty: bool = True) -> None:
     global _CLOUD_IDS, _CLOUD_IDS_DIRTY, _FBGUID_MEMO_PATH, _FBGUID_MEMO_DIRTY
     with _HYDRATE_LOCK:
         _CLOUD_IDS = None
         _CLOUD_IDS_DIRTY = False
         _SHOW_EPISODE_CACHE.clear()
         _drop_id_state()
-        if _FBGUID_MEMO_DIRTY:
+        if save_dirty and _FBGUID_MEMO_DIRTY:
             _fb_cache_save()
         _FBGUID_MEMO.clear()
         _FBGUID_MEMO_PATH = None
         _FBGUID_MEMO_DIRTY = False
 
 
-register_cache("plex_id_files", _release_id_files, discard_id_files)
+register_cache("plex_id_files", _release_id_files, discard_id_files, after_worker=lambda: discard_id_files(save_dirty=False))
 
 
 def release_id_files_when_idle() -> None:
@@ -2671,6 +2687,18 @@ def _discover_search_title(
         return None
 
 
+def _without_show_ids(item: dict[str, Any]) -> dict[str, Any]:
+    if str(item.get("type") or "").lower() != "episode" or not isinstance(item.get("ids"), Mapping):
+        return item
+    show_ids = item.get("show_ids") if isinstance(item.get("show_ids"), Mapping) else {}
+    item["ids"] = {
+        k: v for k, v in item["ids"].items()
+        if not (k in ("tmdb", "imdb", "tvdb") and v and str(show_ids.get(k) or "") == str(v))
+        and not (k == "guid" and str(v).lower().startswith("plex://show/"))
+    }
+    return item
+
+
 def minimal_from_history_row(
     row: Any,
     *,
@@ -2687,7 +2715,7 @@ def minimal_from_history_row(
     if hit == _FBGUID_NOHIT and (not allow_discover or not persistent):
         return None
     if isinstance(hit, dict) and hit:
-        return dict(hit)
+        return _without_show_ids(dict(hit))
     ids = ids_from_history_row(row)
     kind = str((_row_get(row, "type") or "movie")).lower()
     m = _build_minimal_from_row(row, ids)
@@ -2786,6 +2814,13 @@ def minimal_from_history_row(
             def _pairs(d: Mapping[str, Any] | None) -> set[tuple[str, str]]:
                 return {(k, v) for (k, v) in (d or {}).items() if k in ("tmdb", "imdb", "tvdb") and v}
 
+            show_row = kind == "episode" and str(nd.get("type") or "").lower() != "episode"
+            if show_row:
+                nd = dict(nd)
+                if str(nd.get("type") or "").lower() in ("show", "series"):
+                    nd["show_ids"] = {**{k: v for k, v in (nd.get("ids") or {}).items() if k in ("tmdb", "imdb", "tvdb")},
+                                      **(nd.get("show_ids") or {})}
+                nd["ids"] = {}
             cur_ids = _pairs(m.get("ids"))
             new_ids = _pairs(nd.get("ids"))
             overlap_ok = not cur_ids or not new_ids or bool(cur_ids & new_ids)

@@ -46,6 +46,40 @@
       "interactiveSync": "交互式同步",
       "editorKicker": "编辑器"
     },
+    "search": {
+      "open": "搜索",
+      "placeholder": "搜索影片、页面和设置",
+      "label": "搜索 CrossWatch",
+      "titles": "影片",
+      "pages": "页面",
+      "actions": "操作",
+      "recent": "最近",
+      "watched": "最近观看",
+      "hint": "输入标题、页面或设置。可试试 s2e3、IMDb 或 TMDB 链接，或 movie 2023",
+      "pairs": "同步对",
+      "runPair": "运行同步",
+      "connected": "已连接",
+      "notConnected": "未连接",
+      "back": "返回",
+      "openDetails": "打开详情",
+      "markWatched": "标记为已看",
+      "markEpisode": "将 {{episode}} 标记为已看",
+      "addWatchlist": "添加到待看列表",
+      "rate": "评分",
+      "addCollection": "添加到收藏",
+      "showIn": "在{{list}}中显示",
+      "findTmdb": "在 TMDB 上搜索 {{query}}",
+      "moreActions": "更多操作",
+      "commands": "命令",
+      "viewAs": "以 {{name}} 身份查看",
+      "stopViewAs": "停止以 {{name}} 身份查看",
+      "themeTo": "切换主题为 {{theme}}",
+      "languageTo": "切换语言为 {{language}}",
+      "showChanges": "显示更改",
+      "searching": "正在搜索...",
+      "empty": "没有与 {{query}} 匹配的结果",
+      "failed": "影片搜索暂时不可用。"
+    },
     "help": {
       "title": "CrossWatch 说明"
     },
@@ -64,7 +98,7 @@
     },
     "mobile": {
       "shortcutsTitle": "导航快捷方式",
-      "shortcutsHint": "{{fixed}}、更多和个人资料固定不变。最多可为此浏览器添加两个快捷方式。",
+      "shortcutsHint": "{{fixed}}、更多和个人资料固定不变。最多可为此浏览器添加三个快捷方式。",
       "shortcutLabel": "快捷方式 {{n}}",
       "noShortcut": "无",
       "menu": "菜单",
@@ -86,9 +120,6 @@
   },
   "dashboard": {
     "loading": "正在加载仪表板...",
-    "syncHub": {
-      "title": "同步中心"
-    },
     "update": {
       "available": "有新版本可用。",
       "get": "获取更新",
@@ -140,8 +171,6 @@
       "firstSyncHeld": "首次同步额度被 {{name}} 暂停"
     },
     "progress": {
-      "title": "同步状态",
-      "waiting": "等待下一次同步",
       "idle": "空闲",
       "phase": {
         "start": "开始",
@@ -241,7 +270,24 @@
       "tipAdded_one": "{{label}}：添加 {{count}} 个",
       "tipAdded_other": "{{label}}：添加 {{count}} 个",
       "tipItems_one": "{{label}}：{{count}} 个项目",
-      "tipItems_other": "{{label}}：{{count}} 个项目"
+      "tipItems_other": "{{label}}：{{count}} 个项目",
+      "activityDays": "每日标题变更",
+      "axisStart": "30 天",
+      "axisEnd": "今天",
+      "railDays": "{{count}}天",
+      "railLabel": "最新变更",
+      "activitySummary_one": "本周 [[b]]{{count}}[[/b]] 个标题变更 · 30 天内 [[b]]{{month}}[[/b]] 个",
+      "activitySummary_other": "本周 [[b]]{{count}}[[/b]] 个标题变更 · 30 天内 [[b]]{{month}}[[/b]] 个",
+      "lastSync": "上次同步：{{changes}}",
+      "lastSyncNone": "上次同步：没有变更",
+      "daySyncs_one": "{{count}} 次同步",
+      "daySyncs_other": "{{count}} 次同步",
+      "dayNoSync": "未同步",
+      "dayNoData": "尚未记录",
+      "dayNoChanges": "没有变更",
+      "dayMore_one": "{{titles}} 等另外 {{count}} 个",
+      "dayMore_other": "{{titles}} 等另外 {{count}} 个",
+      "dayLabel": "{{date}}：{{detail}}"
     },
     "widgets": {
       "recentScrobble": "最近的播放记录上报",
@@ -349,9 +395,9 @@
       "makeLarge": "将 {{name}} 放大",
       "makeSmall": "将 {{name}} 缩小",
       "hideLane": "隐藏 {{name}}",
-      "hiddenBlocks": "已隐藏的同步中心区块",
-      "tools": "同步中心工具",
-      "toolsActions": "同步中心工具动作",
+      "hiddenBlocks": "已隐藏的区块",
+      "tools": "布局工具",
+      "toolsActions": "布局操作",
       "noHidden": "没有隐藏的区块",
       "unhideAll": "取消隐藏所有区块"
     },
@@ -372,6 +418,8 @@
       "fabHint": "点击以快速添加，拖动以移动"
     },
     "insights": {
+      "openHub": "在 Hub 中打开",
+      "openPlaylists": "在播放列表中打开",
       "latest": "最新",
       "latestLower": "最新",
       "latestSnapshot": "最新快照",
@@ -389,9 +437,6 @@
       "noRunsHours_one": "过去 {{count}} 小时内没有运行",
       "noRunsHours_other": "过去 {{count}} 小时内没有运行",
       "noRuns": "此功能没有运行记录",
-      "thisWeek": "本周 {{diff}}",
-      "noChangeWeek": "过去 7 天没有变更",
-      "weekChanges": "过去 7 天添加 {{added}} 个，移除 {{removed}} 个",
       "snapshotSet": "已为 {{profile}} 设置快照：{{name}}",
       "backendFailed": "后端报告失败",
       "mobileFeature": "服务统计功能",
@@ -444,33 +489,36 @@
       "stepDiscover": "探索",
       "stepSync": "同步",
       "status": {
-        "error": "错误",
-        "synced": "已同步",
         "waiting": "等待中",
         "finalizing": "正在完成",
         "syncing": "同步中",
         "discovering": "探索中",
-        "starting": "正在开始",
-        "idle": "空闲"
+        "starting": "正在开始"
       },
       "failedCode": "失败（代码 {{code}}）",
-      "completed": "完成",
       "wrappingUp": "正在收尾",
       "reading": "正在读取 {{target}}",
       "applying": "正在应用变更",
       "scanning": "正在检查变更",
       "ready": "准备同步",
       "upToDate": "全部都是最新的",
-      "nextStartsHere": "没有正在运行的同步",
       "pairLabel": "第 {{n}} 组：{{pair}}",
       "preparing": "正在准备…",
       "unresolved_one": "{{count}} 项未解决",
       "unresolved_other": "{{count}} 项未解决",
       "unresolvedTip_one": "{{count}} 项无法写入目标。详情请查看同步日志。",
       "unresolvedTip_other": "{{count}} 项无法写入目标。详情请查看同步日志。",
-      "waitingStart": "等待开始",
       "queued": "排队中",
-      "failed": "失败"
+      "failed": "失败",
+      "checking": "正在检查…",
+      "lastSync": "上次同步 {{time}}",
+      "noChanges": "没有更改",
+      "changes_one": "{{count}} 项更改",
+      "changes_other": "{{count}} 项更改",
+      "pairs_one": "已启用 {{count}} 个同步配对",
+      "pairs_other": "已启用 {{count}} 个同步配对",
+      "errors_one": "{{count}} 个错误",
+      "errors_other": "{{count}} 个错误"
     },
     "banner": {
       "scheduler": "调度",
@@ -545,8 +593,7 @@
       "disabled": "已禁用",
       "failed": "失败",
       "synced": "已同步",
-      "running": "运行中",
-      "skipped": "已略过"
+      "running": "运行中"
     }
   },
   "profile": {
@@ -599,14 +646,14 @@
     },
     "history": {
       "title": "观看记录",
-      "search": "搜索已同步的观看记录...",
+      "search": "筛选已同步的观看记录...",
       "sourceSynced": "已同步的观看记录",
       "sourceScrobbles": "播放记录上报",
       "empty": "没有符合此查看的同步播放记录。"
     },
     "ratings": {
       "title": "评分",
-      "search": "搜索评分...",
+      "search": "筛选评分...",
       "allScores": "所有分数 · {{count}}",
       "empty": "没有符合此查看的评分。"
     },
@@ -618,7 +665,7 @@
       "title": "播放进度",
       "updated": "已更新",
       "notYet": "尚未",
-      "search": "搜索播放进度...",
+      "search": "筛选播放进度...",
       "typeFilters": "播放类型筛选",
       "filter": "筛选播放进度",
       "progressFilter": "进度筛选",
@@ -744,6 +791,10 @@
       "dateDmy": "日在前（31/12/2026）",
       "dateMdy": "月在前（12/31/2026）",
       "dateYmd": "年在前（2026-12-31）",
+      "weekStart": "每周第一天",
+      "weekStartHint": "选择日历每周从哪一天开始。",
+      "weekMonday": "星期一",
+      "weekSunday": "星期日",
       "dateTime": "语言、日期与时间",
       "timezoneMatches_one": "{{count}} 个符合的时区",
       "timezoneMatches_other": "{{count}} 个符合的时区",
@@ -806,7 +857,7 @@
     },
     "collection": {
       "title": "收藏",
-      "search": "搜索收藏...",
+      "search": "筛选收藏...",
       "typeFilters": "收藏类型筛选",
       "source": "收藏来源",
       "synced": "已同步",
@@ -1024,6 +1075,7 @@
       "copyTo": "复制到…",
       "selectAllResults": "全选 {{count}} 项",
       "selectFirst": "选择前 {{count}} 项",
+      "unselectAll": "取消全选",
       "selectAllFailed": "无法选取所有结果",
       "markReviewed": "标记为已审阅",
       "undoReview": "撤销审阅"
@@ -1081,7 +1133,7 @@
       "watcher": "播放监控",
       "scrobble": "播放记录上报",
       "deleteFailed": "无法删除播放记录上报日志项目",
-      "search": "搜索播放记录上报...",
+      "search": "筛选播放记录上报...",
       "empty": "没有符合此查看的播放记录上报。"
     },
     "phase": {
@@ -1317,6 +1369,7 @@
       "location": "位置",
       "condition": "状况",
       "lentTo": "借给",
+      "showInHub": "在 Hub 中显示",
       "providers": "服务",
       "addAnother": "加入另一个账号",
       "noPair": "没有同步配对",
@@ -1812,14 +1865,22 @@
     },
     "upNext": {
       "title": "接下来",
-      "search": "搜索剧集...",
+      "search": "筛选剧集...",
       "runway": "剧集视图",
       "deck": "卡片视图",
       "sort": {
         "recent": "接下来顺序",
         "finish": "即将看完",
         "behind": "剩余最多",
-        "aired": "最近播出"
+        "aired": "最近播出",
+        "oldest": "最久未观看"
+      },
+      "age": {
+        "label": "上次观看",
+        "any": "不限时间",
+        "m6": "6 个月以前",
+        "y1": "1 年以前",
+        "y2": "2 年以前"
       },
       "planner": {
         "eyebrow": "今晚片单",

@@ -71,6 +71,7 @@ _DEF_WEBHOOK: dict[str, Any] = {
     "plex_silo_ratings": False,
     "plex_wetrakr_ratings": False,
     "plex_movieparadise_ratings": False,
+    "plex_bingebase_ratings": False,
     "plex_anilist_ratings": False,
     "plex_kitsu_ratings": False,
     "plex_myanimelist_ratings": False,
@@ -220,6 +221,7 @@ def _ensure_scrobble(cfg: dict[str, Any], *, persist: bool = True) -> dict[str, 
         "plex_silo_ratings",
         "plex_wetrakr_ratings",
         "plex_movieparadise_ratings",
+        "plex_bingebase_ratings",
         "plex_anilist_ratings",
         "plex_kitsu_ratings",
         "plex_myanimelist_ratings",
@@ -308,10 +310,12 @@ def _del_trakt(path: str, cfg: dict[str, Any]) -> requests.Response:
     r = trakt_paced_request(requests.delete, "DELETE", url, headers=_headers(cfg), timeout=12)
     if r.status_code == 401:
         try:
-            from providers.auth._auth_TRAKT import PROVIDER as TRAKT_AUTH
+            from providers.auth._auth_TRAKT import webhook_retry_config
 
-            TRAKT_AUTH.refresh(cfg)
-            _save_config(cfg)
+            retry_cfg = webhook_retry_config(_tokens(cfg)["access_token"])
+            if retry_cfg is None:
+                return r
+            cfg = retry_cfg
         except Exception:
             return r
         try:
@@ -340,7 +344,7 @@ def _post_trakt(path: str, body: dict[str, Any], cfg: dict[str, Any], instance_i
     body = {**body, **_app_meta(cfg)}
     r = trakt_sink._post(path, body, cfg, inst)
 
-    if r.status_code == 401 and trakt_sink._tok_refresh(inst):
+    if r.status_code == 401 and trakt_sink._tok_refresh(inst, r):
         r = trakt_sink._post(path, body, cfg, inst)
 
     if r.status_code in (429, 500, 502, 503, 504):
@@ -1140,6 +1144,7 @@ def process_webhook(
     enable_scrob_ratings = bool(wh.get("plex_scrob_ratings", False)) and "scrob" in selected_rating_sinks
     enable_wetrakr_ratings = bool(wh.get("plex_wetrakr_ratings", False)) and "wetrakr" in selected_rating_sinks
     enable_movieparadise_ratings = bool(wh.get("plex_movieparadise_ratings", False)) and "movieparadise" in selected_rating_sinks
+    enable_bingebase_ratings = bool(wh.get("plex_bingebase_ratings", False)) and "bingebase" in selected_rating_sinks
     enable_anilist_ratings = bool(wh.get("plex_anilist_ratings", False)) and "anilist" in selected_rating_sinks
     enable_kitsu_ratings = bool(wh.get("plex_kitsu_ratings", False)) and "kitsu" in selected_rating_sinks
     enable_myanimelist_ratings = bool(wh.get("plex_myanimelist_ratings", False)) and "myanimelist" in selected_rating_sinks
@@ -1225,7 +1230,7 @@ def process_webhook(
     _emit(logger, f"ids resolved: {media_name_dbg} -> {_describe_ids((show_ids or epi_ids) or all_ids)}", "DEBUG")
 
     if event == "media.rate":
-        if not (enable_trakt_ratings or enable_simkl_ratings or enable_mdblist_ratings or enable_crosswatch_ratings or enable_floppy_ratings or enable_punchplay_ratings or enable_flicklist_ratings or enable_scrob_ratings or enable_wetrakr_ratings or enable_movieparadise_ratings or enable_anilist_ratings or enable_kitsu_ratings or enable_myanimelist_ratings or enable_silo_ratings):
+        if not (enable_trakt_ratings or enable_simkl_ratings or enable_mdblist_ratings or enable_crosswatch_ratings or enable_floppy_ratings or enable_punchplay_ratings or enable_flicklist_ratings or enable_scrob_ratings or enable_wetrakr_ratings or enable_movieparadise_ratings or enable_bingebase_ratings or enable_anilist_ratings or enable_kitsu_ratings or enable_myanimelist_ratings or enable_silo_ratings):
             _emit(logger, "rating forwarding disabled", "DEBUG")
             return {"ok": True, "ignored": True}
 
@@ -1324,6 +1329,7 @@ def process_webhook(
                 ("scrob", enable_scrob_ratings),
                 ("wetrakr", enable_wetrakr_ratings),
                 ("movieparadise", enable_movieparadise_ratings),
+                ("bingebase", enable_bingebase_ratings),
                 ("kitsu", enable_kitsu_ratings),
                 ("myanimelist", enable_myanimelist_ratings),
                 ("silo", enable_silo_ratings),

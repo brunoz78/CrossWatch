@@ -46,6 +46,40 @@
       "interactiveSync": "Interactive Sync",
       "editorKicker": "EDITOR"
     },
+    "search": {
+      "open": "Search",
+      "placeholder": "Search titles, pages and settings",
+      "label": "Search CrossWatch",
+      "titles": "Titles",
+      "pages": "Pages",
+      "actions": "Actions",
+      "recent": "Recent",
+      "watched": "Recently watched",
+      "hint": "Type a title, page or setting. Try s2e3, an IMDb or TMDB link, or movie 2023",
+      "pairs": "Sync pairs",
+      "runPair": "Run sync",
+      "connected": "Connected",
+      "notConnected": "Not connected",
+      "back": "Back",
+      "openDetails": "Open details",
+      "markWatched": "Mark as watched",
+      "markEpisode": "Mark {{episode}} as watched",
+      "addWatchlist": "Add to watchlist",
+      "rate": "Rate",
+      "addCollection": "Add to collection",
+      "showIn": "Show in {{list}}",
+      "findTmdb": "Search TMDB for {{query}}",
+      "moreActions": "More actions",
+      "commands": "Commands",
+      "viewAs": "View as {{name}}",
+      "stopViewAs": "Stop viewing as {{name}}",
+      "themeTo": "Switch theme to {{theme}}",
+      "languageTo": "Switch language to {{language}}",
+      "showChanges": "Show changes",
+      "searching": "Searching...",
+      "empty": "No results for {{query}}",
+      "failed": "Title search is not available right now."
+    },
     "help": {
       "title": "CrossWatch Help"
     },
@@ -64,7 +98,7 @@
     },
     "mobile": {
       "shortcutsTitle": "Navigation shortcuts",
-      "shortcutsHint": "{{fixed}}, More and Profile stay fixed. Add up to two shortcuts for this browser.",
+      "shortcutsHint": "{{fixed}}, More and Profile stay fixed. Add up to three shortcuts for this browser.",
       "shortcutLabel": "Shortcut {{n}}",
       "noShortcut": "None",
       "menu": "Menu",
@@ -86,9 +120,6 @@
   },
   "dashboard": {
     "loading": "Loading dashboard...",
-    "syncHub": {
-      "title": "Sync Hub"
-    },
     "update": {
       "available": "A new version is available.",
       "get": "Get update",
@@ -140,8 +171,6 @@
       "firstSyncHeld": "First-sync allowance held back by {{name}}"
     },
     "progress": {
-      "title": "Sync status",
-      "waiting": "Waiting for the next sync run",
       "idle": "Idle",
       "phase": {
         "start": "Start",
@@ -241,7 +270,24 @@
       "tipAdded_one": "{{label}}: {{count}} added",
       "tipAdded_other": "{{label}}: {{count}} added",
       "tipItems_one": "{{label}}: {{count}} item",
-      "tipItems_other": "{{label}}: {{count}} items"
+      "tipItems_other": "{{label}}: {{count}} items",
+      "activityDays": "Title changes per day",
+      "axisStart": "30 days",
+      "axisEnd": "Today",
+      "railDays": "{{count}}d",
+      "railLabel": "Latest changes",
+      "activitySummary_one": "[[b]]{{count}}[[/b]] title change this week · [[b]]{{month}}[[/b]] in 30 days",
+      "activitySummary_other": "[[b]]{{count}}[[/b]] title changes this week · [[b]]{{month}}[[/b]] in 30 days",
+      "lastSync": "Last sync: {{changes}}",
+      "lastSyncNone": "Last sync: no changes",
+      "daySyncs_one": "{{count}} sync",
+      "daySyncs_other": "{{count}} syncs",
+      "dayNoSync": "No sync",
+      "dayNoData": "Not recorded yet",
+      "dayNoChanges": "No changes",
+      "dayMore_one": "{{titles}} and {{count}} more",
+      "dayMore_other": "{{titles}} and {{count}} more",
+      "dayLabel": "{{date}}: {{detail}}"
     },
     "widgets": {
       "recentScrobble": "Recent Scrobble",
@@ -349,9 +395,9 @@
       "makeLarge": "Make {{name}} large",
       "makeSmall": "Make {{name}} small",
       "hideLane": "Hide {{name}}",
-      "hiddenBlocks": "Hidden Sync Hub blocks",
-      "tools": "Sync Hub tools",
-      "toolsActions": "Sync Hub tools actions",
+      "hiddenBlocks": "Hidden blocks",
+      "tools": "Layout tools",
+      "toolsActions": "Layout actions",
       "noHidden": "No hidden blocks",
       "unhideAll": "Unhide all blocks"
     },
@@ -372,6 +418,8 @@
       "fabHint": "Click to Quick Add, drag to move"
     },
     "insights": {
+      "openHub": "Open in Hub",
+      "openPlaylists": "Open in Playlists",
       "latest": "Latest",
       "latestLower": "latest",
       "latestSnapshot": "Latest snapshot",
@@ -389,9 +437,6 @@
       "noRunsHours_one": "No runs in the last {{count}} hour",
       "noRunsHours_other": "No runs in the last {{count}} hours",
       "noRuns": "No runs for this feature",
-      "thisWeek": "{{diff}} this week",
-      "noChangeWeek": "No change in the last 7 days",
-      "weekChanges": "{{added}} added, {{removed}} removed in the last 7 days",
       "snapshotSet": "Snapshot set for {{profile}}: {{name}}",
       "backendFailed": "Backend reported failure",
       "mobileFeature": "Provider statistics feature",
@@ -444,33 +489,36 @@
       "stepDiscover": "Discover",
       "stepSync": "Sync",
       "status": {
-        "error": "Error",
-        "synced": "Synced",
         "waiting": "Waiting",
         "finalizing": "Finalizing",
         "syncing": "Syncing",
         "discovering": "Discovering",
-        "starting": "Starting",
-        "idle": "Idle"
+        "starting": "Starting"
       },
       "failedCode": "Failed (code {{code}})",
-      "completed": "Done",
       "wrappingUp": "Finishing up",
       "reading": "Reading {{target}}",
       "applying": "Applying changes",
       "scanning": "Checking what changed",
       "ready": "Ready to sync",
       "upToDate": "All up to date",
-      "nextStartsHere": "Nothing running",
       "pairLabel": "Pair {{n}}: {{pair}}",
       "preparing": "Preparing…",
       "unresolved_one": "{{count}} unresolved",
       "unresolved_other": "{{count}} unresolved",
       "unresolvedTip_one": "{{count}} item could not be written to the destination. See the sync log for details.",
       "unresolvedTip_other": "{{count}} items could not be written to the destination. See the sync log for details.",
-      "waitingStart": "Waiting to start",
       "queued": "In queue",
-      "failed": "Failed"
+      "failed": "Failed",
+      "checking": "Checking…",
+      "lastSync": "Last sync {{time}}",
+      "noChanges": "no changes",
+      "changes_one": "{{count}} change",
+      "changes_other": "{{count}} changes",
+      "pairs_one": "{{count}} sync pair enabled",
+      "pairs_other": "{{count}} sync pairs enabled",
+      "errors_one": "{{count}} error",
+      "errors_other": "{{count}} errors"
     },
     "banner": {
       "scheduler": "Scheduler",
@@ -545,8 +593,7 @@
       "disabled": "Disabled",
       "failed": "Failed",
       "synced": "Synced",
-      "running": "Running",
-      "skipped": "Skipped"
+      "running": "Running"
     }
   },
   "profile": {
@@ -599,14 +646,14 @@
     },
     "history": {
       "title": "History",
-      "search": "Search synced history...",
+      "search": "Filter synced history...",
       "sourceSynced": "Synced history",
       "sourceScrobbles": "Scrobbles",
       "empty": "No synced plays match this view."
     },
     "ratings": {
       "title": "Ratings",
-      "search": "Search ratings...",
+      "search": "Filter ratings...",
       "allScores": "All scores · {{count}}",
       "empty": "No ratings match this view."
     },
@@ -618,7 +665,7 @@
       "title": "Progress",
       "updated": "Updated",
       "notYet": "not yet",
-      "search": "Search playback...",
+      "search": "Filter playback...",
       "typeFilters": "Playback type filters",
       "filter": "Filter playback",
       "progressFilter": "Progress filter",
@@ -744,6 +791,10 @@
       "dateDmy": "Day first (31/12/2026)",
       "dateMdy": "Month first (12/31/2026)",
       "dateYmd": "Year first (2026-12-31)",
+      "weekStart": "First day of week",
+      "weekStartHint": "Choose the day the calendar week starts on.",
+      "weekMonday": "Monday",
+      "weekSunday": "Sunday",
       "dateTime": "Language, date & time",
       "timezoneMatches_one": "{{count}} matching timezone",
       "timezoneMatches_other": "{{count}} matching timezones",
@@ -806,7 +857,7 @@
     },
     "collection": {
       "title": "Collections",
-      "search": "Search collections...",
+      "search": "Filter collections...",
       "typeFilters": "Collection type filters",
       "source": "Collection source",
       "synced": "Synced",
@@ -1024,6 +1075,7 @@
       "copyTo": "Copy to…",
       "selectAllResults": "Select all {{count}}",
       "selectFirst": "Select first {{count}}",
+      "unselectAll": "Unselect all",
       "selectAllFailed": "Could not select all results",
       "markReviewed": "Mark reviewed",
       "undoReview": "Undo review"
@@ -1081,7 +1133,7 @@
       "watcher": "Watcher",
       "scrobble": "Scrobble",
       "deleteFailed": "Could not delete scrobble log entries",
-      "search": "Search scrobbles...",
+      "search": "Filter scrobbles...",
       "empty": "No scrobbles match this view."
     },
     "phase": {
@@ -1317,6 +1369,7 @@
       "location": "Location",
       "condition": "Condition",
       "lentTo": "Lent to",
+      "showInHub": "Show in Hub",
       "providers": "Providers",
       "addAnother": "Add to another account",
       "noPair": "No sync pair",
@@ -1812,14 +1865,22 @@
     },
     "upNext": {
       "title": "Up Next",
-      "search": "Search shows...",
+      "search": "Filter shows...",
       "runway": "Series view",
       "deck": "Card view",
       "sort": {
         "recent": "Up Next order",
         "finish": "Closest to finish",
         "behind": "Most to watch",
-        "aired": "Recently aired"
+        "aired": "Recently aired",
+        "oldest": "Longest ago watched"
+      },
+      "age": {
+        "label": "Last watched",
+        "any": "Any time",
+        "m6": "More than 6 months ago",
+        "y1": "More than 1 year ago",
+        "y2": "More than 2 years ago"
       },
       "planner": {
         "eyebrow": "Tonight's lineup",

@@ -9,7 +9,7 @@ import math
 import threading
 import time
 from collections import OrderedDict
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from cw_platform.event_archive.scrobble_recorder import record_watch
@@ -59,6 +59,28 @@ def route_destination(cfg: dict[str, Any]) -> dict[str, Any]:
     raw = destination.get("libraries")
     libraries = sorted({str(value).strip() for value in raw if str(value).strip()}) if isinstance(raw, list) else []
     return {"libraries": libraries, "all_copies": destination.get("update_all_copies") is not False}
+
+
+def _positive_int(value: Any) -> int | None:
+    try:
+        number = int(float(value))
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return number if number > 0 else None
+
+
+def source_duration_ms(event: ScrobbleEvent) -> int | None:
+    known = _positive_int(event.duration_ms)
+    if known:
+        return known
+    raw: Mapping[str, Any] = event.raw if isinstance(event.raw, Mapping) else {}
+    metadata = raw.get("Metadata")
+    if isinstance(metadata, Mapping) and _positive_int(metadata.get("duration")):
+        return _positive_int(metadata.get("duration"))
+    for block in (raw, *(raw.get(name) for name in ("Item", "NowPlayingItem", "PlaybackInfo", "Session"))):
+        if isinstance(block, Mapping) and _positive_int(block.get("RunTimeTicks")):
+            return _positive_int(int(float(block["RunTimeTicks"])) // 10_000)
+    return _positive_int(raw.get("DurationMs"))
 
 
 def _played_at(event: ScrobbleEvent) -> int:
@@ -117,6 +139,9 @@ class MediaServerSink:
 
     def _deliver(self, adapter: Any, item: dict[str, Any], complete: bool, progress: float, destination: dict[str, Any], played_at: int) -> dict[str, Any]:
         raise NotImplementedError
+
+    def _delivery_item(self, event: ScrobbleEvent, item: dict[str, Any]) -> dict[str, Any]:
+        return item
 
     def _delivery_context(self, adapter: Any) -> Any:
         return None
@@ -229,7 +254,7 @@ class MediaServerSink:
                     if event.action == "start" and sent[1] == "start" and abs(progress - sent[2]) < step:
                         reason = "duplicate" if progress == sent[2] else "progress_step_not_reached"
                         return {"ok": True, "skipped": True, "reason": reason}
-                result = self._deliver(adapter, item, complete, progress, route_destination(cfg), _played_at(event))
+                result = self._deliver(adapter, self._delivery_item(event, item), complete, progress, route_destination(cfg), _played_at(event))
                 outcome = f"skipped reason={result.get('reason') or result.get('error')}" if result.get("skipped") or not result.get("ok") else "written"
                 _log(f"{self.name} delivery {'watched' if complete else 'progress'} {item.get('type')} '{event.title or ''}' "
                      f"p={progress:.1f} inst={self._instance_id} -> {outcome}", "DEBUG")

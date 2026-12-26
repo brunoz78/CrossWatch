@@ -310,6 +310,8 @@ from ._pairs_utils import (
     merge_manual_adds as _merge_manual_adds,
     manual_corrections as _manual_corrections,
     filter_manual_block as _filter_manual_block,
+    filter_viewing_blocks as _filter_viewing_blocks,
+    viewing_blocks as _viewing_blocks,
 )
 from ._pairs_massdelete import maybe_block_mass_delete as _maybe_block_mass_delete
 from ._pairs_blocklist import apply_blocklist
@@ -329,6 +331,7 @@ from ._history_rewatches import (
 from ._history_copies import config_with_history_copies, copy_gap_adds, history_copies_requested, take_copy_gaps
 from ._history_resets import apply_reset_unwatches, load_reset_plan, preview_reset_unwatches
 from ._pair_skips import hold_previous_skips, previous_skips, progress_mark, record_pair_skips
+from ._completed_watches import load_completed, split_completed, without_older
 from ._playing_now import playing_tokens, split_playing
 from ._same_watch import same_watch_marks, split_same_watch
 from ..history_dates import split_unknown_dates
@@ -945,7 +948,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
             if has_frag:
                 frag = f"#s{s:02d}e{e:02d}"
     
-                for src_ids in (_limited_fragment_ids(coord_aliases, it, show_ids), ids):
+                for src_ids in (_limited_fragment_ids(coord_aliases, it, show_ids) if show_ids else ids,):
                     for k, v in src_ids.items():
                         if v is None or str(v) == "":
                             continue
@@ -965,7 +968,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
                 s = -1
             if s >= 0:
                 frag = f"#season:{s}"
-                for src_ids in (_limited_fragment_ids(coord_aliases, it, show_ids), ids):
+                for src_ids in (_limited_fragment_ids(coord_aliases, it, show_ids) if show_ids else ids,):
                     for k, v in src_ids.items():
                         if v is None or str(v) == "":
                             continue
@@ -1399,8 +1402,8 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
     loaded_baselines.clear()
 
     groups = HistoryGroups(ctx, feature, [(src, src_inst), (dst, dst_inst)], [src_idx, dst_full],
-                           fcfg=fcfg, blocks=[manual_blocks, set()],
-                           blocked="Grouped rewatches are not supported. Disable History rewatches for this pair." if history_event_mode else
+                           fcfg=fcfg, blocks=[manual_blocks, set()], translate=history_event_mode,
+                           blocked="" if history_event_mode else
                            "A provider is unavailable or its snapshot is incomplete." if src_down or dst_down or src_suspect or dst_suspect else "")
     src_idx, dst_full = groups.strip(0, src_idx), groups.strip(1, dst_full)
     src_cur, dst_cur = groups.strip(0, src_cur), groups.strip(1, dst_cur)
@@ -1504,6 +1507,8 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
 
         dst_progress_fcfg = fcfg_for_progress_target(fcfg, dst_ops)
         adds, mirror_removes = diff_progress(src_idx, dst_for_src, fcfg=dst_progress_fcfg, target_idx=dst_full)
+        if dst == "CROSSWATCH":
+            adds = without_older(adds, dst_for_src)
         
         # Mirror-mode clears for progress:
         if (
@@ -1807,7 +1812,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
                 emit("debug", msg="unresolved.remove_retry", feature=feature, dst=dst, count=len(retry_removes))
 
     adds = groups.ordinary(1, adds) + groups.adds[1]
-    updates, removes = groups.ordinary(1, updates), groups.ordinary(1, removes)
+    updates, removes = groups.ordinary(1, updates), groups.removals(1, removes)
     if not allow_adds:
         adds = []
         updates = []
@@ -1873,6 +1878,11 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
         adds = groups.unblocked(adds, manual_blocks)
         updates = _filter_manual_block(updates, manual_blocks)
         removes = _filter_manual_block(removes, manual_blocks)
+        if feature == "history" and history_event_mode:
+            viewings = _viewing_blocks(manual_blocks, manual_adds)
+            adds = _filter_viewing_blocks(adds, viewings)
+            updates = _filter_viewing_blocks(updates, viewings)
+            removes = _filter_viewing_blocks(removes, viewings)
         manual_blocked = (b_adds - len(adds)) + (b_upd - len(updates)) + (b_rem - len(removes))
         manual_noted = _note_blocked(manual_input, list(adds) + list(updates) + list(removes))
         manual_reported = max(0, manual_blocked - len(_reviewed_keys(feature, dst, dst_inst, manual_noted))) if manual_blocked else 0
@@ -1929,6 +1939,13 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
     unknown_skipped = len(unknown_adds) + len(unknown_updates) + len(unknown_removes)
 
     playing_skipped: list[tuple[str, list[tuple[Any, str]]]] = []
+    completed_adds: list[tuple[Any, str]] = []
+    if feature == "progress" and adds:
+        completed = load_completed(getattr(ctx.state_store, "base_path", None), ((src, src_inst), (dst, dst_inst)),
+                                   src_idx.values(), emit=emit, review=getattr(ctx, "interactive", None))
+        adds, completed_adds = split_completed(adds, completed)
+        if completed_adds:
+            emit("debug", msg="progress.completed_skipped", feature=feature, dst=dst, skipped=len(completed_adds))
     if feature == "progress" and (adds or updates):
         playing = playing_tokens(getattr(getattr(ctx, "state_store", None), "base_path", None))
         if playing:
@@ -1938,6 +1955,8 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
             playing_count = len(playing_adds) + len(playing_updates)
             if playing_count:
                 emit("debug", msg="progress.playing_now_skipped", feature=feature, dst=dst, skipped=playing_count)
+    if completed_adds:
+        playing_skipped.append(("add", completed_adds))
 
     emit("one:plan", src=src, dst=dst, feature=feature,
         adds=len(adds), removes=len(removes), updates=len(updates),
@@ -2134,6 +2153,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
             cancelled = bool((upd_res or {}).get("cancelled")) or bool(cancel_requested())
 
     skipped_absent: dict[str, tuple[str, str]] = {k: hit for k, (_, hit) in held_skips.items()}
+    skipped_absent.update({k: (progress_mark(it), why) for it, why in completed_adds if (k := _sync_key(it)) and not _present(dst_full, dst_alias, it)})
     if adds and not cancelled:
         if dst_down:
             record_unresolved(dst, feature, adds, hint="provider_down:add", instance=dst_cfg.get("_cw_provider_instance"))

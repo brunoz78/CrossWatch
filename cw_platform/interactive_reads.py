@@ -25,21 +25,26 @@ def _encode(value):
 
 
 class ReviewReads:
-    def __init__(self):
-        descriptor, path = tempfile.mkstemp(prefix="cw-sync-inputs-", suffix=".sqlite")
-        os.close(descriptor)
+    def __init__(self, path=None):
+        owner = path is None
+        if owner:
+            descriptor, path = tempfile.mkstemp(prefix="cw-sync-inputs-", suffix=".sqlite")
+            os.close(descriptor)
         self.path = Path(path)
         self.lock = threading.RLock()
+        self.named = {}
         self.db = sqlite3.connect(path, check_same_thread=False)
         self.db.execute("PRAGMA journal_mode=OFF")
         self.db.execute("PRAGMA synchronous=OFF")
-        self.db.execute("CREATE TABLE inputs (key TEXT PRIMARY KEY, value BLOB NOT NULL)")
-        self.cleanup = weakref.finalize(self, self._cleanup, self.db, self.path)
+        if owner:
+            self.db.execute("CREATE TABLE inputs (key TEXT PRIMARY KEY, value BLOB NOT NULL)")
+        self.cleanup = weakref.finalize(self, self._cleanup, self.db, self.path if owner else None)
 
     @staticmethod
     def _cleanup(db, path):
         db.close()
-        path.unlink(missing_ok=True)
+        if path is not None:
+            path.unlink(missing_ok=True)
 
     def close(self):
         self.cleanup()
@@ -81,13 +86,46 @@ def retaining():
     return _ACTIVE.get() is not None
 
 
-def read_once(key, fetch, *, scoped=True):
+def read_once(key, fetch, *, scoped=True, name=None):
     active = _ACTIVE.get()
     if active is None:
         return fetch()
     scope = (os.environ.get("CW_PAIR_SCOPE") or os.environ.get("CW_PAIR_KEY") or "") if scoped else ""
     encoded = _encode([scope, key])
+    if name is not None:
+        with active[0].lock:
+            active[0].named.setdefault(name, set()).add(encoded)
     return active[0].read(encoded, fetch, active[1])
+
+
+def _not_retained():
+    raise LookupError("not retained")
+
+
+def retained_inventories(scope, provider, feature):
+    active = _ACTIVE.get()
+    if active is None:
+        return
+    for encoded in sorted(active[0].named.get((scope, provider, feature), ())):
+        try:
+            yield active[0].read(encoded, _not_retained, True)
+        except LookupError:
+            continue
+
+
+def read_retained(key, fetch, *, applying=False, missing=None):
+    active = _ACTIVE.get()
+    if active is None or active[1]:
+        return read_once(key, fetch)
+    try:
+        return read_once(key, fetch)
+    except Exception:
+        if applying:
+            return missing
+    value = fetch()
+    scope = os.environ.get("CW_PAIR_SCOPE") or os.environ.get("CW_PAIR_KEY") or ""
+    active[0].put(_encode([scope, key]), value)
+    return value
 
 
 def _retained_identity(fn, args, kwargs, instance=None):

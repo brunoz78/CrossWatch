@@ -677,13 +677,14 @@ def _change(batch: ChangeBatch) -> dict[str, Any]:
     for old_key, new_key, before, after in batch.rows:
         shown = after if isinstance(after, Mapping) else before
         row = (lambda k, d: _note_row(k, d)) if notes else (lambda k, d: _row(k, d, batch.feature))
+        side = _note_out if notes else row
         items.append({
             "key": new_key or old_key,
             "old_key": old_key,
             "row": row(new_key or old_key, shown),
             "fields": _changed_fields(before, after) if before is not None and after is not None else [],
-            "before": row(old_key, before) if isinstance(before, Mapping) else None,
-            "after": row(new_key or old_key, after) if isinstance(after, Mapping) else None,
+            "before": side(old_key, before) if isinstance(before, Mapping) else None,
+            "after": side(new_key or old_key, after) if isinstance(after, Mapping) else None,
         })
     return {
         "batch": batch.batch,
@@ -1049,7 +1050,8 @@ def tracker_automatic_status(request: Request, payload: dict[str, Any] = Body(..
     if blocked is not None:
         return blocked
     cfg, inst, store = _store(payload.get("provider_instance"), request)
-    if not instance_options(cfg, inst)["automatic_status"]:
+    options = instance_options(cfg, inst)
+    if not options["automatic_status"]:
         return _error("automatic_status_disabled", 409)
     action = payload.get("action")
     if action == "review-start":
@@ -1080,7 +1082,8 @@ def tracker_automatic_status(request: Request, payload: dict[str, Any] = Body(..
             try:
                 for item in suggestions:
                     key = item["key"]
-                    results.append(store.evaluate_status(key, lambda: cached_metadata(key), expected=item, prune=False, group=group))
+                    results.append(store.evaluate_status(key, lambda: cached_metadata(key), expected=item, prune=False, group=group,
+                                                         resume=options["resume_status"]))
             finally:
                 if any(row.get("batch") for row in results):
                     store.prune_status_changes()
@@ -1090,11 +1093,64 @@ def tracker_automatic_status(request: Request, payload: dict[str, Any] = Body(..
         after = str(payload.get("after") or "")[:1024]
         with store.session():
             keys = store.automation_candidates(after, 100)
-            results = [store.evaluate_status(key, lambda: cached_metadata(key), preview=True) for key in keys]
+            results = [store.evaluate_status(key, lambda: cached_metadata(key), preview=True, resume=options["resume_status"]) for key in keys]
             if action == "recalculate":
                 store.queue_statuses([r["key"] for r in results if not r.get("skipped")])
         return {"ok": True, "items": results, "next": keys[-1] if len(keys) == 100 else ""}
     return _error("unknown_action", 400)
+
+
+def _duplicate_window(cfg: Mapping[str, Any]) -> int:
+    from providers.scrobble.routes import tracker_rewatch_window_seconds
+
+    return tracker_rewatch_window_seconds(cfg)
+
+
+@router.get("/duplicates", dependencies=_READY)
+def tracker_duplicates(
+    request: Request,
+    provider_instance: str | None = Query("default"),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=200),
+) -> Any:
+    cfg, inst, store = _store(provider_instance, request)
+    try:
+        with store.session():
+            groups = store.duplicate_groups(_duplicate_window(cfg))
+            page = groups[offset:offset + limit]
+            data = store.history_rows(key for group in page for key in group)
+    except TrackerUnreadable:
+        return _unreadable()
+    rows = [[_row(key, data[key], "history") for key in group if key in data] for group in page]
+    return {
+        "ok": True,
+        "provider_instance": inst,
+        "window_hours": _duplicate_window(cfg) // 3600,
+        "total": len(groups),
+        "removable": sum(len(group) - 1 for group in groups),
+        "offset": offset,
+        "groups": [group for group in rows if len(group) > 1],
+    }
+
+
+@router.post("/duplicates/resolve", dependencies=_READY)
+def tracker_duplicates_resolve(request: Request, payload: dict[str, Any] = Body(default={})) -> Any:
+    blocked = _write_guard("history")
+    if blocked is not None:
+        return blocked
+    cfg, inst, store = _store(payload.get("provider_instance"), request)
+    try:
+        keys = [key for group in store.duplicate_groups(_duplicate_window(cfg)) for key in group[1:]]
+        if not keys:
+            return _error("no_changes", 400)
+        if payload.get("expected") != len(keys):
+            return _error("duplicates_changed", 409, count=len(keys))
+        batch = store.change_items("history", [(key, None, None) for key in keys], action="delete", drop_orphan_notes=True)
+    except TrackerUnreadable:
+        return _unreadable()
+    except KeyError:
+        return _error("duplicates_changed", 409)
+    return {"ok": True, "provider_instance": inst, "batch": batch, "count": len(keys)}
 
 
 @router.post("/delete", dependencies=_READY)

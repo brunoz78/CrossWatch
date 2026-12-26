@@ -46,6 +46,40 @@
       "interactiveSync": "Interaktiver Abgleich",
       "editorKicker": "EDITOR"
     },
+    "search": {
+      "open": "Suchen",
+      "placeholder": "Titel, Seiten und Einstellungen suchen",
+      "label": "CrossWatch durchsuchen",
+      "titles": "Titel",
+      "pages": "Seiten",
+      "actions": "Aktionen",
+      "recent": "Zuletzt verwendet",
+      "watched": "Zuletzt gesehen",
+      "hint": "Titel, Seite oder Einstellung eingeben. Probiere s2e3, einen IMDb- oder TMDB-Link oder movie 2023",
+      "pairs": "Sync-Paare",
+      "runPair": "Sync starten",
+      "connected": "Verbunden",
+      "notConnected": "Nicht verbunden",
+      "back": "Zurück",
+      "openDetails": "Details öffnen",
+      "markWatched": "Als gesehen markieren",
+      "markEpisode": "{{episode}} als gesehen markieren",
+      "addWatchlist": "Zur Watchlist hinzufügen",
+      "rate": "Bewerten",
+      "addCollection": "Zur Sammlung hinzufügen",
+      "showIn": "In {{list}} anzeigen",
+      "findTmdb": "Auf TMDB nach {{query}} suchen",
+      "moreActions": "Weitere Aktionen",
+      "commands": "Befehle",
+      "viewAs": "Ansehen als {{name}}",
+      "stopViewAs": "Ansicht als {{name}} beenden",
+      "themeTo": "Design wechseln zu {{theme}}",
+      "languageTo": "Sprache wechseln zu {{language}}",
+      "showChanges": "Änderungen anzeigen",
+      "searching": "Suche läuft...",
+      "empty": "Keine Ergebnisse für {{query}}",
+      "failed": "Die Titelsuche ist gerade nicht verfügbar."
+    },
     "help": {
       "title": "CrossWatch-Hilfe"
     },
@@ -64,7 +98,7 @@
     },
     "mobile": {
       "shortcutsTitle": "Navigations-Kurzbefehle",
-      "shortcutsHint": "{{fixed}}, «Mehr» und «Profil» bleiben fest. Füge bis zu zwei Kurzbefehle für diesen Browser hinzu.",
+      "shortcutsHint": "{{fixed}}, «Mehr» und «Profil» bleiben fest. Füge bis zu drei Kurzbefehle für diesen Browser hinzu.",
       "shortcutLabel": "Kurzbefehl {{n}}",
       "noShortcut": "Keiner",
       "menu": "Menü",
@@ -72,7 +106,7 @@
       "label": "Handy-Navigation",
       "home": "Start",
       "more": "Mehr",
-      "closeMenu": "Menü schliessen",
+      "closeMenu": "Menü schließen",
       "settings": "Handy-Einstellungen",
       "short": {
         "history": "Verlauf",
@@ -86,9 +120,6 @@
   },
   "dashboard": {
     "loading": "Lade Dashboard...",
-    "syncHub": {
-      "title": "Sync-Hub"
-    },
     "update": {
       "available": "Eine neue Version ist verfügbar.",
       "get": "Update holen",
@@ -140,8 +171,6 @@
       "firstSyncHeld": "Kontingent für den ersten Abgleich von {{name}} zurückgehalten"
     },
     "progress": {
-      "title": "Abgleich-Status",
-      "waiting": "Warte auf den nächsten Abgleichlauf",
       "idle": "Untätig",
       "phase": {
         "start": "Start",
@@ -241,7 +270,24 @@
       "tipAdded_one": "{{label}}: {{count}} hinzugefügt",
       "tipAdded_other": "{{label}}: {{count}} hinzugefügt",
       "tipItems_one": "{{label}}: {{count}} Eintrag",
-      "tipItems_other": "{{label}}: {{count}} Einträge"
+      "tipItems_other": "{{label}}: {{count}} Einträge",
+      "activityDays": "Titeländerungen pro Tag",
+      "axisStart": "30 Tage",
+      "axisEnd": "Heute",
+      "railDays": "{{count}} T.",
+      "railLabel": "Letzte Änderungen",
+      "activitySummary_one": "[[b]]{{count}}[[/b]] Titeländerung diese Woche · [[b]]{{month}}[[/b]] in 30 Tagen",
+      "activitySummary_other": "[[b]]{{count}}[[/b]] Titeländerungen diese Woche · [[b]]{{month}}[[/b]] in 30 Tagen",
+      "lastSync": "Letzter Sync: {{changes}}",
+      "lastSyncNone": "Letzter Sync: keine Änderungen",
+      "daySyncs_one": "{{count}} Sync",
+      "daySyncs_other": "{{count}} Syncs",
+      "dayNoSync": "Kein Sync",
+      "dayNoData": "Noch nicht erfasst",
+      "dayNoChanges": "Keine Änderungen",
+      "dayMore_one": "{{titles}} und {{count}} weiterer",
+      "dayMore_other": "{{titles}} und {{count}} weitere",
+      "dayLabel": "{{date}}: {{detail}}"
     },
     "widgets": {
       "recentScrobble": "Letzter Scrobble",
@@ -317,7 +363,7 @@
       },
       "loadMoreFailed": "Weitere Elemente konnten nicht geladen werden.",
       "shrink": "{{name}} verkleinern",
-      "enlarge": "{{name}} vergrössern",
+      "enlarge": "{{name}} vergrößern",
       "showNamed": "{{name}} anzeigen",
       "hideNamed": "{{name}} ausblenden",
       "providers": "Anbieter"
@@ -346,12 +392,12 @@
       "unhide_one": "{{count}} ausgeblendeten Block einblenden",
       "unhide_other": "{{count}} ausgeblendete Blöcke einblenden",
       "dragLane": "Ziehen, um {{name}} umzusortieren",
-      "makeLarge": "{{name}} gross anzeigen",
+      "makeLarge": "{{name}} groß anzeigen",
       "makeSmall": "{{name}} verkleinern",
       "hideLane": "{{name}} ausblenden",
-      "hiddenBlocks": "Ausgeblendete Sync-Hub-Blöcke",
-      "tools": "Sync-Hub-Werkzeuge",
-      "toolsActions": "Aktionen der Sync-Hub-Werkzeuge",
+      "hiddenBlocks": "Ausgeblendete Blöcke",
+      "tools": "Layout-Werkzeuge",
+      "toolsActions": "Layout-Aktionen",
       "noHidden": "Keine ausgeblendeten Blöcke",
       "unhideAll": "Alle Blöcke einblenden"
     },
@@ -372,6 +418,8 @@
       "fabHint": "Klicken für Schnell hinzufügen, ziehen zum Verschieben"
     },
     "insights": {
+      "openHub": "In Hub öffnen",
+      "openPlaylists": "In Playlists öffnen",
       "latest": "Neueste",
       "latestLower": "neuster",
       "latestSnapshot": "Neuester Snapshot",
@@ -389,9 +437,6 @@
       "noRunsHours_one": "Keine Läufe in der letzten Stunde",
       "noRunsHours_other": "Keine Läufe in den letzten {{count}} Stunden",
       "noRuns": "Keine Läufe für diese Funktion",
-      "thisWeek": "{{diff}} diese Woche",
-      "noChangeWeek": "Keine Änderung in den letzten 7 Tagen",
-      "weekChanges": "{{added}} hinzugefügt, {{removed}} entfernt in den letzten 7 Tagen",
       "snapshotSet": "Snapshot für {{profile}} gesetzt: {{name}}",
       "backendFailed": "Das Backend meldet einen Fehler",
       "mobileFeature": "Funktion der Anbieter-Statistik",
@@ -400,7 +445,7 @@
       "snap": {
         "kicker": "Snapshot-Auswahl",
         "titleFor": "Snapshot wählen für",
-        "close": "Snapshot-Auswahl schliessen",
+        "close": "Snapshot-Auswahl schließen",
         "setFailed": "Snapshot konnte nicht gesetzt werden. Prüfe die Server-Protokolle.",
         "instance": "Instanz",
         "loading": "Lade Snapshots...",
@@ -444,33 +489,36 @@
       "stepDiscover": "Entdecken",
       "stepSync": "Abgleich",
       "status": {
-        "error": "Fehler",
-        "synced": "Abgeglichen",
         "waiting": "Wartet",
-        "finalizing": "Schliesse ab",
+        "finalizing": "Schließe ab",
         "syncing": "Gleiche ab",
         "discovering": "Suche",
-        "starting": "Startet",
-        "idle": "Untätig"
+        "starting": "Startet"
       },
       "failedCode": "Fehlgeschlagen (Code {{code}})",
-      "completed": "Fertig",
       "wrappingUp": "Wird abgeschlossen",
       "reading": "{{target}} wird gelesen",
       "applying": "Änderungen werden übernommen",
       "scanning": "Prüft Änderungen",
       "ready": "Bereit zum Abgleich",
       "upToDate": "Alles aktuell",
-      "nextStartsHere": "Nichts läuft",
       "pairLabel": "Paar {{n}}: {{pair}}",
       "preparing": "Wird vorbereitet…",
       "unresolved_one": "{{count}} ungelöst",
       "unresolved_other": "{{count}} ungelöst",
       "unresolvedTip_one": "{{count}} Eintrag konnte nicht ins Ziel geschrieben werden. Details im Synchronisierungsprotokoll.",
       "unresolvedTip_other": "{{count}} Einträge konnten nicht ins Ziel geschrieben werden. Details im Synchronisierungsprotokoll.",
-      "waitingStart": "Wartet auf Start",
       "queued": "In Warteschlange",
-      "failed": "Fehlgeschlagen"
+      "failed": "Fehlgeschlagen",
+      "checking": "Wird geprüft…",
+      "lastSync": "Letzter Abgleich {{time}}",
+      "noChanges": "keine Änderungen",
+      "changes_one": "{{count}} Änderung",
+      "changes_other": "{{count}} Änderungen",
+      "pairs_one": "{{count}} Sync-Paar aktiv",
+      "pairs_other": "{{count}} Sync-Paare aktiv",
+      "errors_one": "{{count}} Fehler",
+      "errors_other": "{{count}} Fehler"
     },
     "banner": {
       "scheduler": "Zeitplaner",
@@ -545,8 +593,7 @@
       "disabled": "Deaktiviert",
       "failed": "Fehlgeschlagen",
       "synced": "Abgeglichen",
-      "running": "Läuft",
-      "skipped": "Übersprungen"
+      "running": "Läuft"
     }
   },
   "profile": {
@@ -599,14 +646,14 @@
     },
     "history": {
       "title": "Verlauf",
-      "search": "Abgeglichenen Verlauf durchsuchen...",
+      "search": "Abgeglichenen Verlauf filtern...",
       "sourceSynced": "Abgeglichener Verlauf",
       "sourceScrobbles": "Scrobbles",
       "empty": "Keine abgeglichenen Wiedergaben passen zu dieser Ansicht."
     },
     "ratings": {
       "title": "Bewertungen",
-      "search": "Bewertungen durchsuchen...",
+      "search": "Bewertungen filtern...",
       "allScores": "Alle Wertungen · {{count}}",
       "empty": "Keine Bewertungen passen zu dieser Ansicht."
     },
@@ -618,7 +665,7 @@
       "title": "Fortschritt",
       "updated": "Aktualisiert",
       "notYet": "noch nicht",
-      "search": "Wiedergaben durchsuchen...",
+      "search": "Wiedergaben filtern...",
       "typeFilters": "Typfilter der Wiedergabe",
       "filter": "Wiedergabe filtern",
       "progressFilter": "Fortschrittsfilter",
@@ -744,6 +791,10 @@
       "dateDmy": "Tag zuerst (31/12/2026)",
       "dateMdy": "Monat zuerst (12/31/2026)",
       "dateYmd": "Jahr zuerst (2026-12-31)",
+      "weekStart": "Erster Wochentag",
+      "weekStartHint": "Wähle, mit welchem Tag die Kalenderwoche beginnt.",
+      "weekMonday": "Montag",
+      "weekSunday": "Sonntag",
       "dateTime": "Sprache, Datum & Uhrzeit",
       "timezoneMatches_one": "{{count}} passende Zeitzone",
       "timezoneMatches_other": "{{count}} passende Zeitzonen",
@@ -806,7 +857,7 @@
     },
     "collection": {
       "title": "Sammlungen",
-      "search": "Sammlungen durchsuchen...",
+      "search": "Sammlungen filtern...",
       "typeFilters": "Typfilter der Sammlung",
       "source": "Sammlungsquelle",
       "synced": "Abgeglichen",
@@ -838,7 +889,7 @@
         "added": "Hinzugefügt",
         "type": "Typ"
       },
-      "resize": "Ziehen zum Ändern der Grösse, Doppelklick setzt zurück",
+      "resize": "Ziehen zum Ändern der Größe, Doppelklick setzt zurück",
       "noMatch": "Keine Sammlungselemente passen zu dieser Ansicht.",
       "loadFailed": "Sammlungen konnten nicht geladen werden.",
       "loadFailedToast": "Sammlungen konnten nicht geladen werden"
@@ -901,14 +952,14 @@
       "notOnServer": "Auf diesem Server nicht verfügbar",
       "replace": "Ersetzen",
       "plexTimeout": "Zeitüberschreitung bei der Plex-Verknüpfung",
-      "plexFinish": "Verknüpfung im Plex-Fenster abschliessen",
+      "plexFinish": "Verknüpfung im Plex-Fenster abschließen",
       "plexLinked": "Plex-Konto verknüpft",
       "plexLinkFailed": "Plex-Konto konnte nicht verknüpft werden",
       "confirmUnlink": "Trennen bestätigen",
       "plexUnlinked": "Plex-Konto getrennt",
       "plexUnlinkFailed": "Plex-Konto konnte nicht getrennt werden",
       "oidcTimeout": "Zeitüberschreitung bei der OIDC-Verknüpfung",
-      "oidcFinish": "Verknüpfung im OIDC-Fenster abschliessen",
+      "oidcFinish": "Verknüpfung im OIDC-Fenster abschließen",
       "oidcLinked": "OIDC-Konto verknüpft",
       "oidcLinkFailed": "OIDC-Konto konnte nicht verknüpft werden",
       "oidcUnlinked": "OIDC-Konto getrennt",
@@ -1024,6 +1075,7 @@
       "copyTo": "Kopieren nach…",
       "selectAllResults": "Alle {{count}} auswählen",
       "selectFirst": "Erste {{count}} auswählen",
+      "unselectAll": "Auswahl aufheben",
       "selectAllFailed": "Nicht alle Ergebnisse konnten ausgewählt werden",
       "markReviewed": "Als geprüft markieren",
       "undoReview": "Prüfung aufheben"
@@ -1081,7 +1133,7 @@
       "watcher": "Watcher",
       "scrobble": "Scrobble",
       "deleteFailed": "Scrobble-Protokolleinträge konnten nicht gelöscht werden",
-      "search": "Scrobbles durchsuchen...",
+      "search": "Scrobbles filtern...",
       "empty": "Keine Scrobbles passen zu dieser Ansicht."
     },
     "phase": {
@@ -1147,7 +1199,7 @@
       "allResponding": "Alle antworten"
     },
     "filters": {
-      "close": "Filter schliessen",
+      "close": "Filter schließen",
       "removeNamed": "Filter {{name}} entfernen",
       "providersLoading": "Anbieter werden geladen",
       "providerAttention": "Anbieter braucht Aufmerksamkeit",
@@ -1165,7 +1217,7 @@
       "confirmRemove": "Entfernen bestätigen",
       "removed": "Profilbild entfernt",
       "removeFailed": "Profilbild konnte nicht entfernt werden",
-      "tooLarge": "Das Profilbild darf höchstens 5 MB gross sein",
+      "tooLarge": "Das Profilbild darf höchstens 5 MB groß sein",
       "types": "PNG, JPG oder WebP verwenden",
       "reading": "Lese Bild",
       "saving": "Speichere Bild",
@@ -1266,7 +1318,7 @@
         "collection": "Sammlung",
         "scrobbled": "Gescrobbelt"
       },
-      "close": "Schliessen",
+      "close": "Schließen",
       "untitled": "Ohne Titel",
       "loadingDetails": "Lade Details...",
       "noDescription": "Keine Beschreibung verfügbar.",
@@ -1317,6 +1369,7 @@
       "location": "Standort",
       "condition": "Zustand",
       "lentTo": "Ausgeliehen an",
+      "showInHub": "Im Hub anzeigen",
       "providers": "Anbieter",
       "addAnother": "Zu einem anderen Konto hinzufügen",
       "noPair": "Kein Sync-Paar",
@@ -1522,7 +1575,7 @@
       },
       "claim": {
         "username": "Benutzername",
-        "usernameNote": "Wird bei der ersten Anmeldung mit genau diesem Benutzernamen verknüpft, inklusive Gross- und Kleinschreibung.",
+        "usernameNote": "Wird bei der ersten Anmeldung mit genau diesem Benutzernamen verknüpft, inklusive Groß- und Kleinschreibung.",
         "email": "E-Mail",
         "emailNote": "Wird bei der ersten Anmeldung mit dieser E-Mail verknüpft, sobald der Anbieter sie bestätigt hat.",
         "subject": "Subject",
@@ -1611,7 +1664,7 @@
       "createProfile": "Profil erstellen",
       "continue": "Weiter",
       "editProfile": "Profil bearbeiten",
-      "close": "Schliessen",
+      "close": "Schließen",
       "loadFailed": "Profile konnten nicht geladen werden",
       "enterName": "Profilnamen eingeben",
       "enterUsername": "Benutzernamen eingeben",
@@ -1623,7 +1676,7 @@
       "confirmRemoveLogin": "Entfernen des Logins bestätigen",
       "loginRemoved": "Login entfernt",
       "imageType": "Verwende ein PNG-, JPG- oder WebP-Bild",
-      "imageSize": "Das Bild darf höchstens 5 MB gross sein",
+      "imageSize": "Das Bild darf höchstens 5 MB groß sein",
       "saved": "Profil gespeichert",
       "created": "Profil erstellt",
       "deleteFailed": "Profil konnte nicht gelöscht werden",
@@ -1812,14 +1865,22 @@
     },
     "upNext": {
       "title": "Als Nächstes",
-      "search": "Serien suchen...",
+      "search": "Serien filtern...",
       "runway": "Serienansicht",
       "deck": "Kartenansicht",
       "sort": {
         "recent": "Reihenfolge Als Nächstes",
         "finish": "Fast fertig",
         "behind": "Am meisten offen",
-        "aired": "Zuletzt ausgestrahlt"
+        "aired": "Zuletzt ausgestrahlt",
+        "oldest": "Am längsten nicht gesehen"
+      },
+      "age": {
+        "label": "Zuletzt gesehen",
+        "any": "Beliebig",
+        "m6": "Vor mehr als 6 Monaten",
+        "y1": "Vor mehr als 1 Jahr",
+        "y2": "Vor mehr als 2 Jahren"
       },
       "planner": {
         "eyebrow": "Heute Abend",
@@ -1997,7 +2058,7 @@
     },
     "popup": {
       "done": "Fertig",
-      "close": "Du kannst dieses Fenster schliessen.",
+      "close": "Du kannst dieses Fenster schließen.",
       "plexComplete": "Plex-Anmeldung abgeschlossen",
       "oidcComplete": "OIDC-Verknüpfung abgeschlossen"
     },
@@ -2042,7 +2103,7 @@
     "askQuestions": "Fragen stellen und Hilfe erhalten",
     "noProviders": "Keine Anbieter",
     "aboutLabel": "Über CrossWatch",
-    "close": "Schliessen",
+    "close": "Schließen",
     "independent": "CrossWatch ist ein unabhängiges Community-Projekt. Es ist nicht verbunden mit, unterstützt von oder gesponsert von Plex, Jellyfin, Emby, Silo, Tofa, SIMKL, Floppy, FlickList, Trakt, AniList, TMDb, MDBList, Movie Paradise, PublicMetaDB, PunchPlay, BingeBase, Scrob, Tautulli, Tracearr, Kodi, Nuvio, Stremio, CW local tracker oder deren Eigentümern.",
     "anibridge": "CrossWatch nutzt die Datensätze AniBridge-Mappings und animeApi, um Anime-IDs und Episoden zu übersetzen, und darüber die CW Anime DB, um geprüfte Fehler zu korrigieren.",
     "names": "Namen, Logos, Marken und Warenzeichen gehören ihren jeweiligen Eigentümern und dienen nur der Kennzeichnung.",

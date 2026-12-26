@@ -169,6 +169,7 @@
         "flatLight": "Sáng phẳng",
         "auto": "Tự động (theo hệ thống)",
         "original": "Gốc",
+        "ownTheme": "Giao diện riêng của bạn là {{theme}}. Thay đổi trong Tài khoản của tôi, Hiển thị.",
         "mediaDetails": "Chi tiết nội dung",
         "mediaCardFull": "Thẻ nội dung đầy đủ",
         "mediaCardCompact": "Thẻ nội dung gọn",
@@ -931,12 +932,11 @@
       },
       "bingebase": {
         "bingebaseAuthentication": "Xác thực BingeBase",
-        "connectBingebaseWithADeviceCode": "Kết nối BingeBase bằng mã thiết bị và thông tin thông báo sự kiện thời gian thực tùy chọn.",
+        "connectBingebaseWithADeviceCode": "Kết nối BingeBase bằng mã thiết bị. CrossWatch có sẵn app id BingeBase riêng nên không cần khóa.",
         "connectToBingebase": "Kết nối BingeBase",
-        "clickConnectBingebaseAndApproveThe": "Nhấn Kết nối BingeBase và phê duyệt mã tại bingebase.com/activate.\nBingeBase chỉ cung cấp ghi nhận lượt xem.",
+        "clickConnectBingebaseAndApproveThe": "Nhấn Kết nối BingeBase và phê duyệt mã tại bingebase.com/activate. Không cần khóa API - CrossWatch có sẵn app id BingeBase riêng.",
         "enterTheCodeAtBingebaseCom": "Nhập mã tại bingebase.com/activate",
-        "realtime": "Thời gian thực",
-        "useTheAutoFilledKodiWebhook": "Dùng thông báo sự kiện Kodi được điền sẵn hoặc dán giá trị ghi đè"
+        "crosswatchConfirmsBingebaseAccess": "CrossWatch xác nhận quyền truy cập BingeBase"
       },
       "flicklist": {
         "flicklistAuthentication": "Xác thực FlickList",
@@ -994,21 +994,19 @@
         "crosswatchChecksKodiAndJsonRpc": "CrossWatch kiểm tra phiên bản Kodi và JSON-RPC"
       },
       "stremio": {
-        "connectWithStremioAccount": "Kết nối bằng tài khoản Stremio",
         "scrobbling": "Ghi nhận lượt xem",
         "installTheCrosswatchAddOn": "Cài đặt tiện ích bổ sung CrossWatch",
         "stremioAuthentication": "Xác thực Stremio",
-        "connectWithYourStremioAccountCrosswatch": "Kết nối bằng tài khoản Stremio. CrossWatch chỉ lưu khóa xác thực được trả về.",
         "stremioScrobbling": "Ghi nhận lượt xem Stremio",
         "letStremioReportPlaybackToCrosswatch": "Cho phép Stremio báo cáo phát lại cho CrossWatch qua một tiện ích bổ sung.",
         "connectToStremio": "Kết nối Stremio",
-        "enterYourStremioEmailAndPassword": "Nhập email và mật khẩu Stremio một lần. CrossWatch đổi chúng lấy khóa xác thực và không giữ mật khẩu.",
-        "enterAccount": "Nhập tài khoản",
-        "useYourStremioEmailAndPassword": "Dùng email và mật khẩu Stremio",
-        "exchangeKey": "Đổi khóa",
-        "crosswatchRequestsAnAuthKey": "CrossWatch yêu cầu khóa xác thực",
         "storeKey": "Lưu khóa",
-        "onlyTheAuthKeyIsSaved": "Chỉ khóa xác thực được lưu"
+        "onlyTheAuthKeyIsSaved": "Chỉ khóa xác thực được lưu",
+        "deviceOrAccount": "Kết nối bằng mã thiết bị hoặc tài khoản",
+        "connectWithDeviceOrAccount": "Kết nối Stremio bằng mã thiết bị hoặc email và mật khẩu.",
+        "journey": "Kết nối bằng Mã thiết bị (khuyến nghị) hoặc nhập email và mật khẩu Stremio. CrossWatch chỉ lưu khóa xác thực được trả về, không bao giờ lưu mật khẩu.",
+        "useDeviceOrAccount": "Dùng Mã thiết bị hoặc email và mật khẩu",
+        "approveOrSignIn": "Phê duyệt mã tại Stremio hoặc đăng nhập"
       },
       "kitsu": {
         "connectYourKitsuAccount": "Kết nối tài khoản Kitsu",
@@ -1571,9 +1569,7 @@
         "popup": "Cửa sổ bật lên bị chặn - hãy mở bingebase.com/activate và nhập mã."
       },
       "startDevice": "Hãy bắt đầu đăng nhập thiết bị trước.",
-      "connectedWebhook": "Đã kết nối; thông báo sự kiện thời gian thực đã sẵn sàng.",
       "connectedDot": "Đã kết nối.",
-      "webhookStaged": "Đã chuẩn bị URL thông báo sự kiện cho ghi nhận lượt xem thời gian thực.",
       "notConnectedDot": "Chưa kết nối.",
       "expiresIn": "Hết hạn sau {{time}}",
       "clearFailed": "Xóa thất bại",
@@ -1627,7 +1623,10 @@
         "confirmNew": "Tạo URL tiện ích bổ sung mới? Tiện ích bổ sung đã cài sẽ ngừng hoạt động cho đến khi bạn cài lại.",
         "newUrl": "Đã tạo URL tiện ích bổ sung Stremio mới",
         "confirmOff": "Tắt tiện ích bổ sung ghi nhận lượt xem Stremio? Sau đó bạn có thể gỡ nó trong Stremio.",
-        "off": "Đã tắt tiện ích bổ sung ghi nhận lượt xem Stremio"
+        "off": "Đã tắt tiện ích bổ sung ghi nhận lượt xem Stremio",
+        "withAccount": "Đã kết nối bằng email và mật khẩu",
+        "open": "Mở link.stremio.com, nhập mã này và đăng nhập để phê duyệt CrossWatch.",
+        "popup": "Cửa sổ bật lên bị chặn - hãy mở link.stremio.com và nhập mã."
       },
       "requestFailedShort": "Yêu cầu thất bại",
       "codeExpiredStart": "Mã liên kết đã hết hạn. Hãy bắt đầu lại.",
@@ -4297,6 +4296,7 @@
         "ready": "Sẵn sàng nhập",
         "review": "Xem lại khớp tựa",
         "exists": "Đã có trong trình theo dõi",
+        "sameWatch": "Cùng một lần xem",
         "missing": "Cần khớp",
         "invalid": "Lịch sử không hợp lệ",
         "duplicate": "Trùng lặp trong lần quét",
@@ -4363,6 +4363,7 @@
       "items": "Mục",
       "needReview": "Cần xem lại / khớp",
       "duplicateHint": "Cùng mục đã khớp và thời gian xem với một sự kiện khác trong lần quét này.",
+      "sameWatchHint": "Nằm trong khoảng thời gian xem lại của một lần xem đã có trong tracker. Chọn để vẫn nhập.",
       "editMatch": "Sửa khớp",
       "noMatches": "Không có lịch sử đã khôi phục nào khớp với chế độ xem này.",
       "checkingDuplicates": "Đang kiểm tra trùng lặp và các sự kiện xem đã có…",
@@ -4438,6 +4439,7 @@
         "all": "Tất cả kết quả",
         "ready": "Sẵn sàng nhập",
         "exists": "Đã có trong trình theo dõi",
+        "sameWatch": "Cùng một lần xem",
         "duplicate": "Trùng lặp",
         "missing": "Thiếu ID",
         "invalid": "Dữ liệu không hợp lệ",
@@ -5143,6 +5145,7 @@
       "noInstance": "Không có kết nối đã cấu hình",
       "traktResets": "Theo việc đặt lại xem lại của Trakt",
       "needsVip": "cần Trakt VIP",
+      "needsBingebasePro": "cần BingeBase PRO",
       "readCloud": "Đọc lịch sử đám mây",
       "includeCloud": "Bao gồm lịch sử đám mây Plex",
       "writeCloud": "Ghi dự phòng lên đám mây"

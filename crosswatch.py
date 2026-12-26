@@ -98,7 +98,6 @@ from ui_frontend import (
 )
 from fork_addons import install_fork_addons
 from services.scheduling import SyncScheduler
-from services.statistics import Stats
 
 from cw_platform.orchestrator import Orchestrator, minimal
 from cw_platform.config_base import load_config, save_config, update_config, CONFIG as CONFIG_DIR
@@ -123,8 +122,6 @@ TOMBSTONES_PATH = (CW_STATE_DIR / "tombstones.json").resolve()
 _METADATA: Any = None
 scheduler: Optional[SyncScheduler] = None
 _AUTH_RESET_ENV_APPLIED = False
-
-STATS = Stats()
 
 _DEBUG_CACHE = {"ts": 0.0, "val": False}
 _DEBUG_HTTP_CACHE = {"ts": 0.0, "val": False}
@@ -1052,6 +1049,9 @@ def _get_orchestrator() -> Orchestrator:
 # Startup sequence
 @asynccontextmanager
 async def _lifespan(app: Any) -> AsyncIterator[None]:
+    from services import sync_supervisor
+
+    sync_supervisor.startup()
     from services.view_cache import CACHES
     for view_cache in CACHES:
         view_cache.start()
@@ -1221,6 +1221,7 @@ async def _lifespan(app: Any) -> AsyncIterator[None]:
     try:
         yield
     finally:
+        await asyncio.to_thread(sync_supervisor.shutdown, RUNNING_PROCS.get("SYNC"))
         backup_manager.stop()
         from services.view_cache import CACHES
         for view_cache in CACHES:
@@ -1287,12 +1288,23 @@ async def _lifespan(app: Any) -> AsyncIterator[None]:
 
 app.router.lifespan_context = _lifespan
 
+_VIEW_EDIT_PATHS = ("/api/tracker/", "/api/manual/", "/api/profile/shelf", "/api/maintenance/", "/api/backups/restore", "/api/editor", "/api/watchlist/")
+_INDEX_EDIT_PATHS = (*_VIEW_EDIT_PATHS, "/api/profile/tracker-status", "/api/profile/fix-match", "/api/profile/history/", "/api/profile/hub-accounts",
+                     "/api/config", "/api/user-profiles", "/api/provider-instances")
+
 # Middleware: disable caching for API responses
 @app.middleware("http")
 async def cache_headers_for_api(request: Request, call_next):
-    resp = await call_next(request)
     path = request.url.path
-    if request.method in {"POST", "PUT", "PATCH", "DELETE"} and resp.status_code < 400 and not path.endswith("/preview") and path not in {"/api/editor/origin", "/api/editor/episode-alignment"} and path.startswith(("/api/tracker/", "/api/manual/", "/api/profile/shelf", "/api/maintenance/", "/api/backups/restore", "/api/editor", "/api/watchlist/")):
+    writes = request.method in {"POST", "PUT", "PATCH", "DELETE"} and not path.endswith("/preview") and path not in {"/api/editor/origin", "/api/editor/episode-alignment"}
+    edits = writes and path.startswith(_INDEX_EDIT_PATHS)
+    if edits:
+        from services import profile_history_store
+        profile_history_store.edited()
+    resp = await call_next(request)
+    if edits and resp.status_code < 400:
+        profile_history_store.edited()
+    if writes and resp.status_code < 400 and path.startswith(_VIEW_EDIT_PATHS):
         from services.view_cache import CACHES
         for view_cache in CACHES:
             if path.startswith(("/api/maintenance/", "/api/backups/restore")):
@@ -1376,21 +1388,22 @@ async def api_logs_stream_initial(
     if tag == DIAG_LOG_TAG and not _is_any_runtime_debug_enabled():
         return JSONResponse({"ok": False, "error": "Debug logging is disabled"}, status_code=403, headers={"Cache-Control": "no-store"})
 
-    def _run_visible() -> bool:
+    def _run_visible(buffer: list[str]) -> bool:
         if not managed:
             return True
         try:
             from api.syncAPI import run_log_visible_to_user
 
-            return run_log_visible_to_user(load_config() or {}, user)
+            return run_log_visible_to_user(load_config() or {}, user, buffer)
         except Exception:
             return False
 
     async def agen():
-        visible = _run_visible()
+        current = _get_log_buf(tag)
+        visible = _run_visible(current)
         if not visible:
             yield "event: scope\ndata: 1\n\n"
-        buf = list(_get_log_buf(tag))
+        buf = list(current)
         base = int(LOG_BASE_SEQ.get(tag, int(LOG_NEXT_SEQ.get(tag, 1))))
         if since is not None:
             last_seq = max(int(since), base - 1)
@@ -1414,7 +1427,7 @@ async def api_logs_stream_initial(
             base = int(LOG_BASE_SEQ.get(tag, int(LOG_NEXT_SEQ.get(tag, 1))))
             if last_seq < base - 1:
                 last_seq = base - 1
-            if not _run_visible():
+            if not _run_visible(new_buf):
                 last_seq = max(last_seq, base + len(new_buf) - 1)
                 if time.time() - last > 15:
                     yield "event: ping\ndata: 1\n\n"

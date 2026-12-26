@@ -46,6 +46,40 @@
       "interactiveSync": "Đồng bộ tương tác",
       "editorKicker": "TRÌNH CHỈNH SỬA"
     },
+    "search": {
+      "open": "Tìm kiếm",
+      "placeholder": "Tìm tựa phim, trang và cài đặt",
+      "label": "Tìm kiếm trong CrossWatch",
+      "titles": "Tựa phim",
+      "pages": "Trang",
+      "actions": "Thao tác",
+      "recent": "Gần đây",
+      "watched": "Đã xem gần đây",
+      "hint": "Nhập tên phim, trang hoặc cài đặt. Thử s2e3, một liên kết IMDb hoặc TMDB, hoặc movie 2023",
+      "pairs": "Cặp đồng bộ",
+      "runPair": "Chạy đồng bộ",
+      "connected": "Đã kết nối",
+      "notConnected": "Chưa kết nối",
+      "back": "Quay lại",
+      "openDetails": "Mở chi tiết",
+      "markWatched": "Đánh dấu đã xem",
+      "markEpisode": "Đánh dấu {{episode}} đã xem",
+      "addWatchlist": "Thêm vào danh sách xem",
+      "rate": "Đánh giá",
+      "addCollection": "Thêm vào bộ sưu tập",
+      "showIn": "Hiển thị trong {{list}}",
+      "findTmdb": "Tìm {{query}} trên TMDB",
+      "moreActions": "Thêm thao tác",
+      "commands": "Lệnh",
+      "viewAs": "Xem với tư cách {{name}}",
+      "stopViewAs": "Dừng xem với tư cách {{name}}",
+      "themeTo": "Đổi giao diện sang {{theme}}",
+      "languageTo": "Đổi ngôn ngữ sang {{language}}",
+      "showChanges": "Hiển thị thay đổi",
+      "searching": "Đang tìm...",
+      "empty": "Không có kết quả cho {{query}}",
+      "failed": "Hiện không thể tìm tựa phim."
+    },
     "help": {
       "title": "Trợ giúp CrossWatch"
     },
@@ -64,7 +98,7 @@
     },
     "mobile": {
       "shortcutsTitle": "Lối tắt điều hướng",
-      "shortcutsHint": "{{fixed}}, Thêm và Hồ sơ luôn cố định. Thêm tối đa hai lối tắt cho trình duyệt này.",
+      "shortcutsHint": "{{fixed}}, Thêm và Hồ sơ luôn cố định. Thêm tối đa ba lối tắt cho trình duyệt này.",
       "shortcutLabel": "Lối tắt {{n}}",
       "noShortcut": "Không có",
       "menu": "Trình đơn",
@@ -86,9 +120,6 @@
   },
   "dashboard": {
     "loading": "Đang tải bảng điều khiển...",
-    "syncHub": {
-      "title": "Trung tâm đồng bộ"
-    },
     "update": {
       "available": "Đã có phiên bản mới.",
       "get": "Cập nhật",
@@ -140,8 +171,6 @@
       "firstSyncHeld": "Hạn mức đồng bộ lần đầu bị giữ lại bởi {{name}}"
     },
     "progress": {
-      "title": "Trạng thái đồng bộ",
-      "waiting": "Đang chờ lần đồng bộ tiếp theo",
       "idle": "Rảnh",
       "phase": {
         "start": "Bắt đầu",
@@ -241,7 +270,24 @@
       "tipAdded_one": "{{label}}: đã thêm {{count}}",
       "tipAdded_other": "{{label}}: đã thêm {{count}}",
       "tipItems_one": "{{label}}: {{count}} mục",
-      "tipItems_other": "{{label}}: {{count}} mục"
+      "tipItems_other": "{{label}}: {{count}} mục",
+      "activityDays": "Thay đổi tiêu đề mỗi ngày",
+      "axisStart": "30 ngày",
+      "axisEnd": "Hôm nay",
+      "railDays": "{{count}} ngày",
+      "railLabel": "Thay đổi mới nhất",
+      "activitySummary_one": "[[b]]{{count}}[[/b]] thay đổi tiêu đề tuần này · [[b]]{{month}}[[/b]] trong 30 ngày",
+      "activitySummary_other": "[[b]]{{count}}[[/b]] thay đổi tiêu đề tuần này · [[b]]{{month}}[[/b]] trong 30 ngày",
+      "lastSync": "Lần đồng bộ cuối: {{changes}}",
+      "lastSyncNone": "Lần đồng bộ cuối: không có thay đổi",
+      "daySyncs_one": "{{count}} lần đồng bộ",
+      "daySyncs_other": "{{count}} lần đồng bộ",
+      "dayNoSync": "Không đồng bộ",
+      "dayNoData": "Chưa được ghi lại",
+      "dayNoChanges": "Không có thay đổi",
+      "dayMore_one": "{{titles}} và {{count}} mục khác",
+      "dayMore_other": "{{titles}} và {{count}} mục khác",
+      "dayLabel": "{{date}}: {{detail}}"
     },
     "widgets": {
       "recentScrobble": "Ghi nhận lượt xem gần đây",
@@ -349,9 +395,9 @@
       "makeLarge": "Phóng to {{name}}",
       "makeSmall": "Thu nhỏ {{name}}",
       "hideLane": "Ẩn {{name}}",
-      "hiddenBlocks": "Các khối Trung tâm đồng bộ đã ẩn",
-      "tools": "Công cụ Trung tâm đồng bộ",
-      "toolsActions": "Thao tác công cụ Trung tâm đồng bộ",
+      "hiddenBlocks": "Các khối đã ẩn",
+      "tools": "Công cụ bố cục",
+      "toolsActions": "Thao tác bố cục",
       "noHidden": "Không có khối nào bị ẩn",
       "unhideAll": "Bỏ ẩn tất cả khối"
     },
@@ -372,6 +418,8 @@
       "fabHint": "Nhấn để Thêm nhanh, kéo để di chuyển"
     },
     "insights": {
+      "openHub": "Mở trong Hub",
+      "openPlaylists": "Mở trong Danh sách phát",
       "latest": "Mới nhất",
       "latestLower": "mới nhất",
       "latestSnapshot": "Bản chụp mới nhất",
@@ -389,9 +437,6 @@
       "noRunsHours_one": "Không có lần chạy nào trong {{count}} giờ qua",
       "noRunsHours_other": "Không có lần chạy nào trong {{count}} giờ qua",
       "noRuns": "Tính năng này chưa có lần chạy nào",
-      "thisWeek": "{{diff}} tuần này",
-      "noChangeWeek": "Không thay đổi trong 7 ngày qua",
-      "weekChanges": "Đã thêm {{added}}, đã gỡ {{removed}} trong 7 ngày qua",
       "snapshotSet": "Đã đặt bản chụp cho {{profile}}: {{name}}",
       "backendFailed": "Máy chủ báo lỗi",
       "mobileFeature": "Tính năng thống kê dịch vụ",
@@ -444,33 +489,36 @@
       "stepDiscover": "Khám phá",
       "stepSync": "Đồng bộ",
       "status": {
-        "error": "Lỗi",
-        "synced": "Đã đồng bộ",
         "waiting": "Đang chờ",
         "finalizing": "Đang hoàn tất",
         "syncing": "Đang đồng bộ",
         "discovering": "Đang khám phá",
-        "starting": "Đang bắt đầu",
-        "idle": "Rảnh"
+        "starting": "Đang bắt đầu"
       },
       "failedCode": "Thất bại (mã {{code}})",
-      "completed": "Xong",
       "wrappingUp": "Đang hoàn tất",
       "reading": "Đang đọc {{target}}",
       "applying": "Đang áp dụng thay đổi",
       "scanning": "Đang kiểm tra thay đổi",
       "ready": "Sẵn sàng đồng bộ",
       "upToDate": "Mọi thứ đã cập nhật",
-      "nextStartsHere": "Không có gì đang chạy",
       "pairLabel": "Cặp {{n}}: {{pair}}",
       "preparing": "Đang chuẩn bị…",
       "unresolved_one": "{{count}} chưa xử lý",
       "unresolved_other": "{{count}} chưa xử lý",
       "unresolvedTip_one": "{{count}} mục không thể ghi vào đích. Xem nhật ký đồng bộ để biết chi tiết.",
       "unresolvedTip_other": "{{count}} mục không thể ghi vào đích. Xem nhật ký đồng bộ để biết chi tiết.",
-      "waitingStart": "Đang chờ bắt đầu",
       "queued": "Đang xếp hàng",
-      "failed": "Thất bại"
+      "failed": "Thất bại",
+      "checking": "Đang kiểm tra…",
+      "lastSync": "Đồng bộ gần nhất {{time}}",
+      "noChanges": "không có thay đổi",
+      "changes_one": "{{count}} thay đổi",
+      "changes_other": "{{count}} thay đổi",
+      "pairs_one": "{{count}} cặp đồng bộ đã bật",
+      "pairs_other": "{{count}} cặp đồng bộ đã bật",
+      "errors_one": "{{count}} lỗi",
+      "errors_other": "{{count}} lỗi"
     },
     "banner": {
       "scheduler": "Lập lịch",
@@ -545,8 +593,7 @@
       "disabled": "Đã tắt",
       "failed": "Thất bại",
       "synced": "Đã đồng bộ",
-      "running": "Đang chạy",
-      "skipped": "Đã bỏ qua"
+      "running": "Đang chạy"
     }
   },
   "profile": {
@@ -599,14 +646,14 @@
     },
     "history": {
       "title": "Lịch sử xem",
-      "search": "Tìm trong lịch sử đã đồng bộ...",
+      "search": "Lọc lịch sử đã đồng bộ...",
       "sourceSynced": "Lịch sử đã đồng bộ",
       "sourceScrobbles": "Ghi nhận lượt xem",
       "empty": "Không có lượt phát đã đồng bộ nào khớp với chế độ xem này."
     },
     "ratings": {
       "title": "Đánh giá",
-      "search": "Tìm đánh giá...",
+      "search": "Lọc đánh giá...",
       "allScores": "Mọi điểm · {{count}}",
       "empty": "Không có đánh giá nào khớp với chế độ xem này."
     },
@@ -618,7 +665,7 @@
       "title": "Tiến độ xem",
       "updated": "Đã cập nhật",
       "notYet": "chưa",
-      "search": "Tìm tiến độ phát...",
+      "search": "Lọc tiến độ phát...",
       "typeFilters": "Bộ lọc loại phát",
       "filter": "Lọc tiến độ phát",
       "progressFilter": "Bộ lọc tiến độ",
@@ -744,6 +791,10 @@
       "dateDmy": "Ngày trước (31/12/2026)",
       "dateMdy": "Tháng trước (12/31/2026)",
       "dateYmd": "Năm trước (2026-12-31)",
+      "weekStart": "Ngày đầu tuần",
+      "weekStartHint": "Chọn ngày bắt đầu tuần trên lịch.",
+      "weekMonday": "Thứ Hai",
+      "weekSunday": "Chủ Nhật",
       "dateTime": "Ngôn ngữ, ngày & giờ",
       "timezoneMatches_one": "{{count}} múi giờ khớp",
       "timezoneMatches_other": "{{count}} múi giờ khớp",
@@ -806,7 +857,7 @@
     },
     "collection": {
       "title": "Bộ sưu tập",
-      "search": "Tìm bộ sưu tập...",
+      "search": "Lọc bộ sưu tập...",
       "typeFilters": "Bộ lọc loại bộ sưu tập",
       "source": "Nguồn bộ sưu tập",
       "synced": "Đã đồng bộ",
@@ -1024,6 +1075,7 @@
       "copyTo": "Sao chép sang…",
       "selectAllResults": "Chọn tất cả {{count}}",
       "selectFirst": "Chọn {{count}} mục đầu",
+      "unselectAll": "Bỏ chọn tất cả",
       "selectAllFailed": "Không thể chọn tất cả kết quả",
       "markReviewed": "Đánh dấu đã xem xét",
       "undoReview": "Hoàn tác xem xét"
@@ -1081,7 +1133,7 @@
       "watcher": "Trình giám sát",
       "scrobble": "Ghi nhận lượt xem",
       "deleteFailed": "Không thể xóa mục nhật ký ghi nhận lượt xem",
-      "search": "Tìm ghi nhận lượt xem...",
+      "search": "Lọc ghi nhận lượt xem...",
       "empty": "Không có ghi nhận lượt xem nào khớp với chế độ xem này."
     },
     "phase": {
@@ -1317,6 +1369,7 @@
       "location": "Vị trí",
       "condition": "Tình trạng",
       "lentTo": "Cho mượn",
+      "showInHub": "Hiển thị trong Hub",
       "providers": "Dịch vụ",
       "addAnother": "Thêm vào tài khoản khác",
       "noPair": "Không có cặp đồng bộ",
@@ -1812,14 +1865,22 @@
     },
     "upNext": {
       "title": "Tiếp theo",
-      "search": "Tìm phim bộ...",
+      "search": "Lọc phim bộ...",
       "runway": "Xem theo bộ",
       "deck": "Xem dạng thẻ",
       "sort": {
         "recent": "Thứ tự Tiếp theo",
         "finish": "Sắp xem xong",
         "behind": "Còn nhiều nhất",
-        "aired": "Mới phát sóng"
+        "aired": "Mới phát sóng",
+        "oldest": "Xem lâu nhất trước đây"
+      },
+      "age": {
+        "label": "Lần xem gần nhất",
+        "any": "Bất kỳ lúc nào",
+        "m6": "Hơn 6 tháng trước",
+        "y1": "Hơn 1 năm trước",
+        "y2": "Hơn 2 năm trước"
       },
       "planner": {
         "eyebrow": "Tối nay",

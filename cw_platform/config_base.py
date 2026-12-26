@@ -13,7 +13,7 @@ import sys
 import base64
 import hashlib
 import threading
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime
 from collections.abc import Iterable, Iterator
 from pathlib import Path
@@ -25,8 +25,8 @@ from cw_platform.profile_preferences import clean_user_preferences
 
 def _current_version_norm() -> str:
     try:
-        from api.versionAPI import CURRENT_VERSION as _V
-        raw = str(_V)
+        from cw_platform.app_version import app_version
+        raw = app_version()
     except Exception:
         raw = (os.getenv("APP_VERSION") or "v0.7.0").strip()
     return raw[1:] if raw.lower().startswith("v") else raw
@@ -479,11 +479,13 @@ DEFAULT_CFG: dict[str, Any] = {
     "bingebase": {
         "auth_method": "device_code",                   # "device_code"
         "access_token": "",                             # OAuth access token (saved after auth)
+        "refresh_token": "",                            # OAuth refresh token (saved after auth)
+        "token_type": "Bearer",                         # OAuth token type
+        "scope": "",                                    # Granted OAuth scopes
+        "expires_at": 0,                                # Epoch when access_token expires
         "username": "",                                 # Account name (saved after auth)
         "user_id": "",                                  # Account id (saved after auth)
-        "webhook_url": "",                              # BingeBase webhook URL (filled after Connect, can be overridden)
-        "api_key": "",                                  # Optional bearer token for the webhook
-        "timeout": 20.0,                                # HTTP timeout (seconds)
+        "watched_percent": 0,                           # Watched threshold last seen on this BingeBase connection (0 = unknown)
     },
 
     "flicklist": {
@@ -817,6 +819,7 @@ DEFAULT_CFG: dict[str, Any] = {
 
     # --- Runtime / Diagnostics ----------------------------------------------
     "runtime": {
+        "sync_execution": "process",
         "debug": False,                                 # Extra verbose logging (debug level)
         "debug_http": False,                            # Extra verbose HTTP logging (uvicorn access log)
         "debug_mods": False,                            # Extra verbose MODS logging for Synchronization Providers
@@ -874,6 +877,7 @@ DEFAULT_CFG: dict[str, Any] = {
             "plex_trakt_ratings": False,                # Watch mode: forward Plex ratings to Trakt
             "plex_wetrakr_ratings": False,              # Watch mode: forward Plex ratings to WeTrakr
             "plex_movieparadise_ratings": False,        # Watch mode: forward Plex ratings to Movie Paradise
+            "plex_bingebase_ratings": False,
             "plex_anilist_ratings": False,              # Watch mode: forward Plex ratings to AniList
             "plex_kitsu_ratings": False,                # Watch mode: forward Plex ratings to Kitsu
             "plex_myanimelist_ratings": False,          # Watch mode: forward Plex ratings to MyAnimeList
@@ -1005,10 +1009,10 @@ def redact_config(cfg: dict[str, Any]) -> dict[str, Any]:
         "wetrakr": {"access_token", "refresh_token"},
         "punchplay": {"access_token", "refresh_token", "_pending_device"},
         "movieparadise": {"access_token", "refresh_token", "_pending_device"},
-        "bingebase": {"access_token", "webhook_url", "api_key", "_pending_device"},
+        "bingebase": {"access_token", "refresh_token", "webhook_url", "api_key", "_pending_device"},
         "flicklist": {"api_key", "access_token", "token", "_pending_device"},
         "nuvio": {"access_token", "refresh_token", "_pending_tv_login", "_pending_tv_caller"},
-        "stremio": {"auth_key", "authKey"},
+        "stremio": {"auth_key", "authKey", "_pending_device"},
         "floppy": {"api_token"},
         "scrob": {"api_key", "password", "access_token"},
         "tautulli": {"api_key"},
@@ -2039,8 +2043,14 @@ def _normalize_stremio(cfg: dict[str, Any]) -> None:
         loved_min = _rating_float("loved_min", 8.0)
         if loved_min < liked_min:
             loved_min = liked_min
+        method = str(block.get("auth_method") or "").strip().lower()
+        pending = block.get("_pending_device")
         block.clear()
         block["auth_key"] = key
+        if key and method in {"device_code", "credentials"}:
+            block["auth_method"] = method
+        if isinstance(pending, dict):
+            block["_pending_device"] = pending
         block["ratings"] = {"liked_min": liked_min, "loved_min": loved_min}
 
     _block(s)
@@ -2152,6 +2162,20 @@ def _normalize_scrob(cfg: dict[str, Any]) -> None:
         for inst in insts.values():
             if isinstance(inst, dict):
                 _block(inst)
+
+
+def _normalize_bingebase(cfg: dict[str, Any]) -> None:
+    base = cfg.get("bingebase")
+    if not isinstance(base, dict):
+        return
+    insts = base.get("instances") if isinstance(base.get("instances"), dict) else {}
+    for block in (base, *insts.values()):
+        if not isinstance(block, dict):
+            continue
+        for key in ("webhook_url", "api_key", "timeout"):
+            block.pop(key, None)
+        if str(block.get("access_token") or "").strip() and not str(block.get("refresh_token") or "").strip():
+            block["auth_error"] = "reconnect_required"
 
 
 def _is_hhmm(v: str) -> bool:
@@ -3144,6 +3168,7 @@ def load_config() -> dict[str, Any]:
     _normalize_stremio(cfg)
     _normalize_floppy(cfg)
     _normalize_scrob(cfg)
+    _normalize_bingebase(cfg)
     _normalize_anime_mapping(cfg)
     _normalize_scheduling(cfg)
     _normalize_app_auth(cfg)
@@ -3334,9 +3359,86 @@ def _preserve_rotated_tokens(data: dict[str, Any], prev: dict[str, Any]) -> list
     return kept
 
 
+_SYNC_CONFIG: dict[str, Any] | None = None
+
+
+def set_sync_config_snapshot(cfg: dict[str, Any]) -> None:
+    global _SYNC_CONFIG
+    _SYNC_CONFIG = copy.deepcopy(cfg)
+
+
+@contextmanager
+def provider_refresh(provider: str) -> Iterator[None]:
+    from cw_platform.local_db.operation_lock import exclusive_operation
+    from cw_platform.run_control import cancel_requested
+
+    previous = getattr(_CONFIG_FILE_LOCK_STATE, "refresh", None)
+    held = getattr(_CONFIG_FILE_LOCK_STATE, "refreshes", {})
+    guard = nullcontext() if provider in held else exclusive_operation(
+        kind=f"refresh-{provider}", wait=True, cancelled=cancel_requested if _SYNC_CONFIG is not None else None
+    )
+    with guard:
+        snapshot = held.get(provider)
+        if snapshot is None:
+            snapshot = (provider, load_config().get(provider, {}))
+        _CONFIG_FILE_LOCK_STATE.refreshes = {**held, provider: snapshot}
+        _CONFIG_FILE_LOCK_STATE.refresh = snapshot
+        try:
+            yield
+        finally:
+            _CONFIG_FILE_LOCK_STATE.refresh = previous
+            _CONFIG_FILE_LOCK_STATE.refreshes = held
+
+
+def _merge_sync_changes(current: dict, before: dict, changed: dict, *, playlists: bool = False,
+                        endpoint: bool = False) -> None:
+    if any(current.get(key) != before.get(key) for key in ("refresh_token", "access_token", "account_token", "api_key")):
+        return
+    removable = {"missing"} if endpoint else {"auth_error", "reauth_required"}
+    for key in changed.keys() | (before.keys() & removable):
+        if str(key).startswith("_cw_"):
+            continue
+        if key in before and key in changed and before[key] == changed[key]:
+            continue
+        if playlists and key == "endpoints":
+            def endpoints(root):
+                return {ep["id"]: ep for ep in root.get("endpoints") or [] if isinstance(ep, dict) and ep.get("id")}
+
+            old, latest = endpoints(before), endpoints(current)
+            for eid, ep in endpoints(changed).items():
+                if eid in old and eid in latest and all(old[eid].get(k) == ep.get(k) == latest[eid].get(k)
+                                                       for k in ("provider", "instance", "playlist_id")):
+                    _merge_sync_changes(latest[eid], old[eid], ep, endpoint=True)
+        elif isinstance(before.get(key), dict) and isinstance(current.get(key), dict) and isinstance(changed.get(key), dict):
+            _merge_sync_changes(current[key], before[key], changed[key])
+        elif (key in current) == (key in before) and current.get(key) == before.get(key):
+            if key in changed:
+                current[key] = copy.deepcopy(changed[key])
+                before[key] = copy.deepcopy(changed[key])
+            else:
+                current.pop(key, None)
+                before.pop(key, None)
+
+
 def save_config(cfg: dict[str, Any]) -> None:
     with _config_io_lock():
+        refresh = getattr(_CONFIG_FILE_LOCK_STATE, "refresh", None)
+        applied = []
+        if not getattr(_CONFIG_FILE_LOCK_STATE, "atomic_update", False) and (refresh or _SYNC_CONFIG is not None):
+            latest = load_config()
+            snapshots = {refresh[0]: refresh[1]} if refresh else _SYNC_CONFIG or {}
+            for key, before in snapshots.items():
+                if key in {"app_auth", "pairs"} or key.startswith("_cw_") or cfg.get(key) == before:
+                    continue
+                if isinstance(before, dict) and isinstance(cfg.get(key), dict) and isinstance(latest.get(key), dict):
+                    baseline = copy.deepcopy(before)
+                    _merge_sync_changes(latest[key], baseline, cfg[key], playlists=key == "playlists")
+                    applied.append((before, baseline))
+            cfg = latest
         _save_config_locked(cfg)
+        for before, baseline in applied:
+            before.clear()
+            before.update(baseline)
 
 
 def _save_config_locked(cfg: dict[str, Any]) -> None:
@@ -3362,6 +3464,7 @@ def _save_config_locked(cfg: dict[str, Any]) -> None:
     _normalize_stremio(data)
     _normalize_floppy(data)
     _normalize_scrob(data)
+    _normalize_bingebase(data)
     _normalize_anime_mapping(data)
     ensure_config_resource_ids(data)
     _normalize_scheduling(data)
