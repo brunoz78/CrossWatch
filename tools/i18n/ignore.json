@@ -533,5 +533,14 @@
  "?follow=1",
  "fallback=2&",
  "nowStreamKey(row) === nowStreamKey(item))) : 0; nav.hidden = streams.length",
- "S{0}E{1}–E{2}"
+ "S{0}E{1}–E{2}",
+ "&activity=1&tz={0}&day={1}",
+ "&type={0}",
+ "?provider={0}",
+ "history?tracker={0}&tool=changes&q={1}",
+ "input, select, textarea",
+ "NFC",
+ "NFKD",
+ "ResizeObserver",
+ "{0}PRO"
 ]

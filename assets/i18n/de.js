@@ -9292,6 +9292,15 @@ window.CW_I18N_DICT = {
   "services": "Dienste",
   "Zuletzt geprüft {0}": "Zuletzt geprüft {0}",
   "Gespeicherte Daten von {0} · wird aktualisiert": "Daten {0} gespeichert · wird aktualisiert",
+  "BingeBase PRO": "BingeBase PRO",
+  "PRO": "PRO",
+  "Click Connect BingeBase and approve the code at bingebase.com/activate. No API keys are needed — CrossWatch ships its own BingeBase app id.": "Klicke auf «BingeBase verbinden» und bestätige den Code auf bingebase.com/activate. Es braucht keine API-Schlüssel, CrossWatch bringt eine eigene BingeBase-App-ID mit.",
+  "Connect with Device Code or your Stremio email and password. CrossWatch stores only the returned auth key.": "Per Gerätecode oder mit E-Mail und Passwort von Stremio verbinden. CrossWatch speichert nur den zurückgegebenen Zugangsschlüssel.",
+  "Connect your BingeBase account with a device code.": "Verbinde dein BingeBase-Konto mit einem Gerätecode.",
+  "Email and password": "E-Mail und Passwort",
+  "Open link.stremio.com, enter this code and sign in to approve CrossWatch.": "Öffne link.stremio.com, gib diesen Code ein und melde dich an, um CrossWatch zu bestätigen.",
+  "Resume dropped and on hold shows": "Abgebrochene und pausierte Serien wieder aufnehmen",
+  "Set a show back to Watching when you watch a new episode, also when you set the status yourself. Requires automatic status updates. A sync can set the status back while the show is still dropped on another service.": "Setzt eine Serie wieder auf «Am Schauen», wenn du eine neue Episode schaust, auch wenn du den Status selbst gesetzt hast. Braucht automatische Statusänderungen. Ein Abgleich kann den Status zurücksetzen, solange die Serie bei einem anderen Dienst noch abgebrochen ist.",
   "← Tracker": "← Tracker"
  }
 };
