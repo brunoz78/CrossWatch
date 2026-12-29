@@ -548,5 +548,11 @@
  "DownloadsPanel",
  "RADARR",
  "SONARR",
- "{0} TB"
+ "{0} TB",
+ "/art/tmdb/{0}/{1}?fallback=2&kind=backdrop&av={2}&size={3}{4}",
+ "DownloadsPage",
+ "idle is-{0}",
+ "live is-{0}",
+ "NFD",
+ "{0}?returnTo={1}{2}"
 ]

@@ -9304,6 +9304,10 @@ window.CW_I18N_DICT = {
   "4 digits": "4 Ziffern",
   ". Set the Redirect URL to": ". Setze die Weiterleitungs-URL auf",
   "Benachrichtigung entfernen: {0}": "Benachrichtigung entfernen: {0}",
+  "Calendar": "Kalender",
+  "Downloads": "Downloads",
+  "My requests": "Meine Wünsche",
+  "{0} cannot contain |.": "{0} darf kein | enthalten.",
   "← Tracker": "← Tracker"
  }
 };

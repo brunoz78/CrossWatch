@@ -1,4 +1,5 @@
 [
  "settings.meta.tmdb.desc",
- "connections.auth.kodi.addonVersion"
+ "connections.auth.kodi.addonVersion",
+ "library.downloads.page.perSecond"
 ]
