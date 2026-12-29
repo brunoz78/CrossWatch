@@ -725,7 +725,12 @@
   }
 
   function showDownloadFocus() {
-    if (!state.downloadFocus || state.tab !== "downloads" || root.hidden) return;
+    if (state.tab !== "downloads" || root.hidden) return;
+    if (state.downloadScroll && state.downloads) {
+      state.downloadScroll = false;
+      if (!root.querySelector(".cw-mm-body")?.scrollTop) scrollToTabs();
+    }
+    if (!state.downloadFocus) return;
     const node = root.querySelector(state.downloadFocus.episode != null ? ".cw-dlp-episode.is-focus" : ".cw-dlp-season.is-open");
     if (!node?.scrollIntoView) return;
     state.downloadFocus = null;
@@ -740,11 +745,13 @@
       renderPanel();
       void loadDownloads(state.item, state.seq);
     }
-    root.querySelector(".cw-mm-tabs")?.scrollIntoView?.({ block: "start" });
+    scrollToTabs();
     showDownloadFocus();
   }
 
-  const DOWNLOAD_ICONS = { available: "download_done", partly_available: "incomplete_circle", downloading: "downloading", requested: "cloud_download", waiting: "schedule", not_monitored: "bookmark", not_requested: "download", unavailable: "cloud_off" };
+  const scrollToTabs = () => root.querySelector(".cw-mm-tabs")?.scrollIntoView?.({ block: "start" });
+
+  const DOWNLOAD_ICONS = { available: "download_done", partly_available: "incomplete_circle", downloading: "downloading", requested: "cloud_download", waiting: "schedule", not_monitored: "search_off", not_requested: "download", unavailable: "cloud_off" };
 
   function downloadLook(target) {
     const say = (key, vars) => T(`library.downloads.${key}`, vars);
@@ -807,13 +814,16 @@
     void first?.dismiss();
     state.cw = options.cw || null;
     state.list = options.list?.endpoint ? { endpoint: String(options.list.endpoint), name: String(options.list.name || ""), tmdb: tmdbOf(item), kind: kindOf(item) } : null;
-    state.trail = [{ item: titleItem(item), view: viewOf(item, options.view || null), person: null, tab: "overview", scroll: 0 }];
+    const downloads = options.downloads || null;
+    state.trail = [{ item: titleItem(item), view: downloads ? null : viewOf(item, options.view || null), person: null, tab: downloads ? "downloads" : "overview", scroll: 0, ...(downloads?.season != null ? { focus: downloads } : {}) }];
     state.trailAt = 0;
     root.querySelectorAll("details[open]").forEach((details) => { details.open = false; });
     root.hidden = false;
     if (window.CW?.MobileUI?.mobile() && !root.mobileLayer) root.mobileLayer = window.CW.MobileUI.overlay(root, close);
     document.documentElement.classList.add("cw-mm-open");
-    return show(state.trail[0], true);
+    const shown = show(state.trail[0], true);
+    state.downloadScroll = !!downloads;
+    return shown;
   }
 
   const sameTitleAs = (item) => !!state.item && tmdbOf(state.item) === tmdbOf(item) && kindOf(state.item) === kindOf(item);
@@ -826,6 +836,7 @@
     state.tab = entry.tab || "overview";
     if (state.tab !== "downloads" || entry.focus) closeDownloadPanel();
     state.downloadFocus = entry.focus || null;
+    state.downloadScroll = false;
     if (entry.overviewSeason !== undefined) state.overviewSeason = entry.overviewSeason;
     if (entry.season !== undefined) state.season = entry.season;
     personView = entry.person != null ? { id: entry.person, loading: true } : null;
@@ -1180,7 +1191,7 @@
     if (key === "collection") return plural(have, "service");
     if (key === "synced" && !isMovie() && Array.isArray(entry.episodes)) return plural(entry.episodes.length, "episode");
     if (key === "synced") return plural(entry.count, "play");
-    return `${have} of ${total}`;
+    return T("dashboard.syncbar.progressOf", { done: have, total });
   }
 
   const COLL_PACKAGING = { keep_case: T("profile.media.pack.keepCase"), steelbook: "Steelbook", digipak: "Digipak", mediabook: "Mediabook", slipcover: "Slipcover", box_set: "Box set", other: T("profile.media.pack.other") };

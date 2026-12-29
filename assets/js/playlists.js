@@ -28,6 +28,7 @@
   };
   const NAME_MAX = 10;
   const PLAYLIST_NAME_MAX = 20;
+  const LABEL_NAME_MAX = 100;
   const EMPTY_PROVIDER_RETRIES = 2;
   const EMPTY_PROVIDER_RETRY_MS = 300;
   const SAFE_NAME_CHARS = " _.'-&()";
@@ -237,6 +238,16 @@
     return true;
   }
 
+  function endpointReadable(endpoint) {
+    return !!endpoint && endpoint.can_read !== false;
+  }
+
+  function writeOnlyType(provider, type) {
+    const key = String(provider || "").toUpperCase();
+    const found = state.providers.find((p) => String(p.provider || "").toUpperCase() === key);
+    return ((found && found.capabilities && found.capabilities.write_only_endpoint_types) || []).includes(String(type || "").toLowerCase());
+  }
+
   function rulesetById(id) {
     return state.rulesets.find((rs) => rs.id === id) || null;
   }
@@ -250,6 +261,7 @@
 
   function createTypeLabel(type) {
     if (type === "cloud_list") return T("playlists.cloudList");
+    if (isLabelType(type)) return `${labelTypeText(type)} (${T("connections.beta")})`;
     return CREATE_TYPE_LABELS[type] || titleize(type);
   }
 
@@ -500,10 +512,24 @@
     return `<div class="pl-main-text">${esc(titleize(rule || "direct"))}</div><div class="pl-muted">${esc(targetText)}</div>`;
   }
 
+  function isLabelType(type) {
+    return ["label", "tag"].includes(String(type || "").toLowerCase());
+  }
+
+  function labelTypeText(type) {
+    return T(String(type).toLowerCase() === "tag" ? "playlists.listType.tag" : "playlists.listType.label");
+  }
+
+  function compareLists(a, b) {
+    return Number(isLabelType(wizardResourceType(a))) - Number(isLabelType(wizardResourceType(b)))
+      || String(a.name || a.id).localeCompare(String(b.name || b.id), undefined, { sensitivity: "base", numeric: true });
+  }
+
   function listTypeLabel(ep) {
     if (endpointIsDiscovery(ep)) return T("playlists.listType.discovery");
     const id = String(ep.playlist_id || "").toLowerCase();
     const raw = String(ep.playlist_type || ep.endpoint_type || ep.kind || "").toLowerCase();
+    if (isLabelType(raw)) return `${labelTypeText(raw)} (${T("connections.beta")})`;
     if (id.includes("watchlist") || raw === "watchlist") return T("playlists.listType.watchlist");
     if (raw === "custom_list") return T("playlists.listType.custom");
     if (raw === "cloud_list") return T("playlists.cloudList");
@@ -1092,11 +1118,11 @@
   }
 
   function listTakesTitles(ep) {
-    return !!ep && !!ep.playlist_id && !ep.missing && !ep.smart && !endpointIsDiscovery(ep) && ep.can_add !== false;
+    return !!ep && !!ep.playlist_id && !ep.missing && !ep.smart && !endpointIsDiscovery(ep) && endpointReadable(ep) && ep.can_add !== false;
   }
 
   function listTakesRemovals(ep) {
-    return !!ep && !!ep.playlist_id && !ep.missing && !ep.smart && !endpointIsDiscovery(ep) && ep.can_remove !== false;
+    return !!ep && !!ep.playlist_id && !ep.missing && !ep.smart && !endpointIsDiscovery(ep) && endpointReadable(ep) && ep.can_remove !== false;
   }
 
   function openListAdd() {
@@ -1543,7 +1569,7 @@
             <div class="pl-section-head">
               <div><div class="pl-section-title">${T("playlists.listSyncs")}</div><div class="pl-section-sub">${T("playlists.listSyncsHint")}</div></div>
               <div class="pl-section-actions">
-                <button class="pl-btn small" type="button" id="pl-exclusions-btn" data-action="exclusions-open">${exclusionsButtonLabel()}</button>
+                ${managedUser() ? "" : `<button class="pl-btn small" type="button" id="pl-exclusions-btn" data-action="exclusions-open">${exclusionsButtonLabel()}</button>`}
                 <button class="pl-btn small" data-action="activity-all">${TH("playlists.history")}</button>
                 <button class="pl-btn small" data-action="rulesets-open" ${state.loaded ? "" : "disabled"}><span class="material-symbols-rounded" aria-hidden="true">rule</span>${TH("playlists.map.rulesets")}</button>
                 <button class="pl-btn small accent" data-action="sync-wizard" ${state.loaded ? "" : "disabled"}><span class="material-symbols-rounded" aria-hidden="true">add</span>${TH("playlists.newSync")}</button>
@@ -1638,6 +1664,10 @@
     all.indeterminate = picks.size > 0 && picks.size < boxes.length;
     $(".pl-exclusions-bar", root).hidden = !picks.size;
     $("[data-exclude-picked]", root).textContent = T("playlists.exclusions.removeSelected", {count: picks.size});
+  }
+
+  function managedUser() {
+    return !!window.CW?.AuthState?.read?.()?.isManaged;
   }
 
   function exclusionsButtonLabel() {
@@ -2085,6 +2115,28 @@
     return safeNameError(name, T("playlists.newPlaylistName"), PLAYLIST_NAME_MAX);
   }
 
+  function newListNameMax(type) {
+    return isLabelType(type) ? LABEL_NAME_MAX : PLAYLIST_NAME_MAX;
+  }
+
+  function newListNameError(name, type) {
+    if (!isLabelType(type)) return playlistNameError(name);
+    const label = T("playlists.newPlaylistName");
+    const clean = String(name || "").trim();
+    if (!clean) return `${label} is required.`;
+    if (clean.length > LABEL_NAME_MAX) return `${label} must be ${LABEL_NAME_MAX} characters or fewer.`;
+    if (/[|\p{C}]/u.test(clean)) return `${label} cannot contain |.`;
+    return "";
+  }
+
+  function fitNewListName(input, provider) {
+    if (input) input.maxLength = Math.max(...creatableEndpointTypes(provider).map(newListNameMax));
+  }
+
+  function endpointCreateType(root) {
+    return val("#pl-ep-create-type", root) || creatableEndpointTypes(val("#pl-ep-provider", root))[0];
+  }
+
   function applyFieldError(input, err, okText) {
     if (!input) return;
     const field = input.closest(".pl-field");
@@ -2270,7 +2322,7 @@
     const endpointType = String(resource.discovery ? "discovery" : ((resource.extra && resource.extra.endpoint_type) || resource.endpoint_type || resource.playlist_type || resource.kind || "playlist")).toLowerCase();
     const kind = String(resource.kind || "").toLowerCase();
     const mediaTypes = Array.isArray(resource.media_types) ? resource.media_types : [];
-    const raw = [kind || endpointType, endpointType, resource.extra && resource.extra.server ? "server" : "", ...mediaTypes, resource.discovery || !resource.writable ? "read-only" : "", resource.smart ? "smart" : ""].filter(Boolean);
+    const raw = isLabelType(endpointType) ? [endpointType, resource.writable ? "" : "read-only"].filter(Boolean) : [kind || endpointType, endpointType, resource.extra && resource.extra.server ? "server" : "", ...mediaTypes, resource.discovery || !resource.writable ? "read-only" : "", resource.smart ? "smart" : ""].filter(Boolean);
     const seen = new Set();
     const map = {
       playlist: ["queue_music", T("playlists.listType.playlist")],
@@ -2283,6 +2335,8 @@
       share_link: ["link", T("playlists.listType.shareLink")],
       collaboration: ["group", T("playlists.listType.shared")],
       collection: ["collections_bookmark", T("playlists.listType.collection")],
+      label: ["label", T("playlists.listType.label")],
+      tag: ["label", T("playlists.listType.tag")],
       server: ["dns", T("playlists.privacy.server")],
       cloud_list: ["cloud", T("playlists.cloudList")],
       movie: ["movie", T("playlists.type.movies")],
@@ -2344,6 +2398,7 @@
             <span class="pl-resource-name">${esc(r.name || r.id || "-")}${r.extra && r.extra.item_count != null ? ` <span class="pl-muted">· ${esc(T("playlists.count.item", {count: r.extra.item_count}))}</span>` : ""}</span>
           </span>
           <span class="pl-resource-badges" aria-label="${TH("playlists.playlistProperties")}">
+            ${isLabelType(wizardResourceType(r)) ? `<span class="cw-beta-badge">${TH("connections.beta")}</span>` : ""}
             ${badges.map((badge) => `<span class="pl-resource-badge material-symbols-rounded" title="${esc(badge.title)}" aria-label="${esc(badge.title)}" data-kind="${esc(badge.key)}">${esc(badge.icon)}</span>`).join("")}
           </span>
         </button>
@@ -2402,7 +2457,7 @@
   function syncEndpointCreatePanel(root) {
     const submit = $("#pl-ep-create-submit", root);
     if (!submit) return;
-    const err = endpointCreateMode(root) ? playlistNameError(val("#pl-ep-create-name", root)) : "";
+    const err = endpointCreateMode(root) ? newListNameError(val("#pl-ep-create-name", root), endpointCreateType(root)) : "";
     submit.disabled = !!err;
     submit.title = err || T("playlists.manage.createHint");
   }
@@ -2430,15 +2485,15 @@
     const submit = $("#pl-ep-create-submit", root);
     const nameInput = $("#pl-ep-create-name", root);
     const createName = val("#pl-ep-create-name", root);
-    const err = playlistNameError(createName);
-    applyFieldError(nameInput, err, `${String(createName || "").trim().length}/${PLAYLIST_NAME_MAX} characters`);
+    const err = newListNameError(createName, endpointCreateType(root));
+    applyFieldError(nameInput, err, `${String(createName || "").trim().length}/${newListNameMax(endpointCreateType(root))} characters`);
     if (err) {
       syncModalPrimary(ctx);
       return;
     }
     const provider = val("#pl-ep-provider", root);
     const instance = val("#pl-ep-instance", root) || "default";
-    const mediaType = val("#pl-ep-create-type", root) || creatableEndpointTypes(provider)[0];
+    const mediaType = endpointCreateType(root);
     const privacy = privacyPayload($("#pl-ep-create-privacy", root), $("#pl-ep-create-privacy-wrap", root)?.classList.contains("hidden"));
     if (submit) {
       submit.disabled = true;
@@ -2448,6 +2503,7 @@
     try {
       const res = await API.resourceCreate({ provider, instance, name: createName, media_type: mediaType, ...privacy });
       const resource = res.resource || {};
+      if (isLabelType(wizardResourceType(resource))) keepUnlistedResource(root, provider, instance, resource);
       const search = $("#pl-ep-playlist-search", root);
       if (search) search.value = "";
       setEndpointCreateMode(root, false);
@@ -2464,6 +2520,12 @@
     }
   }
 
+  function keepUnlistedResource(root, provider, instance, resource) {
+    const linked = (root.__plLinkedResources ||= {});
+    const key = `${provider}|${instance}`;
+    linked[key] = [...(linked[key] || []).filter((r) => String(r.id) !== String(resource.id)), resource];
+  }
+
   async function addEndpointResourceFromLink(root, ctx, isEdit) {
     const input = $("#pl-ep-link-ref", root);
     const submit = $("#pl-ep-link-submit", root);
@@ -2478,9 +2540,7 @@
     try {
       const res = await API.resourceResolve(provider, instance, ref);
       const resource = res.resource || {};
-      const linked = (root.__plLinkedResources ||= {});
-      const key = `${provider}|${instance}`;
-      linked[key] = [...(linked[key] || []).filter((r) => String(r.id) !== String(resource.id)), resource];
+      keepUnlistedResource(root, provider, instance, resource);
       if (val("#pl-ep-provider", root) !== provider || (val("#pl-ep-instance", root) || "default") !== instance) return;
       if (input) input.value = "";
       const search = $("#pl-ep-playlist-search", root);
@@ -2595,7 +2655,7 @@
     const logo = providerLogo(provider);
     const rawType = String(ep.playlist_type || ep.endpoint_type || ep.kind || ep.source_kind || option?.dataset?.type || "").toLowerCase();
     const isWatchlist = rawType.includes("watchlist") || String(playlist || "").toLowerCase() === "watchlist";
-    const typeBadge = endpointIsDiscovery(ep) ? T("playlists.listType.discovery") : isWatchlist ? T("playlists.listType.watchlist") : (!["", "regular", "playlist"].includes(rawType) ? titleize(rawType) : "");
+    const typeBadge = endpointIsDiscovery(ep) ? T("playlists.listType.discovery") : isLabelType(rawType) ? listTypeLabel(ep) : isWatchlist ? T("playlists.listType.watchlist") : (!["", "regular", "playlist"].includes(rawType) ? titleize(rawType) : "");
     const note = playlist && playlist !== label && !isWatchlist ? playlist : "";
     return {
       label,
@@ -2780,8 +2840,8 @@
     const search = $("#pl-ep-playlist-search", root);
     const simklWarning = $("#pl-ep-simkl-warning", root);
     const validateCreateName = () => {
-      const err = createCheck.checked ? playlistNameError(createName.value) : "";
-      applyFieldError(createName, err, `${String(createName.value || "").trim().length}/${PLAYLIST_NAME_MAX} characters`);
+      const err = createCheck.checked ? newListNameError(createName.value, endpointCreateType(root)) : "";
+      applyFieldError(createName, err, `${String(createName.value || "").trim().length}/${newListNameMax(endpointCreateType(root))} characters`);
       return err;
     };
     addModalValidator(ctx, validateCreateName);
@@ -2819,6 +2879,7 @@
       const help = $("#pl-ep-create-type-help", root);
       if (help) help.textContent = types.includes("cloud_list") ? T("playlists.ep.cloudHint") : (types.every((t) => CREATE_TYPE_LABELS[t]) ? T("playlists.ep.oneKind") : T("playlists.ep.collectionsHint"));
       window.CW?.IconSelect?.enhance?.(select, { className: "cw-plain-select" });
+      fitNewListName(createName, providerSelect.value);
       updateCreatePrivacy();
     };
     const updateCreatePrivacy = () => {
@@ -2867,7 +2928,7 @@
       syncModalPrimary(ctx);
     });
     $("#pl-ep-create-submit", root)?.addEventListener("click", () => createProviderPlaylistFromPanel(root, ctx, isEdit));
-    $("#pl-ep-create-type", root)?.addEventListener("change", updateCreatePrivacy);
+    $("#pl-ep-create-type", root)?.addEventListener("change", () => { updateCreatePrivacy(); syncEndpointCreatePanel(root); syncModalPrimary(ctx); });
     $("#pl-ep-edit-cancel", root)?.addEventListener("click", () => setEndpointManageMode(root, ""));
     $("#pl-ep-edit-submit", root)?.addEventListener("click", () => renameProviderPlaylistFromPanel(root, ctx, isEdit));
     $("#pl-ep-list-link", root)?.addEventListener("click", () => {
@@ -2920,7 +2981,7 @@
     const stale = () => seq !== root.__plEndpointLoadSeq || val("#pl-ep-provider", root) !== provider || (val("#pl-ep-instance", root) || "default") !== instance;
     try {
       const data = await API.resources(provider, instance);
-      const resources = [...(data.resources || [])];
+      const resources = [...(data.resources || [])].sort((a, b) => Number(isLabelType(wizardResourceType(a))) - Number(isLabelType(wizardResourceType(b))));
       const has = (id) => resources.some((r) => String(r.id) === String(id));
       ((root.__plLinkedResources || {})[`${provider}|${instance}`] || []).forEach((r) => { if (!has(r.id)) resources.push(r); });
       let resolveError = "";
@@ -2940,7 +3001,7 @@
         refreshEndpointResourceSelection(root, root.__plEndpointCtx);
         return;
       }
-      select.innerHTML = [...resources].sort((a, b) => String(a.name || a.id).localeCompare(String(b.name || b.id), undefined, { sensitivity: "base", numeric: true })).map((r) => {
+      select.innerHTML = [...resources].sort(compareLists).map((r) => {
         const caps = resourceCaps(r);
         const endpointType = r.discovery ? "discovery" : ((r.extra && r.extra.endpoint_type) || r.endpoint_type || r.playlist_type || r.kind || "");
         const shouldSelect = selected ? r.id === selected : (!isEdit && resources[0] && r.id === resources[0].id);
@@ -2968,9 +3029,9 @@
     if (!provider) throw new Error(T("playlists.ep.providerRequired"));
     if (create) {
       const createName = val("#pl-ep-create-name", root);
-      const createNameErr = playlistNameError(createName);
+      const createType = endpointCreateType(root);
+      const createNameErr = newListNameError(createName, createType);
       if (createNameErr) throw new Error(createNameErr);
-      const createType = val("#pl-ep-create-type", root) || creatableEndpointTypes(provider)[0];
       const privacy = privacyPayload($("#pl-ep-create-privacy", root), $("#pl-ep-create-privacy-wrap", root)?.classList.contains("hidden"));
       await API.epUpsert({ id: isEdit ? seed.id : "", name: name || nextEndpointName(0, isEdit ? seed.id : ""), provider, instance, create: true, create_name: createName, media_type: createType, ...privacy });
     } else {
@@ -3043,7 +3104,7 @@
     }
     const seed = draft || mapping || {};
     const isEdit = !!mapping && !clone && !draft;
-    const source = seed.source_endpoint || (state.endpoints[0] && state.endpoints[0].id) || "";
+    const source = seed.source_endpoint || (state.endpoints.find(endpointReadable) || {}).id || "";
     const targets = seed.target_endpoints || (state.endpoints.find((e) => e.id !== source) ? [state.endpoints.find((e) => e.id !== source).id] : []);
     const target = targets.find((id) => id !== source) || targets[0] || "";
     const title = isEdit ? T("playlists.map.editTitle") : T("playlists.createMapping");
@@ -3131,11 +3192,12 @@
     bindNameValidation(ctx, "#pl-map-name", T("playlists.map.name"));
     const refresh = () => {
       const source = val("#pl-map-source", root);
+      $$("#pl-map-source option", root).forEach((opt) => { opt.disabled = !endpointReadable(endpointById(opt.value)); });
       $$("#pl-map-targets option", root).forEach((opt) => { opt.disabled = opt.value === source; });
       const targetSelect = $("#pl-map-targets", root);
       $$("#pl-map-targets option", root).forEach((opt) => {
         const ep = endpointById(opt.value);
-        opt.disabled = opt.value === source || !endpointWritable(ep);
+        opt.disabled = opt.value === source || !endpointWritable(ep) || (!endpointReadable(ep) && endpointIsDiscovery(endpointById(source)));
       });
       if (targetSelect.value === source || (targetSelect.selectedOptions[0] && targetSelect.selectedOptions[0].disabled)) {
         const next = Array.from(targetSelect.options || []).find((opt) => !opt.disabled);
@@ -3148,6 +3210,7 @@
       const sourceEp = endpointById(source);
       const targetEp = endpointById(targetSelect.value);
       const sourceDiscovery = endpointIsDiscovery(sourceEp);
+      const targetWriteOnly = !!targetEp && !endpointReadable(targetEp);
       const simklWarning = $("#pl-map-simkl-warning", root);
       const usesSimkl = [sourceEp, targetEp].some((ep) => String((ep && ep.provider) || "").toUpperCase() === "SIMKL");
       if (simklWarning) simklWarning.classList.toggle("hidden", !usesSimkl);
@@ -3158,6 +3221,16 @@
         const el = $(sel, root);
         if (el) el.disabled = sourceDiscovery;
       });
+      const mirrorOption = $('#pl-map-membership option[value="mirror"]', root);
+      if (mirrorOption) mirrorOption.disabled = targetWriteOnly;
+      if (targetWriteOnly && !sourceDiscovery) {
+        $("#pl-map-direction", root).value = "one_way";
+        $("#pl-map-ruleset", root).value = "";
+        ["#pl-map-direction", "#pl-map-ruleset"].forEach((sel) => { $(sel, root).disabled = true; });
+        if (val("#pl-map-membership", root) === "mirror") $("#pl-map-membership", root).value = "managed_only";
+        rule = null;
+        direction = "one_way";
+      }
       if (sourceDiscovery) {
         $("#pl-map-direction", root).value = "one_way";
         $("#pl-map-ruleset", root).value = "";
@@ -3277,6 +3350,8 @@
 
   function wizardCreateType(resource, provider) {
     const types = creatableEndpointTypes(provider);
+    const label = resource && isLabelType(wizardResourceType(resource)) && types.find(isLabelType);
+    if (label) return label;
     const single = { movies: "movie", shows: "show", tv: "show" };
     const wanted = ((resource && resource.media_types) || []).map((t) => String(t || "").toLowerCase());
     return wanted.find((t) => types.includes(t)) || wanted.map((t) => single[t] || t).find((t) => types.includes(t)) || types[0];
@@ -3403,15 +3478,28 @@
         sync();
         return;
       }
-      const rows = (lists.get(cacheKey) || []).filter((r) => !writable || wizardResourceWritable(r));
+      const rows = (lists.get(cacheKey) || []).filter((r) => (writable ? wizardResourceWritable(r) : r.can_read !== false));
       const canCreate = writable && creatableEndpointTypes(account.provider).length > 0;
       select.innerHTML = (canCreate ? `<option value="__new__">${TH("playlists.wizard.createNew")}</option>` : "")
-        + [...rows].sort((a, b) => String(a.name || a.id).localeCompare(String(b.name || b.id), undefined, { sensitivity: "base", numeric: true })).map((r) => `<option value="${esc(r.id)}">${esc(r.name || r.id)}${wizardResourceType(r) === "watchlist" || String(r.id).toLowerCase().includes("watchlist") ? "" : ` (${esc(titleize(wizardResourceType(r) || "list"))})`}</option>`).join("")
+        + [...rows].sort(compareLists).map((r) => `<option value="${esc(r.id)}">${esc(r.name || r.id)}${!isLabelType(wizardResourceType(r)) && (wizardResourceType(r) === "watchlist" || String(r.id).toLowerCase().includes("watchlist")) ? "" : ` (${esc(isLabelType(wizardResourceType(r)) ? `${labelTypeText(wizardResourceType(r))}, ${T("connections.beta")}` : titleize(wizardResourceType(r) || "list"))})`}</option>`).join("")
         || `<option value="">${TH("playlists.wizard.noneFound")}</option>`;
       if (rows.length) select.value = String(rows[0].id);
       if (writable) select.dataset.canCreate = canCreate ? "1" : "";
       select.disabled = false;
       sync();
+    }
+
+    function newListType() {
+      const account = destination() === "publish" ? null : accountOf("#pl-wz-dst-account");
+      const types = account ? creatableEndpointTypes(account.provider) : [];
+      return types.length > 1 ? val("#pl-wz-new-type", root) : types[0];
+    }
+
+    function targetWriteOnly() {
+      const account = accountOf("#pl-wz-dst-account"), id = val("#pl-wz-dst-list", root);
+      if (!account) return false;
+      if (id === "__new__") return writeOnlyType(account.provider, newListType());
+      return ((lists.get(key(account)) || []).find((r) => String(r.id) === id) || {}).can_read === false;
     }
 
     function syncNewListOptions(account) {
@@ -3425,6 +3513,7 @@
         window.CW?.IconSelect?.enhance?.(typeSelect, { className: "cw-plain-select" });
       }
       if (typeWrap) typeWrap.hidden = types.length <= 1;
+      if (account) fitNewListName($("#pl-wz-new-name", root), account.provider);
       const type = types.length > 1 ? val("#pl-wz-new-type", root) : types[0];
       const opts = account ? fillPrivacySelect($("#pl-wz-new-privacy", root), account.provider, type) : null;
       if (privacyWrap) privacyWrap.hidden = !opts;
@@ -3453,13 +3542,17 @@
       syncNewListOptions(creating ? dstAccount : null);
       const nameInput = $("#pl-wz-new-name", root);
       const src = sourceResource();
-      if (nameInput && !nameInput.dataset.dirty && src) nameInput.value = String(src.name || "").replace(/[^A-Za-z0-9 _.'&()-]/g, "").trim().slice(0, PLAYLIST_NAME_MAX);
+      if (nameInput && !nameInput.dataset.dirty && src) nameInput.value = isLabelType(newListType()) ? String(src.name || "").replaceAll("|", " ").trim().slice(0, LABEL_NAME_MAX) : String(src.name || "").replace(/[^A-Za-z0-9 _.'&()-]/g, "").trim().slice(0, PLAYLIST_NAME_MAX);
       const discovery = !!(src && src.discovery);
+      const writeOnly = !publishing && targetWriteOnly();
       root.querySelectorAll('input[name="pl-wz-mode"]').forEach((input) => {
-        input.disabled = discovery && input.value !== "mirror";
-        if (discovery && input.value === "mirror") input.checked = true;
+        input.disabled = input.value === "mirror" ? writeOnly : discovery;
+        if (discovery && !writeOnly && input.value === "mirror") input.checked = true;
       });
-      $("#pl-wz-note", root).textContent = discovery
+      if (writeOnly && root.querySelector('input[name="pl-wz-mode"][value="mirror"]').checked) root.querySelector('input[name="pl-wz-mode"][value="managed_only"]').checked = true;
+      $("#pl-wz-note", root).textContent = writeOnly
+        ? T("playlists.wizard.noExactCopy")
+        : discovery
         ? T("playlists.wizard.discoveryExact")
         : publishing ? T("playlists.wizard.afterCreate") : "";
       syncModalPrimary(ctx);
@@ -3470,7 +3563,8 @@
       const publishing = destination() === "publish";
       const target = val("#pl-wz-dst-list", root);
       if (!publishing && !target) return T("playlists.wizard.chooseDestination");
-      if (publishing || target === "__new__") return playlistNameError(val("#pl-wz-new-name", root));
+      if (!publishing && sourceResource()?.discovery && targetWriteOnly()) return T("playlists.wizard.noExactCopy");
+      if (publishing || target === "__new__") return newListNameError(val("#pl-wz-new-name", root), newListType());
       if (val("#pl-wz-src-account", root) === val("#pl-wz-dst-account", root) && val("#pl-wz-src-list", root) === target) return T("playlists.wizard.mustDiffer");
       return "";
     }];
@@ -3547,6 +3641,7 @@
     const src = endpointById(mapping.source_endpoint) || mapping.source || {};
     const targets = (mapping.target_endpoints || []).map((id) => endpointById(id)).filter(Boolean);
     const discovery = endpointIsDiscovery(src);
+    const writeOnly = targets.some((ep) => !endpointReadable(ep));
     const current = discovery ? "mirror" : String(mapping.membership || "managed_only");
     const ctx = openModal({
       icon: "edit",
@@ -3559,9 +3654,9 @@
         <div class="pl-form pl-wizard">
           <div class="pl-wizard-pair">${listRef(src, mapping.source_endpoint)}<span class="cw-route-arrow" aria-hidden="true"></span>${targets.map((t) => listRef(t)).join("") || mappingTargetRefs(mapping)}</div>
           <div class="pl-wizard-choice" role="radiogroup" aria-label="${TH("playlists.map.syncMode")}">
-            ${SYNC_MODES.map(([value, label, hint]) => `<label><input type="radio" id="pl-se-mode-${value}" name="pl-se-mode" value="${value}" ${value === current ? "checked" : ""} ${discovery && value !== "mirror" ? "disabled" : ""}><span><b>${esc(label)}</b><small>${esc(hint)}</small></span></label>`).join("")}
+            ${SYNC_MODES.map(([value, label, hint]) => `<label><input type="radio" id="pl-se-mode-${value}" name="pl-se-mode" value="${value}" ${value === current ? "checked" : ""} ${(value === "mirror" ? writeOnly : discovery) ? "disabled" : ""}><span><b>${esc(label)}</b><small>${esc(hint)}</small></span></label>`).join("")}
           </div>
-          ${discovery ? `<div class="pl-muted">${TH("playlists.wizard.discoveryExact")}</div>` : ""}
+          ${discovery || writeOnly ? `<div class="pl-muted">${TH(writeOnly ? "playlists.wizard.noExactCopy" : "playlists.wizard.discoveryExact")}</div>` : ""}
           <label class="pl-wizard-check"><input type="checkbox" id="pl-se-enabled" ${mapping.enabled ? "checked" : ""}><span>${TH("playlists.wizard.activeHint")}</span></label>
           <div><button type="button" class="pl-link" data-sync-advanced>${TH("playlists.wizard.moreSettings")}</button></div>
         </div>
@@ -4167,7 +4262,7 @@
       API.runSummary().catch(() => null),
     ]);
     state.published = await API.published().catch(() => ({ lists: [], formats: [] }));
-    state.exclusions = (await API.exclusions().catch(() => ({ exclusions: [] }))).exclusions || [];
+    state.exclusions = managedUser() ? [] : (await API.exclusions().catch(() => ({ exclusions: [] }))).exclusions || [];
     return { providers, endpoints, mappings, rulesets, overview, activity, runSummary };
   }
 

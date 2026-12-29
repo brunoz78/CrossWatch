@@ -13,7 +13,7 @@ const plain = (value) => JSON.parse(JSON.stringify(value ?? null));
 const SHOW = {
   kind: "sonarr", instance: "default", label: "Sonarr", state: "downloading", item_id: 1, monitored: true, profile_id: 4, size: 2 * 1024 ** 3, added: "2026-12-01",
   seasons: [{ number: 1, monitored: true, episodes: 2, available: 2, wanted: 2, size: 1024 ** 3 }, { number: 2, monitored: true, episodes: 3, available: 1, wanted: 3, size: 1024 ** 3 }, { number: 3, monitored: true, episodes: 5, available: 0, wanted: 0, size: 0 }],
-  downloads: [{ id: 9, name: "Show.S02E02", percent: 40, time_left: "00:10:00", episodes: [22], seasons: [2], episode: { season: 2, number: 2, title: "Two", date: "2020-01-08" }, stuck: true, problem: "No space <left>" }],
+  downloads: [{ id: 9, name: "Show.S02E02", percent: 40, time_left: "00:10:00", episodes: [22], seasons: [2], episode: { season: 2, number: 2, title: "Two", date: "2020-01-08" }, stuck: true, problem: "No seeds <left>", fix: "retry" }],
 };
 const EPISODES = [
   { id: 21, number: 1, title: "One", date: "2020-01-01", monitored: true, state: "available", quality: "Bluray-1080p", size: 1024 ** 3 },
@@ -41,6 +41,7 @@ function setup({ type = "show", rows = [SHOW], admin = true, canRequest = true, 
   context.window.CW.CardActions = { open: (node, entries) => menus.push(entries) };
   const art = { cover: (season) => `/cover/${season}`, still: (season, entry) => `/still/${season}/${entry.number}`, backdrop: () => "/backdrop" };
   const panel = context.window.CW.DownloadsPanel.create({ type, tmdb: "77", item: () => ({ title: "Title", year: "2020" }), date: (value) => value, render() {}, refresh, admin, canRequest, art, openDialog: (ref) => dialogs.push(ref), focus });
+  panel.confirmWith = (confirm) => { context.window.CW.MobileUI = { confirm: async (options) => confirm(options) }; };
   panel.update(rows);
   const click = async (act, data = {}) => {
     panel.click({ dataset: { dlAct: act, dlRef: "SONARR:default", ...data }, isConnected: true, getAttribute: () => "Title: More options" });
@@ -66,7 +67,7 @@ test("a show lists its seasons and reads episodes only when a season is opened",
   assert.match(cover(2), /inset\(67% 0 0\)[\s\S]*1 of 3 episodes/);
   assert.match(cover(3), /is-none[\s\S]*inset\(100% 0 0\)/);
   assert.match(html, /3 of 10 episodes/);
-  assert.match(html, /No space &lt;left&gt;/);
+  assert.match(html, /No seeds &lt;left&gt;/);
   assert.doesNotMatch(html, /data-dl-act="season-get"[^>]*data-dl-season="[13]"/);
   await f.click("season", { dlSeason: "2" });
   assert.deepEqual(f.calls.filter(([path]) => path === "episodes"), [["episodes", { tmdb: "77", server: "SONARR:default", season: "2" }]]);
@@ -127,6 +128,43 @@ test("monitoring, quality and stuck downloads are sent for the right title", asy
   const kept = setup({ confirm: false });
   await kept.pick("transfer", "Cancel", { dlId: "9" });
   assert.equal(kept.calls.some(([path]) => path === "manage"), false);
+});
+
+test("files are deleted for exactly what was chosen", async () => {
+  const f = setup({ replies: { episodes: { ok: true, episodes: [{ ...EPISODES[0], state: "available", size: 1024 ** 3, file: 7 }, { ...EPISODES[1], state: "available", size: 1024 ** 3, file: 7 }, EPISODES[2]] } } });
+  let answer = null, asked = null;
+  f.panel.confirmWith((options) => { asked = options; return answer; });
+  await tick();
+  const base = { server: "SONARR:default", media_type: "show", tmdb: "77" };
+  const sent = () => f.calls.filter(([path]) => path === "manage").map(([, body]) => body);
+  await f.click("season", { dlSeason: "2" });
+  await f.pick("episode", "Delete file", { dlSeason: "2", dlId: "21" });
+  assert.match(asked.message, /Title, S2\.E1 on .* is deleted \(1 GB\)[\s\S]*also has episode 2[\s\S]*cannot undo/);
+  assert.deepEqual(sent(), []);
+  answer = true;
+  await f.pick("episode", "Delete file", { dlSeason: "2", dlId: "21" });
+  assert.deepEqual(sent().at(-1), { ...base, op: "delete_files", episodes: [21] });
+  await f.click("more", { dlWhat: "episode", dlSeason: "2", dlId: "23" });
+  assert.equal(f.menus.at(-1).some((entry) => entry.label.startsWith("Delete")), false);
+  await f.pick("title", "Delete files");
+  assert.deepEqual(sent().at(-1), { ...base, op: "delete_files", whole: true });
+  answer = { files: true, block: false };
+  await f.pick("title", "Remove from");
+  assert.deepEqual(sent().at(-1), { ...base, op: "remove", files: true, block: false });
+  assert.ok(f.toasts.every(([, ok]) => ok));
+});
+
+test("another release is the main button only when it helps", async () => {
+  const labels = (f) => plain(f.menus.at(-1).map((entry) => entry.label));
+  const helps = setup();
+  assert.match(helps.panel.html(), /data-dl-act="retry"/);
+  await helps.click("more", { dlWhat: "transfer", dlId: "9" });
+  assert.deepEqual(labels(helps), ["Cancel download"]);
+  const full = setup({ rows: [{ ...SHOW, downloads: [{ ...SHOW.downloads[0], problem: "No space", fix: "" }] }] });
+  assert.match(full.panel.html(), /Download needs attention[\s\S]*No space/);
+  assert.doesNotMatch(full.panel.html(), /data-dl-act="retry"/);
+  await full.click("more", { dlWhat: "transfer", dlId: "9" });
+  assert.deepEqual(labels(full), ["Cancel and try another", "Cancel download"]);
 });
 
 test("a movie shows its file, its release dates and lets an administrator pick a release", async () => {

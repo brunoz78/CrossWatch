@@ -13,6 +13,8 @@
   let press = null, held = null, openingFromHold = false;
   const cancelPress = () => { clearTimeout(press?.timer); press = null; };
   const coverAction = target => {
+    const holder = target instanceof Element && !target.closest('input,select,textarea,label,summary') ? target.closest('[data-hold]') : null;
+    if (holder) return {card:holder,button:holder,open:() => holder.dispatchEvent(new CustomEvent('cw:hold',{bubbles:true}))};
     if (!(target instanceof Element) || !target.closest('.cw-profile-shell')) return null;
     if (target.closest('input,select,textarea,label,.cw-card-actions,[data-provider-overflow]')) return null;
     const cover = target.closest('.cw-hist-art,.cw-collection-poster,.cw-cw-open');
@@ -239,6 +241,15 @@
       menu.style.top = `${Math.max(8, above ? rect.top - bounds.height - 4 : rect.bottom + 4)}px`;
     }
     (menu.querySelector("button:not(:disabled)") || menu).focus({ preventScroll: true });
+    entries.forEach((entry, index) => void entry.update?.then((change) => {
+      const button = change && !closed && menu.querySelector(`[data-card-command="${index}"]`);
+      if (!button) return;
+      Object.assign(entry, change);
+      const focused = button === document.activeElement;
+      button.outerHTML = buttonHTML(entry, index);
+      if (focused) menu.querySelector(`[data-card-command="${index}"]`).focus({ preventScroll: true });
+      if (!mobile) menu.style.left = `${Math.max(8, Math.min(parseFloat(menu.style.left), innerWidth - menu.getBoundingClientRect().width - 8))}px`;
+    }));
     return menu;
   }
 

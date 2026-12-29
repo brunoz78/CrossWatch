@@ -343,11 +343,11 @@ def test_title_status_names_only_your_servers_and_keeps_details_private(titles: 
     client, person, server = titles
     server.on("GET", "one.test/api/v3/movie", requests.ConnectionError())
     server.on("GET", "two.test/api/v3/movie", [{"id": 3, "tmdbId": 438631, "monitored": True, "isAvailable": True}])
-    server.on("GET", "/api/v3/queue/details", [{"downloadId": "a", "size": 100, "sizeleft": 60, "timeleft": "00:10:00", "errorMessage": "no space in /secret"}])
+    server.on("GET", "/api/v3/queue/details", [{"downloadId": "a", "size": 100, "sizeleft": 60, "timeleft": "00:10:00", "status": "warning", "errorMessage": "no space in /secret"}])
     rows = client.get("/api/requests/title?media_type=movie&tmdb=438631").json()["servers"]
     assert [(row["instance"], row["state"], row.get("error")) for row in rows] == [("default", "unavailable", "unreachable"), ("RADARR-P01", "downloading", None)]
     shown = {"percent": 40, "time_left": "00:10:00", "episodes": [], "seasons": [], "episode": None, "stuck": True}
-    assert rows[1]["downloads"] == [{**shown, "problem": "no space in /secret", "id": 0, "name": ""}]
+    assert rows[1]["downloads"] == [{**shown, "problem": "no space in /secret", "id": 0, "name": "", "fix": ""}]
     person["user"] = KID
     reply = client.get("/api/requests/title?media_type=movie&tmdb=438631")
     assert [row["instance"] for row in reply.json()["servers"]] == ["RADARR-P01"]
@@ -431,7 +431,7 @@ def test_releases_never_carry_their_download_address(server: Server) -> None:
     assert [(entry["guid"], entry["rejected"], entry["seeders"]) for entry in found] == [("h", False, None), ("g", True, 4)]
     assert "secret-key" not in json.dumps(found)
     server.on("POST", "/api/v3/release", (404, {"message": "gone"}))
-    assert Radarr(ARR).grab("g", 2).reason == "release_gone"
+    assert Radarr(ARR).grab(MOVIE, "g", 2).reason == "release_gone"
     server.on("GET", "/api/v3/qualityprofile", [{"id": 4}])
     assert Radarr(ARR).set_quality(MOVIE, 9).reason == "quality_profile_missing" and not server.sent("PUT")
 
@@ -675,6 +675,23 @@ def test_saved_titles_give_each_watchlist_title_a_state(saved: Any) -> None:
     person["user"] = KID
     assert _label(library, person, "movie", tmdb=11) is None and _label(library, person, "movie", tmdb=12) == "available"
     assert len(server.calls) == 3
+
+
+def test_a_saved_state_tells_if_every_server_has_the_title(saved: Any) -> None:
+    client, person, server, read, library = saved
+
+    def state(kind: str, tmdb: int) -> tuple[str, bool]:
+        found = client.get(f"/api/requests/title?media_type={kind}&tmdb={tmdb}&saved=1").json()
+        return found["saved"], found["everywhere"]
+
+    assert state("movie", 11) == ("", False)
+    read()
+    calls = len(server.calls)
+    assert calls == 3
+    assert (state("movie", 11), state("movie", 987), state("show", 31)) == (("available", False), ("not_requested", False), ("available", True))
+    person["user"] = KID
+    assert state("movie", 12) == ("available", True)
+    assert len(server.calls) == calls
 
 
 def test_titles_are_only_read_again_when_asked_or_old(saved: Any, monkeypatch: pytest.MonkeyPatch) -> None:

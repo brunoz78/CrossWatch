@@ -5,6 +5,7 @@
   const T = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.t?.(key, vars) ?? key;
   const P = (key, vars) => T(`library.downloads.panel.${key}`, vars);
   const D = (key, vars) => T(`library.downloads.${key}`, vars);
+  const X = (key, vars) => D(`delete.${key}`, vars);
   const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
   const icon = (name) => `<span class="material-symbols-rounded" aria-hidden="true">${esc(name)}</span>`;
   const FIRST_RELEASES = 12;
@@ -46,7 +47,7 @@
     const keyOf = (ref, season) => `${ref}|${season}`;
     const rowOf = (ref) => (rows || []).find((row) => refOf(row) === ref);
     const query = (path, values) => fetch(scope(`/api/requests/${path}?${new URLSearchParams({ tmdb, ...values })}`), { credentials: "same-origin", cache: "no-store" }).then((res) => res.json()).catch(() => null);
-    const toast = (text, ok = true) => window.cxToast?.(text, ok);
+    const toast = (text, ok = true) => window.CW.ItemActions.say(text, ok);
     async function reread() {
       const read = alive;
       await (read ? refresh() : query("title", { media_type: type }));
@@ -166,7 +167,7 @@
       const picture = (first && art.still(first.season, first)) || art.backdrop();
       const percent = Number(entry.percent) || 0;
       const working = busy.has(`cancel|${ref}|${entry.id}`);
-      const tools = admin && entry.id ? `${entry.stuck ? button("retry", "autorenew", P("retry"), { ref, id: entry.id }, { text: true, cls: "is-primary", busy: working }) : ""}${moreButton("transfer", name, { ref, id: entry.id })}` : "";
+      const tools = admin && entry.id ? `${entry.fix === "retry" ? button("retry", "autorenew", P("retry"), { ref, id: entry.id }, { text: true, cls: "is-primary", busy: working }) : ""}${moreButton("transfer", name, { ref, id: entry.id })}` : "";
       const state = [entry.stuck ? D("stuck") : P("now"), rows.length > 1 ? row.label : ""].filter(Boolean).join(" · ");
       return `<li class="cw-dlp-now${entry.stuck ? " is-stuck" : ""}" data-mm-key="${esc(`${ref}|${entry.id || entry.name || name}`)}"><span class="cw-dlp-now-art"><img src="${esc(picture)}" alt="" decoding="async" onerror="${hide}"></span><div class="cw-dlp-now-body"><span class="cw-dlp-now-state">${icon(entry.stuck ? "error" : "downloading")}${esc(state)}</span><strong>${esc(name)}</strong>${entry.name ? `<span class="cw-dlp-sub">${esc(entry.name)}</span>` : ""}${entry.problem ? `<p>${esc(entry.problem)}</p>` : ""}<div class="cw-dlp-now-foot"><div><b>${esc(entry.stuck ? D("percent", { percent }) : info.text)}</b><span class="cw-dlp-track" role="progressbar" aria-label="${esc(name)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}"><i style="width:${percent}%"></i></span></div>${tools ? `<div class="cw-dlp-tools">${tools}</div>` : ""}</div></div></li>`;
     }
@@ -263,8 +264,8 @@
       const release = say(P("pickRelease"), "manage_search", () => { picker = null; void pickRelease(ref, season, id); });
       let entries;
       if (what === "transfer") {
-        const stuck = (row.downloads || []).find((entry) => entry.id === id)?.stuck;
-        entries = [...(stuck ? [] : [say(P("retry"), "autorenew", () => void stopTransfer(row, id, true))]), say(P("cancel"), "close", () => void stopTransfer(row, id, false), { danger: true })];
+        const helps = (row.downloads || []).find((entry) => entry.id === id)?.fix === "retry";
+        entries = [...(helps ? [] : [say(P("retry"), "autorenew", () => void stopTransfer(row, id, true))]), say(P("cancel"), "close", () => void stopTransfer(row, id, false), { danger: true })];
       } else if (what === "episode") {
         const entry = open.get(ref)?.episodes?.find((one) => one.id === id);
         entries = [release, monitor(!!entry?.monitored && row.monitored)];
@@ -280,6 +281,11 @@
         }, 0);
         entries = [...(movie ? [release] : []), ...(list.length ? [say(`${P("quality")}${current ? `: ${current.name}` : ""}`, "high_quality", pick)] : []), monitor(!!row.monitored)];
       }
+      const erasable = what === "title" ? (movie ? row.state === "available" : shown(row).some((one) => one.available > 0))
+        : what === "season" ? shown(row).some((one) => one.number === season && one.available > 0)
+        : what === "episode" && open.get(ref)?.episodes?.some((one) => one.id === id && one.state === "available");
+      if (erasable) entries.push(say(X(what === "episode" || movie ? "file" : "files"), "delete", () => void erase(row, "delete_files", season, id), { danger: true }));
+      if (what === "title") entries.push(say(X("from", { name: row.label }), "remove_circle", () => void erase(row, "remove"), { danger: true }));
       window.CW.CardActions.open(node, entries, { title: node.getAttribute("aria-label").slice(0, -(P("more").length + 2)) });
     }
 
@@ -305,6 +311,8 @@
       return result;
     }
 
+    const follow = (ref, result) => void window.CW.ItemActions.followSearch?.([{ ...result, server: ref }], { title: item().title || "", type, tmdb });
+
     async function refreshSeason(ref, season, wait = 0) {
       if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
       if (alive && open.get(ref)?.season === season) await loadSeason(ref);
@@ -319,6 +327,7 @@
         : await send("add", { media_type: type, tmdb, title: title.title || "", year: Number(title.year) || null, servers: [{ server: ref, op: "search", ...(season == null ? {} : { seasons: [season] }) }] }, key, row);
       if (!result?.ok) return;
       toast(result.searching ? P("searching") : result.reason === "available" ? D("result.alreadyDone") : result.reason === "not_released" || season != null ? P("whenAired") : D("result.already"));
+      if (result.searching) follow(ref, result);
       void reread();
       if (season != null) void refreshSeason(ref, season, RELOAD_AFTER);
     }
@@ -341,9 +350,32 @@
       if (!sure || !alive) return;
       const result = await manage(row, `cancel|${refOf(row)}|${id}`, { op: again ? "retry" : "cancel", id });
       if (result?.ok) toast(again ? P("searching") : P("cancelled"));
+      if (result?.ok && again) follow(refOf(row), result);
       if (!result) return;
       void reread();
       setTimeout(() => alive && refresh(), RELOAD_AFTER);
+    }
+
+    async function erase(row, op, season = null, id = null) {
+      const ref = refOf(row);
+      const entry = id == null ? null : open.get(ref)?.episodes?.find((one) => one.id === id);
+      const part = season == null ? null : shown(row).find((one) => one.number === season);
+      const name = [item().title, entry ? `S${season}.E${entry.number}` : part ? seasonName(season) : ""].filter(Boolean).join(", ");
+      const together = entry?.file ? open.get(ref).episodes.filter((one) => one.file === entry.file && one.id !== id).map((one) => one.number) : [];
+      const chosen = await window.CW.ItemActions.askDelete({
+        op, title: name, name: row.label, files: !movie && !entry, size: sizeText((entry || part || row).size),
+        more: together.length ? X("together", { episodes: together.join(", ") }) : "",
+      });
+      if (!chosen || !alive) return;
+      const scope = entry ? { episodes: [id] } : part ? { seasons: [season] } : { whole: true };
+      const result = await manage(row, `erase|${ref}`, { op, ...(op === "remove" ? chosen : scope) });
+      if (!result) return;
+      if (result.ok) {
+        toast(X(op === "remove" ? "removed" : "deleted", { count: 1, n: "1", name: row.label }));
+        if (op === "remove") open.delete(ref);
+      }
+      void reread();
+      if (season != null) void refreshSeason(ref, season);
     }
 
     async function pickRelease(ref, season, id) {
@@ -369,7 +401,8 @@
       const release = chosen?.rows?.[index];
       const row = rowOf(chosen?.ref);
       if (!release || !row) return;
-      const result = await manage(row, `grab|${index}`, { op: "grab", id: release.indexer_id, guid: release.guid });
+      const part = chosen.id == null ? null : open.get(chosen.ref)?.episodes?.find((one) => one.id === chosen.id);
+      const result = await manage(row, `grab|${index}`, { op: "grab", id: release.indexer_id, guid: release.guid, ...(part ? { season: chosen.season, episode: part.number } : {}) });
       if (!result?.ok) return;
       if (picker === chosen) picker = null;
       toast(P("sent"));

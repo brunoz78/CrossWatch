@@ -251,7 +251,7 @@ def _synced_rows(state: Any, tracker_items: Any, user_filter: Mapping[str, Any] 
     alias_map = dw._history_alias_representatives()
     state_rows = dw._latest_history_state_rows(state or {}, user_filter=user_filter, raw_keys=True)
     tracker_rows = dw._latest_history_tracker_rows(tracker_items or {}, user_filter=user_filter, raw_keys=True)
-    return dw._merge_history_rows(state_rows, tracker_rows, alias_map=alias_map)
+    return dw._merge_history_rows(state_rows, tracker_rows, alias_map=alias_map, per_account=True)
 
 
 def _scrobble_rows(user_filter: Mapping[str, Any] | None) -> list[dict[str, Any]]:
@@ -441,6 +441,8 @@ def build_history_index(
         row["_coverage_comparable"] = not (wanted == "synced" and row["_type"] in {"show", "season"})
         if raw.get("_raw_keys"):
             row["_raw_keys"] = raw["_raw_keys"]
+        if raw.get("_watches"):
+            row["_watches"] = raw["_watches"]
         endpoints.update(row["_endpoints"])
         if wanted == "scrobble":
             minutes += dw._duration_minutes(raw)
@@ -1535,6 +1537,17 @@ def recent_titles(index: Mapping[str, Any], limit: int) -> list[dict[str, Any]]:
     return _title_hits(index, found, views=True)
 
 
+def recent_shows(index: Mapping[str, Any], since: int, limit: int) -> list[dict[str, Any]]:
+    if limit < 1:
+        return []
+    found = _store(index).query(
+        "SELECT pos, MAX(epoch * 10000000 + season0 * 10000 + MIN(episode0, 9999)) FROM rows WHERE type = 'episode' AND epoch >= ?" + _TITLE_GROUP + " ORDER BY 2 DESC LIMIT ?",
+        [int(since), int(limit)],
+    )
+    rows = _fetch(index, [pos for pos, _rank in found])
+    return [rows[pos] for pos, _rank in found if pos in rows]
+
+
 def _title_hits(index: Mapping[str, Any], found: list[tuple[Any, ...]], *, views: bool = False) -> list[dict[str, Any]]:
     rows = _fetch(index, [pos for pos, _count in found])
     hits: list[dict[str, Any]] = []
@@ -2169,9 +2182,12 @@ def title_play_summary(
         holder = holders.setdefault(endpoint, {**_ref(endpoint), "watches": 0, "dated": 0, "undated": 0})
         holder["watches"] += 1
         holder["dated" if epoch > 0 else "undated"] += 1
+    dated = dw._distinct_watches(entry[0] for entry in found if entry[0] > 0 and entry[1][0] != "STREMIO") if episode is not None else []
+    known = dated[0] if len(dated) == 1 else 0
+    placed = [(known if known and own and endpoint[0] == "STREMIO" else own, own, endpoint, raw_key, item) for own, endpoint, raw_key, item in found]
     plays: list[dict[str, Any]] = []
     truncated = False
-    for epoch, endpoint, raw_key, item in sorted(found, key=lambda entry: entry[0], reverse=True):
+    for epoch, own, endpoint, raw_key, item in sorted(placed, key=lambda entry: entry[0], reverse=True):
         last = plays[-1] if plays else None
         same = last is not None and (last["epoch"] == epoch == 0 or (epoch > 0 and last["epoch"] - epoch <= dw._HISTORY_BUCKET_SECONDS))
         play = last if same else None
@@ -2186,7 +2202,7 @@ def title_play_summary(
             plays.append(play)
         if any(ref["provider"] == endpoint[0] and ref["instance"] == endpoint[1] for ref in play["present"]):
             continue
-        play["present"].append({**_ref(endpoint), "key": raw_key, "epoch": epoch, "event": is_history_event_key(raw_key)})
+        play["present"].append({**_ref(endpoint), "key": raw_key, "epoch": own, "event": is_history_event_key(raw_key)})
     for play in plays:
         for field in ("title", "year", "ids", "show_ids"):
             if play.get(field) in (None, "", {}):

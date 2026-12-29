@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import sqlite3
 import time
+from collections.abc import Iterable
 
 SCHEMA_VERSION = 8
 
@@ -412,6 +413,8 @@ CREATE TABLE IF NOT EXISTS sync_run_spotlight_items (
 _INDEXES = (
     "CREATE INDEX IF NOT EXISTS idx_request_titles_tmdb ON request_titles(tmdb,kind,instance,state) WHERE tmdb<>0",
     "CREATE INDEX IF NOT EXISTS idx_request_titles_tvdb ON request_titles(tvdb,kind,instance,state) WHERE tvdb<>0",
+    "CREATE INDEX IF NOT EXISTS idx_request_asks_owner ON request_asks(owner,kind,instance,tmdb)",
+    "CREATE INDEX IF NOT EXISTS idx_request_asks_place ON request_asks(kind,instance,tmdb)",
     "CREATE INDEX IF NOT EXISTS idx_pfs_provider_feature ON provider_feature_state(provider, instance, feature)",
     "CREATE INDEX IF NOT EXISTS idx_bi_state_key ON baseline_items(provider_state_id, item_key)",
     "CREATE INDEX IF NOT EXISTS idx_bi_state_base ON baseline_items(provider_state_id, base_key)",
@@ -436,6 +439,21 @@ _INDEXES = (
     "CREATE INDEX IF NOT EXISTS idx_sync_feature_run ON sync_run_feature_lanes(feature, run_id)",
     "CREATE INDEX IF NOT EXISTS idx_sync_spotlight_run_feature ON sync_run_spotlight_items(run_id, feature, bucket, ordinal)",
 )
+
+
+_REQUEST_LIBRARY_COLUMNS = (("detailed", "INTEGER NOT NULL DEFAULT 0"), ("edits", "INTEGER NOT NULL DEFAULT 0"), ("options", "TEXT NOT NULL DEFAULT ''"))
+_REQUEST_TITLE_COLUMNS = (
+    *((name, "TEXT NOT NULL DEFAULT ''") for name in ("title", "sort_title", "find", "imdb", "quality", "folder")),
+    ("tags", "TEXT NOT NULL DEFAULT ' '"),
+    *((name, "INTEGER NOT NULL DEFAULT 0") for name in ("year", "monitored", "released", "have", "total", "aired", "size", "added", "quality_id", "ended", "new_seasons")),
+)
+
+
+def _ensure_columns(conn: sqlite3.Connection, table: str, columns: Iterable[tuple[str, str]]) -> None:
+    known = {row[1] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+    for column, definition in columns:
+        if column not in known:
+            _ensure_column(conn, table, column, definition)
 
 
 def _ensure_column(conn: sqlite3.Connection, table: str, column: str, definition: str) -> None:
@@ -519,10 +537,42 @@ def apply_schema(conn: sqlite3.Connection) -> int:
             kind TEXT NOT NULL, instance TEXT NOT NULL, item_id INTEGER NOT NULL, tmdb INTEGER NOT NULL, tvdb INTEGER NOT NULL,
             state TEXT NOT NULL, PRIMARY KEY(kind,instance,item_id)
         ) WITHOUT ROWID""")
+        _ensure_columns(conn, "request_libraries", _REQUEST_LIBRARY_COLUMNS)
+        _ensure_columns(conn, "request_titles", _REQUEST_TITLE_COLUMNS)
+        conn.execute("""CREATE TABLE IF NOT EXISTS request_marks (
+            profile TEXT NOT NULL, token TEXT NOT NULL, seen INTEGER NOT NULL DEFAULT 0, last_at INTEGER NOT NULL DEFAULT 0,
+            rating REAL NOT NULL DEFAULT 0, wanted INTEGER NOT NULL DEFAULT 0, dropped INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(profile,token)
+        ) WITHOUT ROWID""")
+        conn.execute("CREATE TABLE IF NOT EXISTS request_mark_sources (profile TEXT PRIMARY KEY, signal TEXT NOT NULL) WITHOUT ROWID")
+        conn.execute("CREATE TABLE IF NOT EXISTS request_filters (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, query TEXT NOT NULL)")
+        conn.execute("CREATE TABLE IF NOT EXISTS request_hidden_notes (kind TEXT NOT NULL, instance TEXT NOT NULL, text TEXT NOT NULL, PRIMARY KEY(kind,instance,text)) WITHOUT ROWID")
         conn.execute("""CREATE TABLE IF NOT EXISTS request_dropped (
             kind TEXT NOT NULL, instance TEXT NOT NULL, title_key TEXT NOT NULL, address TEXT NOT NULL, item_id INTEGER NOT NULL,
             tmdb INTEGER NOT NULL, tvdb INTEGER NOT NULL, state INTEGER NOT NULL, PRIMARY KEY(kind,instance,title_key)
         ) WITHOUT ROWID""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS request_autopilot_log (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, rule TEXT NOT NULL, kind TEXT NOT NULL, instance TEXT NOT NULL,
+            media TEXT NOT NULL, outcome TEXT NOT NULL, reason TEXT NOT NULL
+        )""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS request_autopilot_seen (
+            rule TEXT NOT NULL, kind TEXT NOT NULL, instance TEXT NOT NULL, item TEXT NOT NULL, at INTEGER NOT NULL,
+            PRIMARY KEY(rule,kind,instance,item)
+        ) WITHOUT ROWID""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS request_watchlist (
+            account TEXT NOT NULL, item TEXT NOT NULL, kind TEXT NOT NULL, tmdb INTEGER NOT NULL, tvdb INTEGER NOT NULL, imdb TEXT NOT NULL,
+            state TEXT NOT NULL, reason TEXT NOT NULL, title TEXT NOT NULL, year INTEGER NOT NULL, ids TEXT NOT NULL, at INTEGER NOT NULL,
+            gone INTEGER NOT NULL, PRIMARY KEY(account,item)
+        ) WITHOUT ROWID""")
+        for name, real in (("tmdb", "tmdb>0"), ("tvdb", "tvdb>0"), ("imdb", "imdb<>''"), ("state", "state<>'old'")):
+            conn.execute(f"CREATE INDEX IF NOT EXISTS idx_request_watchlist_{name} ON request_watchlist({name}) WHERE {real}")
+        conn.execute("CREATE TABLE IF NOT EXISTS request_watchlist_accounts (account TEXT PRIMARY KEY, since INTEGER NOT NULL, marker INTEGER NOT NULL) WITHOUT ROWID")
+        conn.execute("""CREATE TABLE IF NOT EXISTS request_asks (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, instance TEXT NOT NULL,
+            media_type TEXT NOT NULL, tmdb INTEGER NOT NULL, tvdb INTEGER NOT NULL, title TEXT NOT NULL, year INTEGER NOT NULL,
+            parts TEXT NOT NULL, via TEXT NOT NULL, asked_at INTEGER NOT NULL, state TEXT NOT NULL, have INTEGER NOT NULL DEFAULT 0,
+            total INTEGER NOT NULL DEFAULT 0, more INTEGER NOT NULL DEFAULT 0, day TEXT NOT NULL DEFAULT '', got TEXT NOT NULL DEFAULT '',
+            done_at INTEGER NOT NULL DEFAULT 0, checked_at INTEGER NOT NULL DEFAULT 0
+        )""")
         conn.execute(_CREATE_CURRENTLY_WATCHING_STREAMS)
         conn.execute(_CREATE_CURRENTLY_WATCHING_IDS)
         conn.execute(_CREATE_ACTIVITY_EVENTS)

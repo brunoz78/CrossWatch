@@ -4,7 +4,7 @@
 
 import {pageBackLink, returnFromEvents} from '../page-return.js';
 import {playbackDetail, playbackTimeline, playbackUpdatedAt} from './playback-timeline.js';
-import {TRIGGER_KINDS, bindCovers, createActivityCard, dayIndexOf, dayLabel, dayRange, instanceName, renderRunDetail, renderTitleDetail, routeTilesHTML, runRowsHTML, setInstanceLabels, titleRowsHTML, triggerLabel, triggerText, zoneOffset} from './titles.js';
+import {TRIGGER_KINDS, bindCovers, coverHTML, createActivityCard, dayIndexOf, dayLabel, dayRange, fullTime, instanceName, renderRunDetail, renderTitleDetail, routeTilesHTML, runRowsHTML, setInstanceLabels, titleRowsHTML, triggerLabel, triggerText, zoneOffset} from './titles.js';
 
 const T = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.t?.(key, vars) ?? key;
 const TH = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.html?.(key, vars) ?? key;
@@ -239,6 +239,12 @@ const BADGE = {
   backup_uploaded: T("events.badge.backupCopied"),
   backup_upload_failed: T("events.badge.backupCopyFailed"),
   backup_cleanup: T("events.badge.backupsRemoved"),
+  download_request: T("events.badge.downloadSent"),
+  download_replace: T("events.badge.downloadReplaced"),
+  download_remove: T("events.badge.downloadDeleted"),
+  download_approve: T("events.badge.downloadApproved"),
+  download_skip: T("events.badge.downloadSkipped"),
+  download_failed: T("events.badge.downloadFailed"),
   audit_login: T("events.badge.login"),
   audit_login_failed: T("events.badge.loginFailed"),
   audit_login_blocked: T("events.badge.loginBlocked"),
@@ -289,6 +295,12 @@ const ICON = {
   rating_applied: "star",
   rating_failed: "error",
   rating_skipped: "block",
+  download_request: "download",
+  download_replace: "autorenew",
+  download_remove: "delete",
+  download_approve: "thumb_up",
+  download_skip: "block",
+  download_failed: "error",
   audit_login: "login",
   audit_login_failed: "error",
   audit_login_blocked: "block",
@@ -320,7 +332,7 @@ const sevOf = (e) => {
   if (["blackbox_promoted", "blackbox_blocked"].includes(e.event_type)) return "error";
   if (["unresolved_recorded", "api_rate_limit", "guard_triggered"].includes(e.event_type)) return "warn";
   if (["tombstone_created", "tombstone_pruned"].includes(e.event_type)) return "warn";
-  if (["scrobble_completed", "rating_applied"].includes(e.event_type)) return "ok";
+  if (["scrobble_completed", "rating_applied", "download_request", "download_replace"].includes(e.event_type)) return "ok";
   if (["scrobble_failed", "rating_failed"].includes(e.event_type)) return "error";
   if (String(e.event_type || "").startsWith("audit_")) {
     const st = String(detailOf(e).status || e.reason_code || "").toLowerCase();
@@ -391,6 +403,7 @@ const titleLine = (e) => {
     case "rating_skipped": return `${T("events.badge.ratingSkipped")}${e.reason_code ? ` · ${reasonLabel(e.reason_code, e.reason_label)}` : ""}`;
     case "rating_failed": return `${T("events.badge.ratingFailed")}${e.reason_code ? ` · ${e.reason_code}` : ""}`;
     default: {
+      if (String(e.event_type || "").startsWith("download_")) return [downloadHow(String(e.source_kind || "")), e.reason_code ? reasonLabel(e.reason_code, e.reason_label) : ""].filter(Boolean).join(" · ") || badgeOf(e);
       if (String(e.event_type || "").startsWith("audit_")) {
         const d = detailOf(e);
         return d.message || BADGE[e.event_type] || String(e.event_type || "").replace(/_/g, " ");
@@ -409,7 +422,11 @@ const EVENT_TYPES = [
 const SCROBBLE_TYPES = ["", "scrobble_playback", "scrobble_started", "scrobble_completed", "scrobble_skipped", "scrobble_failed", "rating_applied", "rating_failed", "rating_skipped"];
 const CAPTURE_TYPES = ["", "capture_completed", "capture_failed", "capture_cleanup"];
 const BACKUP_TYPES = ["", "backup_completed", "backup_failed", "backup_uploaded", "backup_upload_failed", "backup_cleanup"];
-const JOB_DOMAINS = ["capture", "backup"];
+const DOWNLOAD_TYPES = ["", "download_request", "download_replace", "download_remove", "download_approve", "download_skip", "download_failed"];
+const DOWNLOAD_HOW = ["watchlist", "next", "missing", "stuck", "manual"];
+const downloadHow = (how) => (DOWNLOAD_HOW.includes(how) ? T(`events.download.how.${how}`) : "");
+const JOB_DOMAINS = ["capture", "backup", "download"];
+const TYPES = { audit: () => AUDIT_TYPES, capture: () => CAPTURE_TYPES, backup: () => BACKUP_TYPES, download: () => DOWNLOAD_TYPES, scrobble: () => SCROBBLE_TYPES };
 const CAPTURE_TRIGGERS = { scheduler: T("events.trigger.schedule"), manual: T("events.trigger.manual"), pre_restore: T("events.trigger.preRestore"), upgrade: T("events.trigger.upgrade"), maintenance_state_compact: T("events.trigger.compact"), maintenance_state_prune: T("events.trigger.prune") };
 const AUDIT_TYPES = ["", "audit_login", "audit_login_failed", "audit_login_blocked", "audit_2fa_required", "audit_2fa_failed", "audit_logout", "audit_logout_all", "audit_logout_others", "audit_user_created", "audit_user_updated", "audit_user_deleted", "audit_credentials_updated", "audit_totp_setup", "audit_totp_enabled", "audit_totp_disabled", "audit_plex_sso_linked", "audit_plex_sso_unlinked", "audit_api_action"];
 const OUTCOME_ITEMS = {
@@ -418,8 +435,9 @@ const OUTCOME_ITEMS = {
   audit: [{ value: "", label: T("events.outcome.any") }, { value: "completed", label: T("events.outcome.successful") }, { value: "failed", label: T("events.outcome.failed") }, { value: "informational", label: T("events.outcome.informational") }],
   capture: [{ value: "", label: T("events.outcome.any") }, { value: "completed", label: T("events.outcome.successful") }, { value: "failed", label: T("events.outcome.failed") }],
   backup: [{ value: "", label: T("events.outcome.any") }, { value: "completed", label: T("events.outcome.successful") }, { value: "failed", label: T("events.outcome.failed") }],
+  download: [{ value: "", label: T("events.outcome.any") }, { value: "completed", label: T("events.outcome.successful") }, { value: "failed", label: T("events.outcome.failed") }],
 };
-const typeItems = (dom) => (dom === "audit" ? AUDIT_TYPES : dom === "capture" ? CAPTURE_TYPES : dom === "backup" ? BACKUP_TYPES : (dom === "scrobble" ? SCROBBLE_TYPES : EVENT_TYPES)).map((t) => ({ value: t, label: t ? BADGE[t] || t.replace(/_/g, " ") : T("events.allTypes") }));
+const typeItems = (dom) => (TYPES[dom]?.() || EVENT_TYPES).map((t) => ({ value: t, label: t ? BADGE[t] || t.replace(/_/g, " ") : T("events.allTypes") }));
 
 // group helpers
 const GROUP_SEV = { success: "ok", warning: "warn", error: "error", info: "info" };
@@ -947,6 +965,7 @@ export default {
       ddCategory.setItems(t ? TITLE_OUTCOMES : (OUTCOME_ITEMS[domain] || OUTCOME_ITEMS.sync));
       ddType.setItems(typeItems(domain));
       if (!sync || t || r) { ddFeature.reset(); ddPair.reset(); }
+      const adminOnly = audit || backup || domain === "download";
       if (audit || backup || r) ddProvider.reset();
       if (audit || capture || t || r) ddOrigin.reset();
       if (!t) ddTo.reset();
@@ -962,7 +981,7 @@ export default {
       setField("feature", (g || raw) && sync);
       setField("pair", (g || raw) && sync);
       setField("trigger", r);
-      setField("profile", isAdmin && !audit);
+      setField("profile", isAdmin && !adminOnly);
       Q("#ev-f-provider-label", root).textContent = t ? T("events.f.from") : T("events.f.provider");
       Q(".ev-bulk", root).hidden = t || r;
       Q("#ev-sort", root).hidden = r;
@@ -979,7 +998,7 @@ export default {
 
     const canAudit = isAdmin && !String(window.CW?.OverviewProfile?.id || "").trim();
     let view = initialDomain && ["sync", "scrobble", "audit", ...JOB_DOMAINS].includes(initialDomain) ? initialDomain : ls("cw.events.view", domain === "scrobble" ? "scrobble" : "sync");
-    if (view === "backup" && !isAdmin) view = "sync";
+    if (["backup", "download"].includes(view) && !isAdmin) view = "sync";
     if (view === "audit" && !canAudit) view = "sync";
     if (view === "sync" || view === "scrobble" || view === "audit" || JOB_DOMAINS.includes(view)) domain = view;
     let statsRange = ls("cw.events.stats.range", "30d");
@@ -1042,7 +1061,7 @@ export default {
       { value: "sync", label: T("events.tabs.sync"), icon: "sync" },
       { value: "scrobble", label: T("events.tabs.scrobble"), icon: "play_circle" },
       { value: "capture", label: T("events.tabs.captures"), icon: "photo_camera" },
-      ...(isAdmin ? [{ value: "backup", label: T("events.tabs.backups"), icon: "backup" }] : []),
+      ...(isAdmin ? [{ value: "backup", label: T("events.tabs.backups"), icon: "backup" }, { value: "download", label: T("events.tabs.downloads"), icon: "download" }] : []),
       ...(canAudit ? [{ value: "audit", label: T("events.tabs.audits"), icon: "admin_panel_settings" }] : []),
       { value: "statistics", label: T("events.tabs.statistics"), icon: "bar_chart" },
     ];
@@ -1275,7 +1294,10 @@ export default {
       const item = titleOf(g);
       const s = g.summary || "";
       let headline, detail;
-      if (item) {
+      if (g.domain === "download") {
+        headline = item;
+        detail = [g.status === "failed" ? reasonLabel(g.reason_code, g.reason_label) : BADGE[`download_${g.operation}`], g.year].filter(Boolean).join(" · ");
+      } else if (item) {
         headline = item;
         detail = (s && s !== item) ? s : "";
       } else {
@@ -1293,7 +1315,7 @@ export default {
         <span class="ev-ic ${sv}"><span class="material-symbols-rounded" aria-hidden="true">${groupIcon(g)}</span></span>
         <span class="ev-line">
           <span class="ev-primary"><span class="ev-ptext">${esc(headline)}</span></span>
-          <span class="ev-summary">${esc([g.domain === "scrobble" ? activitySummary(g) : detail || statusLabel(g.status, g.domain), count].filter(Boolean).join(" · "))}</span>
+          <span class="ev-summary">${esc([g.domain === "scrobble" ? activitySummary(g) : detail || statusLabel(g.status, g.domain), g.domain === "download" ? "" : count].filter(Boolean).join(" · "))}</span>
           ${routeTiles}
         </span>
         <span class="ev-row-end"><time class="ev-time">${TSH(g.last_event_at)}</time><span class="ev-badge ${sv}">${esc(statusLabel(g.status, g.domain))}</span></span>
@@ -1406,7 +1428,7 @@ export default {
         actions = `<button class="ev-linkbtn" id="ev-empty-open">${TH("events.empty.showUnreviewed")}</button>`;
       } else {
         icon = "inbox"; head = T("events.empty.archive");
-        hint = domain === "audit" ? T("events.empty.audit") : domain === "capture" ? T("events.empty.capture") : domain === "backup" ? T("events.empty.backup") : (domain === "scrobble" ? T("events.empty.scrobble") : T("events.empty.sync"));
+        hint = domain === "audit" ? T("events.empty.audit") : domain === "capture" ? T("events.empty.capture") : domain === "backup" ? T("events.empty.backup") : domain === "download" ? T("events.empty.download") : (domain === "scrobble" ? T("events.empty.scrobble") : T("events.empty.sync"));
         actions = "";
       }
       return `<div class="ev-empty ev-empty-list"><span class="material-symbols-rounded" aria-hidden="true">${icon}</span><div class="ev-empty-head">${esc(head)}</div><div class="ev-empty-hint">${esc(hint)}</div><div class="ev-empty-actions">${actions}</div></div>`;
@@ -2317,6 +2339,64 @@ export default {
       return rows.map(([k, v]) => `<div class="k">${esc(k)}</div><div class="v">${esc(v)}</div>`).join("");
     };
 
+    const downloadParts = (e, d) => [
+      d.episodes ? T("profile.media.count.episode", { count: d.episodes }) : "",
+      ...(d.seasons || []).map((n) => T("profile.media.seasonN", { n })),
+      ...(e.season != null && e.episode != null ? [`S${e.season}.E${e.episode}`] : []),
+      d.count > 1 ? T(e.media_type === "show" ? "profile.media.count.episode" : "library.downloads.page.titles", { count: d.count }) : "",
+    ].filter(Boolean).join(", ");
+
+    const downloadSteps = (e, d) => {
+      const failed = e.event_type === "download_failed";
+      const people = (d.people || []).join(", ");
+      const how = String(e.source_kind || "");
+      const server = d.server || instLabel(e.destination_provider, e.destination_instance);
+      const step = (at, title, state, icon, note = "", provider = "") => ({ at, title, state, icon, note, provider });
+      const target = e.destination_provider;
+      const started = d.accounts?.length ? step(d.found_at, T("events.download.found", { names: d.accounts.join(", ") }), "src", "bookmark", people ? T("events.download.for", { names: people }) : "", d.accounts.length === 1 ? e.source_provider : "")
+        : e.operation === "replace" && !people ? step(0, T("events.download.stuck"), "pending", "schedule", d.problem ? T(`library.downloads.page.problem.${d.problem}`, { name: server }) : "")
+          : how === "manual" || people ? step(0, people ? T("events.download.by", { names: people }) : downloadHow("manual"), "src", "person") : step(0, downloadHow(how), "src", "auto_awesome");
+      const parts = downloadParts(e, d);
+      const did = failed ? step(e.created_at, T("events.download.refused", { server: server || T("events.tabs.downloads") }), "fail", "close", reasonLabel(e.reason_code, e.reason_label), target)
+        : e.operation === "remove" ? step(e.created_at, T(d.files ? "events.download.deletedFiles" : "events.download.deletedTitle", { server }), "ok", "delete", [parts, captureSize(d.size)].filter(Boolean).join(" · "), target)
+          : ["approve", "skip"].includes(e.operation) ? step(e.created_at, BADGE[`download_${e.operation}`], e.operation === "skip" ? "skip" : "ok", e.operation === "skip" ? "block" : "check", parts, target)
+            : step(e.created_at, T("events.download.sent", { server }), "ok", "check", parts, target);
+      return [started, did];
+    };
+
+    const downloadStepHTML = ({ at, title, state, icon, note, provider }) => {
+      const logo = provider ? window.CW?.ProviderMeta?.logoPath?.(provider) || "" : "";
+      return `<li class="ev-pstep"><span class="ev-pdot ${state}"><span class="material-symbols-rounded" aria-hidden="true">${icon}</span></span><div><div class="ev-pline"><span class="ev-pchip is-text">${logo ? `<img class="ev-pchip-logo" src="${esc(logo)}" alt="" aria-hidden="true" loading="lazy">` : ""}<span>${esc(title)}</span></span>${at ? `<time>${fullTime(at)}</time>` : ""}</div>${note ? `<p${state === "fail" ? ` class="ev-pfail"` : ""}>${esc(note)}</p>` : ""}</div></li>`;
+    };
+
+    const renderDownloadDetail = (detail, eventOverride = null) => {
+      const g = detail.group || eventOverride || {};
+      const events = detail.events?.length ? detail.events : (eventOverride ? [eventOverride] : []);
+      const e = eventOverride || events[events.length - 1] || g;
+      const d = detailOf(e);
+      const type = e.media_type === "movie" ? "movie" : "show";
+      const ids = d.tmdb ? { tmdb: String(d.tmdb) } : {};
+      const media = d.tmdb ? { type, tmdb: ids.tmdb, ids, title: e.title, year: Number(e.year) || undefined } : null;
+      const opens = media && window.CW?.ProfileMediaModal?.canOpen?.(media);
+      const how = downloadHow(String(e.source_kind || ""));
+      detailEl.innerHTML = `
+        <div class="ev-thead">
+          ${coverHTML({ media_type: type, ids }, tmdbOn, "w342")}
+          <div class="ev-thead-main">
+            <div class="ev-dhead-row"><span class="ev-badge ${sevOf(e)}">${esc(badgeOf(e))}</span></div>
+            <div class="ev-dtitle">${esc([e.title || titleOf(e), e.year ? `(${e.year})` : ""].filter(Boolean).join(" "))}</div>
+            ${how ? `<p class="ev-outcome">${esc(how)}</p>` : ""}
+            ${ids.tmdb ? `<div class="ev-tids"><span class="ev-tid">TMDB ${esc(ids.tmdb)}</span></div>` : ""}
+          </div>
+        </div>
+        <h4>${TH("events.k.path")}</h4>
+        <ol class="ev-path">${downloadSteps(e, d).map(downloadStepHTML).join("")}</ol>
+        ${opens ? `<div class="ev-path-acts"><button class="ev-tbtn" type="button" data-open-title><span class="material-symbols-rounded" aria-hidden="true">${type === "movie" ? "movie" : "live_tv"}</span><span>${TH("events.download.open")}</span></button></div>` : ""}
+        <details class="ev-tech"><summary>${TH("events.rawData")}</summary><div class="ev-tech-body"><pre>${esc(JSON.stringify({ group: detail.group || null, events }, null, 2))}</pre></div></details>`;
+      bindCovers(detailEl);
+      Q("[data-open-title]", detailEl)?.addEventListener("click", () => window.CW.ProfileMediaModal.open(media, { downloads: {} }));
+    };
+
     const renderCaptureDetail = (detail, eventOverride = null) => {
       const g = detail.group || eventOverride || {};
       const events = Array.isArray(detail.events) && detail.events.length ? detail.events : (eventOverride ? [eventOverride] : []);
@@ -2386,6 +2466,10 @@ export default {
       const d = detailOf(e);
       if (String(e.domain || "").toLowerCase() === "audit") {
         renderAuditDetail({ event: e, events: [e] }, e);
+        return;
+      }
+      if (String(e.domain || "").toLowerCase() === "download") {
+        renderDownloadDetail({ event: e, events: [e] }, e);
         return;
       }
       if (JOB_DOMAINS.includes(String(e.domain || "").toLowerCase())) {
@@ -2505,7 +2589,7 @@ export default {
             if (!alive || sequence !== selectionSequence) return;
             detail.deliveries = results.map((result, index) => result.status === "fulfilled" && result.value?.ok !== false ? result.value : {group: destinations[index], unavailable: true});
             renderScrobbleDetail(detail);
-          } else if (domain === "audit") renderAuditDetail(detail); else if (JOB_DOMAINS.includes(domain)) renderCaptureDetail(detail); else renderGroupDetail(detail);
+          } else if (domain === "audit") renderAuditDetail(detail); else if (domain === "download") renderDownloadDetail(detail); else if (JOB_DOMAINS.includes(domain)) renderCaptureDetail(detail); else renderGroupDetail(detail);
         } else {
           const ctx = await fjson(`/api/events/context?event_id=${encodeURIComponent(id)}`);
           if (!alive || sequence !== selectionSequence) return;
@@ -2699,7 +2783,7 @@ export default {
 
     Q("#ev-refresh", root).addEventListener("click", () => doRefresh());
     Q("#ev-clear", root)?.addEventListener("click", async () => {
-      const label = domain === "audit" ? "audit" : domain === "capture" ? "capture" : domain === "backup" ? "backup" : (domain === "scrobble" ? "scrobble" : "sync");
+      const label = domain === "audit" ? "audit" : domain === "capture" ? "capture" : ["backup", "download"].includes(domain) ? domain : (domain === "scrobble" ? "scrobble" : "sync");
       if (!(await (window.CW?.MobileUI?.ask || window.confirm)(T("events.confirmClear", {kind: T(`events.kinds.${label}`)})))) return;
       const btn = Q("#ev-clear", root);
       btn?.classList.add("busy");

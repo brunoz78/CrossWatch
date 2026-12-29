@@ -1142,6 +1142,12 @@
     return true;
   }
 
+  function openDownload({ type = "movie", server = "" } = {}) {
+    if (!canWrite() || typeof window.openManualWatchedModal !== "function") return false;
+    void window.openManualWatchedModal({ action: "download", queryType: type === "show" ? "show" : "movie", ...(server ? { download: String(server) } : {}) });
+    return true;
+  }
+
   const downloadTypeReads = new Map();
   window.addEventListener?.("auth-changed", () => {
     const again = downloadTypeReads.size > 0;
@@ -1150,6 +1156,11 @@
   });
 
   let knownDownloadTypes = [];
+
+  window.addEventListener?.("auth-changed", () => {
+    const entries = document.querySelectorAll('#tab-downloads, [data-cw-profile-menu-action="requests"]');
+    if (entries.length) void downloadTypes().then((types) => entries.forEach((entry) => entry.toggleAttribute("hidden", !types.length)));
+  });
 
   const canDownload = (type) => knownDownloadTypes.includes(type === "movie" ? "movie" : "show");
 
@@ -1177,7 +1188,8 @@
     season: ["season_missing", "season_required"],
     unconfirmed: ["unconfirmed"],
     notAllowed: ["not_assigned", "not_configured", "wrong_media_type", "admin_required"],
-    gone: ["download_gone", "release_gone"],
+    gone: ["download_gone", "release_gone", "title_changed", "no_files"],
+    stillMonitored: ["still_monitored"],
     refused: ["rejected"],
   };
 
@@ -1216,7 +1228,7 @@
     partly_available: ["incomplete_circle", "library.downloads.partly"],
     requested: ["cloud_download", "library.downloads.missing"],
     waiting: ["schedule", "library.downloads.waiting"],
-    not_monitored: ["bookmark", "library.downloads.notMonitored"],
+    not_monitored: ["search_off", "library.downloads.notMonitored"],
   };
 
   function downloadLabel(item) {
@@ -1226,9 +1238,48 @@
     return `<span class="cw-dl-label" data-download="${esc(item.download)}" title="${item.type === "movie" ? "Radarr" : "Sonarr"}: ${text}"><span class="material-symbols-rounded" aria-hidden="true">${name}</span><span>${text}</span></span>`;
   }
 
+  async function downloadHeld({ type = "", tmdb = "" } = {}) {
+    if (!tmdb || !canDownload(type)) return null;
+    const url = `/api/requests/title?media_type=${type === "movie" ? "movie" : "show"}&tmdb=${encodeURIComponent(tmdb)}&saved=1`;
+    const data = await fetch((window.CW?.ProfileViewAs?.scope || String)(url), { cache: "no-store", credentials: "same-origin" }).then((res) => (res.ok ? res.json() : null)).catch(() => null);
+    const state = data?.saved;
+    if (state !== "partly_available" && !(state === "available" && data.everywhere)) return null;
+    const [icon, label] = DOWNLOAD_LABELS[state];
+    return { state, icon, label: T(label) };
+  }
+
   const notOnText = (kinds) => T(kinds.length > 1 ? "library.downloads.notOnBoth" : "library.downloads.notOn", { name: kinds[0] === "movie" ? "Radarr" : "Sonarr" });
+
+  async function askDelete({ op, title, count = 1, n = String(count), name, size = "", more = "", files = false }) {
+    const say = (key, vars) => T(`library.downloads.delete.${key}`, { count, n, title, name, size, ...vars });
+    const many = title == null;
+    const remove = op === "remove";
+    const label = remove ? say("from") : say(many || files ? "files" : "file");
+    const about = remove ? say(many ? "askRemoveMany" : "askRemove") : say(many ? "askMany" : files ? "askFiles" : "askFile");
+    const message = [size ? about : about.replace(/\s*(\(\)|（）)/, ""), more, say("final")].filter(Boolean).join("\n\n");
+    const checks = remove ? [...(size ? [{ name: "files", label: say("alsoFiles") }] : []), { name: "block", label: say("noLists"), checked: true }] : [];
+    const found = window.CW?.MobileUI?.confirm ? await window.CW.MobileUI.confirm({ title: label, message, confirmLabel: remove ? T("common.mobile.remove") : label, checks }) : window.confirm(message);
+    return found ? { files: false, block: false, ...(remove ? found : {}) } : null;
+  }
 
   const downloadError = (code, name) => T(`library.downloads.errors.${Object.keys(DOWNLOAD_ERRORS).find((key) => DOWNLOAD_ERRORS[key].includes(code)) || "unreachable"}`, { name });
 
-  (window.CW ||= {}).ItemActions = { canWrite, openMenu: menu.open, closeMenu: menu.close, openHistory: openQuickAdd, targets, targetQuery, removeItems, playItem, clearsAllPlays, downloadTypes, canDownload, downloadState, downloadLabel, notOnText, downloadError };
+  const say = (text, ok = true) => (window.cxToast ? window.cxToast(text, ok) : toast.show(Symbol("say"), { tone: ok ? "ok" : "bad", text }));
+
+  async function followSearch(results, { title = "", type = "", tmdb = "" } = {}) {
+    if (!(results || []).some((row) => row.ok && row.search?.items?.length)) return null;
+    const { createFinder, searchParts } = await import(`/assets/js/downloads/finder.js?v=${encodeURIComponent(window.APP_VERSION || "")}`).catch(() => ({}));
+    if (!createFinder) return null;
+    const parts = searchParts(results);
+    const read = async ({ server, commands, items, since, whole }) => {
+      const query = new URLSearchParams({ server, commands: commands.join(), items: items.join(), since, whole: String(!!whole) });
+      return fetch(`/api/requests/mine/search?${query}`, { credentials: "same-origin", cache: "no-store" }).then((res) => res.json()).catch(() => ({ ok: false }));
+    };
+    const settled = async () => window.dispatchEvent(new CustomEvent("cw:downloads-changed", { detail: { type, tmdb: String(tmdb) } }));
+    const result = await createFinder({ read, settled, coming: () => [], change: () => {} }).follow(parts, [{ key: "search", title, items: parts.flatMap((part) => part.items.map((item) => `${part.server}|${item}`)) }]);
+    if (result) say(T(`library.downloads.page.${result.found ? "foundOne" : result.broken ? "brokenOne" : "foundNone"}`, { title }), !result.broken || !!result.found);
+    return result;
+  }
+
+  (window.CW ||= {}).ItemActions = { canWrite, openMenu: menu.open, closeMenu: menu.close, openHistory: openQuickAdd, openDownload, targets, targetQuery, removeItems, playItem, clearsAllPlays, downloadTypes, canDownload, downloadState, downloadLabel, downloadHeld, notOnText, downloadError, followSearch, say, askDelete };
 })();

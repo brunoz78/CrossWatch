@@ -6,6 +6,7 @@ from __future__ import annotations
 import copy
 import json
 import os
+import pickle
 import re
 import secrets
 import stat
@@ -92,7 +93,7 @@ _KEY_CACHE_LOCK = threading.Lock()
 _KEY_CACHE: dict[tuple[Any, ...], bytes] = {}
 _CIPHER_CACHE: dict[bytes, Any] = {}
 _CFG_CACHE_LOCK = threading.Lock()
-_CFG_CACHE: dict[tuple[Any, ...], dict[str, Any]] = {}
+_CFG_CACHE: dict[tuple[Any, ...], bytes] = {}
 
 def _config_key_file() -> Path:
     return CONFIG / ".cw_master_key"
@@ -616,6 +617,14 @@ DEFAULT_CFG: dict[str, Any] = {
         "season_folders": True,                         # Use season folders
         "dropped_from": "",                             # CW Tracker profile whose dropped shows are no longer monitored, empty = off
         "search_on_add": True,                          # Search right after adding
+    },
+
+    "downloads": {
+        "profile": "",                                  # User profile whose history the rules follow, empty = all
+        "stuck": {"enabled": False, "hours": 6},        # Replace downloads that stay stuck
+        "next": {"enabled": False, "episodes": 3},      # Keep the next episodes of watched shows ready
+        "watchlist": {"enabled": False, "ask_over": 10, "accounts": {}},  # Download new watchlist titles; accounts: {"TRAKT:default": ["movie", "show"]}
+        "missing": {"enabled": False, "count": 5, "hours": 12},  # Search a few missing titles at a time
     },
 
     "trakt": {
@@ -1169,6 +1178,7 @@ CONFIG_TOP_LEVEL_ORDER: tuple[str, ...] = (
     "tracearr",
     "radarr",
     "sonarr",
+    "downloads",
     "trakt",
     "simkl",
     "mdblist",
@@ -3154,7 +3164,7 @@ def load_config() -> dict[str, Any]:
         with _CFG_CACHE_LOCK:
             cached = _CFG_CACHE.get(stamp)
         if cached is not None:
-            return copy.deepcopy(cached)
+            return pickle.loads(cached)
     first_run = not p.exists()
     user_cfg: dict[str, Any] = {}
     if p.exists():
@@ -3237,7 +3247,7 @@ def load_config() -> dict[str, Any]:
     if stamp is not None and stamp == _config_stamp(p):
         with _CFG_CACHE_LOCK:
             _CFG_CACHE.clear()
-            _CFG_CACHE[stamp] = copy.deepcopy(cfg)
+            _CFG_CACHE[stamp] = pickle.dumps(cfg, pickle.HIGHEST_PROTOCOL)
 
     return cfg
 

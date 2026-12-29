@@ -251,6 +251,21 @@ for (const [theme, width] of [["original", 1600], ["flat-dark", 1600], ["flat-li
   }
 });
 
+test("Calendar Today button works in the phone month list when today has no episodes", async t => {
+  const {page} = await fixture(t, "flat-dark", 390);
+  await page.locator('[data-calendar-view="month"]').click();
+  await page.locator(".cw-cal-day").first().waitFor();
+  await page.locator("#my-calendar-today").click();
+  const today = page.locator('.cw-cal-day.is-today[data-journal-day="2026-12-18"]');
+  await today.and(page.locator(".is-flash")).waitFor();
+  assert.ok(await page.evaluate(() => window.scrollY) > 0);
+  assert.ok(await today.evaluate(node => node.getBoundingClientRect().top >= (document.querySelector("body>header")?.getBoundingClientRect().bottom || 0)));
+  await page.locator('[data-calendar-step="1"]').click();
+  assert.equal(await today.count(), 0);
+  await page.locator("#my-calendar-today").click();
+  await today.and(page.locator(".is-flash")).waitFor();
+});
+
 test("Calendar today hint opens the week of the next episode", async t => {
   const {page} = await fixture(t, "flat-dark", 1600);
   await openMonth(page);
@@ -305,6 +320,17 @@ for (const [theme, width] of [["original", 1600], ["flat-dark", 1000], ["flat-li
   const asked = await page.evaluate(() => JSON.parse(JSON.stringify(window.asked)));
   assert.deepEqual([asked.action, asked.item.tmdb, asked.item.type, asked.season, asked.episode], ["download", "16", "show", 3, undefined]);
   assert.equal(requests.calls.length, 3);
+});
+
+test("Calendar tells what a search did", async t => {
+  const requests = sonarr();
+  Object.assign(requests.reply.results[0], {search:{commands:[4], items:[2], since:"2026-12-16T12:00:00Z"}});
+  const {page} = await fixture(t, "flat-dark", 1100, requests);
+  await page.route("**/api/requests/mine/search?*", route => route.fulfill({json:{ok:true, done:true, broken:false, found:[]}}));
+  assert.equal(await page.evaluate(() => typeof window.cxToast), "undefined");
+  await download(page, "13:28:3").getByRole("button", {name:"Search"}).click();
+  await page.locator(".cw-ia-toast").filter({hasText:/Nothing found for .*S28\.E3/}).waitFor();
+  await download(page, "13:28:3").getByRole("button", {name:"Search"}).waitFor();
 });
 
 test("Calendar month tiles carry the download icon", async t => {

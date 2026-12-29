@@ -1,6 +1,7 @@
 {
   "common": {
     "actions": {
+      "undo": "撤销",
       "viewAll": "查看全部",
       "refresh": "刷新",
       "scrollLeft": "向左滚动",
@@ -193,7 +194,7 @@
       "section": "区段"
     },
     "mobileSettings": {
-      "title": "移动设备设置",
+      "title": "此手机",
       "visibility": "显示",
       "playingCard": "播放卡片",
       "showOnDevice": "在此设备的移动布局显示",

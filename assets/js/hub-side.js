@@ -14,8 +14,8 @@
   const PLAY_LIMIT = 4;
   const SEASON_LIMIT = 3;
   const SEASON_CACHE_MAX = 40;
-  const CARD_KEYS = ["timelineKey", "playbackKey", "collectionKey"];
-  const CARDS = ["timeline", "playback", "collection"].map((name) => `article[data-${name}-key]`).join(",");
+  const CARD_KEYS = ["timelineKey", "playbackKey", "collectionKey", "compareKey"];
+  const CARDS = ["timeline", "playback", "collection", "compare"].map((name) => `article[data-${name}-key]`).join(",");
   const LIVES = [
     { key: "synced", feature: "history", icon: "history", label: "profile.media.lives.history" },
     { key: "ratings", feature: "ratings", icon: "star", label: "profile.media.lives.ratings" },
@@ -92,6 +92,11 @@
   async function readTitle(item, entry) {
     entry.stale = false;
     const type = isMovie(item) ? "movie" : "show";
+    void actions()?.downloadHeld?.({ type, tmdb: item.tmdb }).then((held) => {
+      if (held?.state === entry.held?.state) return;
+      entry.held = held;
+      if (current()?.item.tmdb === item.tmdb) render();
+    });
     const data = await fetchJson(`/api/profile/title?type=${type}&tmdb=${encodeURIComponent(item.tmdb)}`);
     entry.failed = !data;
     if (!data) {
@@ -486,8 +491,9 @@
   function toolbar(now, data) {
     if (!actions() || !now.item.tmdb) return "";
     const button = (act, symbol, label, cls = "") => `<button type="button" class="cw-btn${cls}" data-side-act="${act}" data-side-from="tools" title="${esc(label)}" aria-label="${esc(label)}" aria-haspopup="dialog">${icon(symbol)}</button>`;
+    const held = entryFor(now.item)?.held;
     const removable = LIVES.some((live) => data?.[live.key]?.present?.length);
-    return `<div class="cw-side-actions">${button("watch", "add_circle", T("profile.side.addWatch"), " primary")}${button("rate", data?.ratings?.rating != null ? "star" : "star_outline", T("profile.media.rate"))}${button("watchlist", "bookmark_add", T("profile.side.addWatchlist"))}${isMovie(now.item) ? "" : button("manage", "history", T("profile.media.manageWatches"))}${deps.originRefs(state.tab, ownItem(now)).length ? button("origin", "alt_route", T("editor.table.origin")) : ""}${removable ? button("remove", "delete", T("profile.side.remove"), " danger") : ""}</div>`;
+    return `<div class="cw-side-actions">${button("watch", "add_circle", T("profile.side.addWatch"), " primary")}${button("rate", data?.ratings?.rating != null ? "star" : "star_outline", T("profile.media.rate"))}${button("watchlist", "bookmark_add", T("profile.side.addWatchlist"))}${actions().canDownload?.(now.item.type) ? button("downloads", held?.icon || "download", [T("library.downloads.title"), held?.label].filter(Boolean).join(": ")) : ""}${isMovie(now.item) ? "" : button("manage", "history", T("profile.media.manageWatches"))}${deps.originRefs(state.tab, ownItem(now)).length ? button("origin", "alt_route", T("editor.table.origin")) : ""}${removable ? button("remove", "delete", T("profile.side.remove"), " danger") : ""}</div>`;
   }
 
   function headHtml(now, data) {
@@ -515,10 +521,10 @@
     const table = data && rows.length ? accountTable(now, data, rows) : "";
     const ownRow = row && state.tab !== "playback" && (row.route || !isMovie(now.item) || !data || !table);
     const status = !now.item.tmdb ? T("profile.side.noMatch") : data ? "" : T(entry.failed ? "profile.media.syncUnavailable" : "common.status.loading");
-    return `${headHtml(now, data)}${toolbar(now, data)}
+    const own = tabs.get(state.tab)?.title;
+    return `${headHtml(now, data)}${toolbar(now, data)}${own ? own(now) : ""}
       ${status ? `<p class="cw-side-note" role="status">${esc(status)}</p>` : ""}
-      ${data ? episodeCards(now, data) : ""}
-      ${data ? seasons(now, data) : ""}${resumePoints(now, entry)}${data ? watchList(now, entry) : ""}
+      ${data && !own ? `${episodeCards(now, data)}${seasons(now, data)}` : ""}${resumePoints(now, entry)}${data ? watchList(now, entry) : ""}
       ${syncBlock(`${ownRow ? sub(row.route ? T("profile.side.route") : T(raw.episode != null ? "common.media.episode" : raw.season != null ? "common.media.season" : "profile.side.thisItem"), `<div class="cw-side-row">${row.html}</div>`) : ""}${table}${rows.length > 1 ? differences(now, data) : ""}`)}`;
   }
 
@@ -530,7 +536,7 @@
   function accountRow(row) {
     const [name, ...rest] = String(row.label || "").split(" · ");
     const sub = rest.join(" · ");
-    return `<li class="cw-side-account"${toneStyle(row.provider)}><button type="button" class="cw-side-card" data-side-filter="provider" data-side-value="${esc(row.value)}" aria-pressed="${!!row.active}"><span class="cw-side-card-logo">${deps.providerIcon(row.provider)}</span><span class="cw-side-card-name"><span>${esc(name)}</span>${sub ? `<small>${esc(sub)}</small>` : ""}</span>${row.count != null ? `<b>${num(row.count)}</b>` : ""}</button></li>`;
+    return `<li class="cw-side-account"${toneStyle(row.provider)}><button type="button" class="cw-side-card" data-side-filter="provider" data-side-value="${esc(row.value)}" aria-pressed="${!!row.active}"${row.locked ? " disabled" : ""}><span class="cw-side-card-logo">${deps.providerIcon(row.provider)}</span><span class="cw-side-card-name"><span>${esc(name)}</span>${sub ? `<small>${esc(sub)}</small>` : ""}</span>${row.count != null ? `<b>${num(row.count)}</b>` : ""}</button></li>`;
   }
 
   function attentionRow(row) {
@@ -556,7 +562,8 @@
     const gear = scope && deps.canWrite() ? `<button type="button" class="cw-side-icon cw-side-accounts" data-hub-accounts="${esc(scope)}" title="${TH("profile.accounts.button")}" aria-label="${TH("profile.accounts.button")}">${icon("tune")}</button>` : "";
     return `<p class="cw-side-hint">${icon("touch_app")}<span>${TH("profile.side.pick")}</span>${gear}</p>
       ${foldable("accounts", T("profile.side.accounts"), rows ? `<ul class="cw-side-list">${rows}</ul>` : "")}
-      ${foldable("attention", T("profile.side.attention"), attention ? `<ul class="cw-side-list">${attention}</ul>` : "")}
+      ${foldable("attention", model.attentionTitle || T("profile.side.attention"), attention ? `<ul class="cw-side-list">${attention}</ul>` : "")}
+      ${(model.extra || []).map((part) => foldable(part.id, part.title, part.html)).join("")}
       ${foldable("activity", T("profile.overview.recentActivity"), activity ? `<div class="cw-side-activity">${activity}</div>` : "")}`;
   }
 
@@ -663,6 +670,11 @@
     });
   }
 
+  function openDownloads(now) {
+    const { season, episode } = isMovie(now.item) ? {} : now.raw;
+    deps.openDetails(now.raw, null, season == null ? {} : { season: Number(season), ...(episode != null ? { episode: Number(episode) } : {}) });
+  }
+
   function runAction(node, act, now) {
     if (act === "back") clear();
     else if (act === "details") deps.openDetails(now.raw);
@@ -673,8 +685,9 @@
     else if (act.startsWith("diff:")) openAdd(now, act.slice(5), entryFor(now.item)?.data?.[act.slice(5)]?.missing || []);
     else if (act === "rate") openAdd(now, "ratings");
     else if (act === "manage") openManage(now);
+    else if (act === "downloads") openDownloads(now);
     else if (act === "origin") deps.openOrigin(state.tab, ownItem(now), node);
-    else if (act === "remove") quick(now, { mode: "remove", removeKind: { ratings: "rating", watchlist: "watchlist", collection: "collection" }[state.tab] || "history" });
+    else if (act === "remove") quick(now, { mode: "remove", removeKind: tabs.get(state.tab)?.removeKind?.() || { ratings: "rating", watchlist: "watchlist", collection: "collection" }[state.tab] || "history" });
     else if (act === "watch") openAdd(now, "synced");
     else if (act === "watchlist") openAdd(now, "watchlist");
   }
@@ -684,6 +697,11 @@
     const handlers = tabs.get(state.tab);
     if (target.closest("[data-side-close]")) {
       void closeDrawer();
+      return;
+    }
+    const own = handlers?.click?.(event, current()?.key || "");
+    if (own) {
+      if (typeof own === "function") void closeDrawer().then(own);
       return;
     }
     const copy = target.closest("[data-side-copy]");
@@ -696,7 +714,9 @@
     if (filter) {
       const kind = filter.dataset.sideFilter;
       const value = filter.getAttribute("aria-pressed") === "true" ? "" : filter.dataset.sideValue;
-      void closeDrawer().then(() => handlers?.filter?.(kind, value));
+      const apply = () => handlers?.filter?.(kind, value, filter.dataset.sideValue);
+      if (kind === "provider" && handlers?.toggles) apply();
+      else void closeDrawer().then(apply);
       return;
     }
     const now = current();
@@ -999,5 +1019,5 @@
     window.addEventListener("cw:overview-profile-changed", reset);
   }
 
-  (window.CW ||= {}).HubSide = { init, register: (tab, handlers) => tabs.set(tab, handlers), show, refresh: () => show(state.tab), feature, pick, compare: (node) => openDrawer(node?.closest?.(CARDS) || null), canCompare, listChanged, markStale, render };
+  (window.CW ||= {}).HubSide = { init, register: (tab, handlers) => tabs.set(tab, handlers), show, refresh: () => show(state.tab), feature, pick, compare: (node) => openDrawer(node?.closest?.(CARDS) || null), canCompare, listChanged, release: (keys) => { if (keys.includes(current()?.key)) clear(); }, markStale, render };
 })();

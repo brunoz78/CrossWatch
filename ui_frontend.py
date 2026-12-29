@@ -130,6 +130,7 @@ def register_ui_root(app: FastAPI) -> None:
     @app.get("/hub", include_in_schema=False, tags=["ui"])
     @app.get("/history", include_in_schema=False, tags=["ui"])
     @app.get("/calendar", include_in_schema=False, tags=["ui"])
+    @app.get("/requests", include_in_schema=False, tags=["ui"])
     @app.get("/profile", include_in_schema=False, tags=["ui"])
     def ui_profile(request: Request) -> Response:
         user = getattr(getattr(request, "state", None), "cw_user", None)
@@ -145,7 +146,7 @@ def register_ui_root(app: FastAPI) -> None:
         if not isinstance(user, dict):
             return RedirectResponse(url="/login", status_code=302)
         language = i18n.request_language(request, user)
-        pages = {"/hub": get_hub_html, "/history": get_history_html, "/calendar": get_calendar_html}
+        pages = {"/hub": get_hub_html, "/history": get_history_html, "/calendar": get_calendar_html, "/requests": get_requests_html}
         return HTMLResponse(pages.get(request.url.path, get_profile_html)(user=user, language=language), headers={"Cache-Control": "no-store"})
 
 
@@ -308,6 +309,7 @@ def _profile_nav_tab(route: str, href: str, active: bool = False) -> str:
 
 
 _TOOLS_MENU_ITEMS: tuple[tuple[str, str, str, int], ...] = (
+    ("downloads", "download", "navigation.pages.downloads", 0),
     ("events", "history", "navigation.pages.events", 0),
     ("logs", "receipt_long", "navigation.pages.logs", 0),
     ("analyzer", "monitoring", "navigation.pages.analyzer", 0),
@@ -337,14 +339,35 @@ def _anime_mapping_enabled() -> bool:
         return False
 
 
+def _downloads_connected() -> bool:
+    try:
+        from cw_platform.config_base import load_config
+        from services.request_servers.service import list_servers
+
+        return bool(list_servers(load_config() or {}))
+    except Exception:
+        return False
+
+
+def _can_request(user: dict | None) -> bool:
+    try:
+        from cw_platform.config_base import load_config
+        from services.request_servers.service import MEDIA_KINDS, servers_for
+
+        cfg = load_config() or {}
+        return any(servers_for(cfg, user or {"is_admin": True}, kind) for kind in MEDIA_KINDS)
+    except Exception:
+        return False
+
+
 def _tools_menu(*, maintenance: bool = True, href_prefix: str = "") -> str:
     items: list[str] = []
     group: int | None = None
-    anime = maintenance and _anime_mapping_enabled()
+    off = {name for name, on in (("anime_mappings", _anime_mapping_enabled), ("downloads", _downloads_connected)) if maintenance and not on()}
     for route, icon, label, item_group in _TOOLS_MENU_ITEMS:
-        if route in {"backups", "maintenance", "anime_mappings"} and not maintenance:
+        if route in {"backups", "maintenance", "anime_mappings", "downloads"} and not maintenance:
             continue
-        hide = " hidden" if route == "anime_mappings" and not anime else ""
+        hide = " hidden" if route in off else ""
         if item_group != group:
             name, group_label = _TOOLS_MENU_GROUPS[item_group]
             if group is not None:
@@ -469,7 +492,7 @@ def _nav_tab_html(text: str, node: dict) -> str:
     if tab_id not in _NAV_CARDS:
         return opening + icon_html + body
     opening = re.sub(r'(?<=\s)class="([^"]*)"', lambda match: f'class="{match.group(1)} cw-mobile-card"', opening, count=1)
-    extras = f' data-mobile-mark="{icon}"'
+    extras = ""
     if tab_id == "tab-settings":
         if "title" not in node["attrs"]:
             extras += ' title="[[t:navigation.tabs.settings]]"'
@@ -478,8 +501,7 @@ def _nav_tab_html(text: str, node: dict) -> str:
     opening = opening[:-1] + extras + ">"
     if "<" not in body and body.strip():
         body = f"<span>{body.strip()}</span>"
-    tail = '<small class="cw-mobile-row-hint"></small><span class="material-symbols-rounded cw-mobile-row-chevron" aria-hidden="true">chevron_right</span>'
-    return opening + icon_html + body + tail
+    return opening + icon_html + body
 
 
 def _nav_destination_html(text: str, root: dict, tabs: list[dict]) -> str:
@@ -559,16 +581,18 @@ def _finish_primary_nav(html: str, *, ask_mode: str | None = None) -> str:
 
 def _profile_bulk_bar(bar_id: str, scope: str, *, status_only: bool = False) -> str:
     visible = "" if status_only else f'<button class="cw-selection-button" type="button" data-{scope}-select="visible"><span class="material-symbols-rounded" aria-hidden="true">visibility</span>[[t:common.selection.visible]]</button>'
+    compare = scope == "compare"
     return (
         f'    <div id="{bar_id}" class="cw-tl-bulk cw-selection-bar" role="group" aria-label="[[t:common.selection.label]]" hidden>\n'
         f'      <button class="cw-selection-pick" type="button" aria-haspopup="menu" aria-expanded="false"><span class="cw-selection-count" aria-live="polite"><span class="material-symbols-rounded" aria-hidden="true">check_box_outline_blank</span><strong data-{scope}-count>0</strong><span>[[t:common.selection.selected]]</span></span><span class="material-symbols-rounded cw-selection-caret" aria-hidden="true">expand_more</span></button>\n'
         f'      <span class="cw-selection-picks" hidden>{visible}<button class="cw-selection-button" type="button" data-{scope}-select="all"><span class="material-symbols-rounded" aria-hidden="true">checklist</span>[[t:common.selection.allResults]]</button></span>\n'
         '      <span class="cw-selection-actions">\n'
-        '        <button class="cw-selection-button" type="button" data-hub-bulk-status hidden aria-haspopup="menu"><span class="material-symbols-rounded" aria-hidden="true">flag</span>[[t:tracker.selection.setStatus]]</button>\n'
+        + ("" if compare else '        <button class="cw-selection-button" type="button" data-hub-bulk-status hidden aria-haspopup="menu"><span class="material-symbols-rounded" aria-hidden="true">flag</span>[[t:tracker.selection.setStatus]]</button>\n')
         + ("" if status_only else f'        <button class="cw-selection-button" type="button" data-{scope}-copy hidden><span class="material-symbols-rounded" aria-hidden="true">content_copy</span>[[t:profile.selection.copyTo]]</button>\n')
         + ('        <button class="cw-selection-button" type="button" data-timeline-download hidden><span class="material-symbols-rounded" aria-hidden="true">download</span>[[t:library.downloads.action]]</button>\n' if scope == "timeline" else "")
         + ('        <button class="cw-selection-button" type="button" data-timeline-review hidden><span class="material-symbols-rounded" aria-hidden="true">notifications_off</span><span data-review-label>[[t:profile.selection.markReviewed]]</span></button>\n' if scope == "timeline" else "")
-        + ("" if status_only else f'        <button class="cw-selection-button is-danger" type="button" data-{scope}-remove><span class="material-symbols-rounded" aria-hidden="true">delete</span>[[t:common.actions.remove]]</button>\n')
+        + ('        <button class="cw-selection-button" type="button" data-compare-review hidden><span class="material-symbols-rounded" aria-hidden="true">notifications_off</span>[[t:profile.selection.markReviewed]]</button>\n        <button class="cw-selection-button" type="button" data-compare-leave><span class="material-symbols-rounded" aria-hidden="true">visibility_off</span>[[t:profile.compare.leaveOut]]</button>\n' if compare else "")
+        + ("" if status_only or compare else f'        <button class="cw-selection-button is-danger" type="button" data-{scope}-remove><span class="material-symbols-rounded" aria-hidden="true">delete</span>[[t:common.actions.remove]]</button>\n')
         + '      </span>\n'
         f'      <button class="cw-selection-button cw-selection-clear" type="button" data-{scope}-select="none" title="[[t:common.actions.clear]]" aria-label="[[t:common.actions.clear]]"><span class="material-symbols-rounded" aria-hidden="true">close</span></button>\n'
         '    </div>\n'
@@ -712,6 +736,86 @@ def _profile_timeline_panel(
       </div>
     </div>
 {bulk_block}  </section>"""
+
+
+_COMPARE_SOURCES = (
+    ("history", "history", "profile.history.title"),
+    ("ratings", "star", "profile.ratings.title"),
+    ("watchlist", "bookmark", "common.media.watchlist"),
+    ("collection", "video_library", "profile.tabs.collection"),
+)
+_COMPARE_VIEWS = (
+    ("list", "view_list", "profile.records.listView"),
+    ("grid", "grid_view", "profile.records.gridView"),
+    ("slider", "compare", "profile.compare.sideBySide"),
+)
+
+
+def _profile_compare_panel(watchlist: bool) -> str:
+    def button(attr: str, value: str, icon: str, label: str, state: str = 'aria-pressed="false"') -> str:
+        return (
+            f'<button type="button" {attr}="{value}" title="[[t:{label}]]" aria-label="[[t:{label}]]" {state}>'
+            f'<span class="material-symbols-rounded" aria-hidden="true">{icon}</span></button>'
+        )
+
+    sources = "".join(
+        button("data-timeline-source", value, icon, label, 'role="tab" aria-selected="false"')
+        for value, icon, label in _COMPARE_SOURCES if watchlist or value != "watchlist"
+    )
+    views = "".join(button("data-compare-view", value, icon, label) for value, icon, label in _COMPARE_VIEWS)
+    sorts = "".join(
+        f'<option value="{value}">[[t:{label}]]</option>'
+        for value, label in (
+            ("difference", "profile.compare.sortDifference"),
+            ("recent", "profile.side.sortNewest"),
+            ("title", "profile.playback.sort.title"),
+            ("year", "profile.compare.sortYear"),
+        )
+    )
+    return f"""  <section id="profile-panel-compare" class="cw-profile-panel cw-timeline-panel cw-hub-records cw-page-panel cw-compare" data-source="history">
+    <div class="cw-hub-records-head">
+      <h2>[[t:profile.compare.title]]</h2>
+      <div class="cw-hub-records-tiles" id="profile-compare-metrics"></div>
+    </div>
+    <div class="cw-hub-tools">
+    <div class="cw-hub-records-toolbar">
+      <label class="cw-hub-records-search">
+        <span class="material-symbols-rounded" aria-hidden="true">search</span>
+        <input id="profile-compare-search" type="search" placeholder="[[t:profile.compare.search]]">
+      </label>
+      <div class="cw-hub-records-chips cw-compare-shows" id="profile-compare-shows" role="group" aria-label="[[t:profile.compare.show]]"></div>
+      <div class="cw-hub-sources" role="tablist" aria-label="[[t:profile.compare.source]]">{sources}</div>
+      <div class="cw-hub-field cw-hub-field-type"><span>[[t:tracker.filters.type]]</span><div class="cw-hub-records-chips" id="profile-compare-types" role="group" aria-label="[[t:tracker.filters.type]]"></div></div>
+      <div class="cw-hub-records-controls">
+        <label class="cw-hub-field"><span>[[t:profile.side.differences]]</span><select id="profile-compare-kind" aria-label="[[t:profile.side.differences]]"></select></label>
+        <label class="cw-hub-field"><span>[[t:common.labels.sort]]</span><select id="profile-compare-sort" aria-label="[[t:common.labels.sort]]">{sorts}</select></label>
+        <div class="cw-hub-records-views" role="group" aria-label="[[t:profile.records.viewMode]]">{views}</div>
+        <button class="cw-hub-filter-toggle cw-play-toolbtn" type="button" data-hub-accounts="compare" title="[[t:profile.compare.settings]]" aria-label="[[t:profile.compare.settings]]" aria-haspopup="dialog"><span class="material-symbols-rounded" aria-hidden="true">tune</span></button>
+      </div>
+      <div class="cw-hub-records-end">
+        <button class="cw-hub-side-toggle" type="button" data-hub-side-toggle aria-controls="profile-side" aria-pressed="true" title="[[t:profile.side.hide]]" aria-label="[[t:profile.side.hide]]" hidden><span class="material-symbols-rounded" aria-hidden="true">right_panel_open</span></button>
+      </div>
+    </div>
+    </div>
+    <div id="profile-compare-list" class="cw-hist-list cw-compare-list" data-view="list" aria-live="polite"></div>
+    <div id="profile-compare-footer" class="cw-collection-footer" hidden>
+      <nav id="profile-compare-pages" class="cw-collection-pages" aria-label="[[t:profile.records.pages|title@profile.compare.title]]"></nav>
+      <div class="cw-collection-summary">
+        <span id="profile-compare-page-label"></span>
+        <select id="profile-compare-page-size" aria-label="[[t:profile.records.perPage]]"></select>
+      </div>
+    </div>
+{_profile_bulk_bar("profile-compare-bulk", "compare")}  </section>"""
+
+
+_COMPARE_DIALOG = """  <dialog id="profile-compare-dialog" class="cw-hub-tool-dialog cw-page-playback-settings" aria-labelledby="profile-compare-dialog-title">
+    <form method="dialog" class="cw-page-preferences">
+      <header class="cw-tool-head"><span class="cw-tool-icon"><span class="material-symbols-rounded" aria-hidden="true">tune</span></span><span class="cw-tool-titles"><h2 id="profile-compare-dialog-title" tabindex="-1">[[t:profile.compare.settings]]</h2></span><button class="cw-tool-close" type="button" data-compare-cancel aria-label="[[t:common.actions.close]]" title="[[t:common.actions.close]]"><span class="material-symbols-rounded" aria-hidden="true">close</span></button></header>
+      <div class="pf-body" id="profile-compare-options"></div>
+      <footer class="pf-footer"><div id="profile-compare-error" class="pf-error" role="alert"></div><button class="cw-btn pf-reset" type="button" data-compare-reset>[[t:common.actions.resetDefaults]]</button><div class="pf-actions"><button class="cw-btn" type="button" data-compare-cancel>[[t:common.actions.cancel]]</button><button class="cw-btn primary" type="submit">[[t:common.actions.apply]]</button></div></footer>
+    </form>
+  </dialog>
+"""
 
 
 def _profile_upnext_panel() -> str:
@@ -945,6 +1049,7 @@ def _profile_avatar_inner(user: dict | None = None) -> str:
 
 
 def _profile_menu_items(user: dict | None = None) -> str:
+    requests_off = "" if _can_request(user) else " hidden"
     user = user or {}
     name = html_lib.escape(str(user.get("display_name") or user.get("label") or user.get("username") or "")) or "[[t:navigation.account.profileFallback]]"
     username = html_lib.escape(str(user.get("username") or ""))
@@ -953,6 +1058,7 @@ def _profile_menu_items(user: dict | None = None) -> str:
           <button class="cw-menu-item" type="button" role="menuitem" data-cw-profile-menu-action="account"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">person</span><span>[[t:navigation.account.myProfile]]</span></button>
           <button class="cw-menu-item" type="button" role="menuitem" data-cw-profile-menu-action="history"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">history</span><span>[[t:navigation.account.myHistory]]</span></button>
           <button class="cw-menu-item" type="button" role="menuitem" data-cw-profile-menu-action="calendar"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">calendar_month</span><span>[[t:navigation.account.calendar]]</span></button>
+          <button class="cw-menu-item" type="button" role="menuitem" data-cw-profile-menu-action="requests"{requests_off}><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">movie_info</span><span>[[t:navigation.account.requests]]</span></button>
           <button class="cw-menu-item" type="button" role="menuitem" data-cw-account-view="help"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">help</span><span>[[t:navigation.account.helpAbout]]</span></button>
           <div class="cw-menu-sep" role="separator"></div>
           <button class="cw-menu-item danger" type="button" role="menuitem" data-cw-profile-menu-action="logout"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">logout</span><span>[[t:common.actions.logOut]]</span></button>
@@ -978,6 +1084,7 @@ __CW_NAV_PROFILE_ITEMS__
 
 def _managed_user_shell(html: str, user: dict | None = None) -> str:
     html = html.replace('  <section id="page-maintenance" class="card hidden tab-page"></section>\n\n', "")
+    html = html.replace('  <section id="page-downloads" class="hidden tab-page cw-page-downloads"></section>\n\n', "")
     html = html.replace('  <section id="page-backups" class="hidden tab-page cw-page-backups" aria-labelledby="br-title"></section>\n\n', "")
     perms = _managed_user_permissions(user)
     write_allowed = bool(perms.get("write"))
@@ -1194,6 +1301,7 @@ __CW_I18N_HEAD__
     playlists: "navigation.tabs.playlists",
     editor: "navigation.pages.editor",
     analyzer: "navigation.pages.analyzer",
+    downloads: "navigation.pages.downloads",
     events: "navigation.pages.events",
     logs: "navigation.pages.logs",
     import_export: "navigation.pages.importExport",
@@ -1293,7 +1401,7 @@ __CW_I18N_HEAD__
       window.location.replace("/hub#watchlist");
       return;
     }
-    const tabs = new Set(["snapshots", "capture_compare", "playlists", "editor", "analyzer", "events", "logs", "import_export", "interactive_sync", "maintenance", "backups", "settings"]);
+    const tabs = new Set(["snapshots", "capture_compare", "playlists", "editor", "analyzer", "events", "logs", "import_export", "interactive_sync", "maintenance", "backups", "downloads", "settings"]);
     let tab = tabs.has(route) ? route : "main";
     document.documentElement.dataset.cwInitialTab = tab;
     document.documentElement.dataset.tab = tab;
@@ -1336,6 +1444,7 @@ html[data-cw-initial-tab="editor"] #page-editor,
 html[data-cw-initial-tab="analyzer"] #page-analyzer,
 html[data-cw-initial-tab="maintenance"] #page-maintenance,
 html[data-cw-initial-tab="backups"] #page-backups,
+html[data-cw-initial-tab="downloads"] #page-downloads,
 html[data-cw-initial-tab="events"] #page-events,
 html[data-cw-initial-tab="logs"] #page-logs,
 html[data-cw-initial-tab="import_export"] #page-import_export,
@@ -1631,6 +1740,8 @@ __CW_NAV_PROFILE_MENU__
   <section id="page-analyzer" class="card hidden tab-page"></section>
 
   <section id="page-maintenance" class="card hidden tab-page"></section>
+
+  <section id="page-downloads" class="hidden tab-page cw-page-downloads"></section>
 
   <section id="page-backups" class="hidden tab-page cw-page-backups" aria-labelledby="br-title"></section>
 
@@ -2967,6 +3078,10 @@ def get_calendar_html(user: dict | None = None, language: str | None = None) -> 
     return _get_user_page_html(user, hub=True, language=language, calendar=True)
 
 
+def get_requests_html(user: dict | None = None, language: str | None = None) -> str:
+    return _get_user_page_html(user, hub=True, language=language, requests=True)
+
+
 def _calendar_page_content(view_as_banner: str) -> str:
     filters = "".join(
         f'<button class="{"active" if value == "all" else ""}" type="button" data-calendar-filter="{value}" aria-pressed="{"true" if value == "all" else "false"}"{" hidden" if value == "missing" else ""}><span>[[t:{label}]]</span><strong data-calendar-count></strong></button>'
@@ -3051,8 +3166,8 @@ def _history_page_content(view_as_banner: str) -> str:
 """
 
 
-def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = None, history: bool = False, calendar: bool = False) -> str:
-    standalone = history or calendar
+def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = None, history: bool = False, calendar: bool = False, requests: bool = False) -> str:
+    standalone = history or calendar or requests
     is_admin = bool(isinstance(user, dict) and user.get("is_admin"))
     shared_header_scripts = ""
     if is_admin:
@@ -3183,7 +3298,8 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
         timeline=False,
     ) if watchlist_allowed else ""
     collection_bulk = _profile_bulk_bar("profile-collection-bulk", "collection")
-    remove_dialog = _profile_origin_dialog()
+    compare_panel = _profile_compare_panel(watchlist_allowed)
+    remove_dialog = _profile_origin_dialog() + _COMPARE_DIALOG
     view_as_banner = """  <div id="profile-view-as-banner" class="cw-profile-viewas" role="status" hidden>
     <span class="material-symbols-rounded" aria-hidden="true">visibility</span>
     <span class="cw-profile-viewas-copy">[[t:profile.viewAs.viewing]] <strong id="profile-view-as-name"></strong> [[t:profile.viewAs.readOnly]]</span>
@@ -3257,6 +3373,7 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
     <button id="profile-tab-history" type="button" data-profile-tab="history"{tab_off("history")}><span class="material-symbols-rounded" aria-hidden="true">history</span><span data-tab-label>[[t:profile.history.title]]</span></button>
     <button id="profile-tab-ratings" type="button" data-profile-tab="ratings"{tab_off("ratings")}><span class="material-symbols-rounded" aria-hidden="true">star</span><span data-tab-label>[[t:profile.ratings.title]]</span></button>
     <button id="profile-tab-collection" type="button" data-profile-tab="collection"{tab_off("collection")}><span class="material-symbols-rounded" aria-hidden="true">video_library</span><span data-tab-label>[[t:profile.tabs.collection]]</span></button>
+    <button id="profile-tab-compare" type="button" data-profile-tab="compare"{tab_off("compare")}><span class="material-symbols-rounded" aria-hidden="true">compare</span><span data-tab-label>[[t:profile.compare.title]]</span></button>
   </div>
   <div class="cw-hub-tabbar-end" data-hub-tabbar-end><button class="cw-hub-cw-btn is-icon" type="button" data-hub-tabs-choose title="[[t:profile.hubTabs.button]]" aria-label="[[t:profile.hubTabs.button]]" aria-haspopup="dialog"><span class="material-symbols-rounded" aria-hidden="true">dashboard_customize</span></button></div>
   </div>
@@ -3420,6 +3537,7 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
 {ratings_panel}
 {playback_panel}
 {watchlist_panel}
+{compare_panel}
   </div>
   <aside id="profile-side" class="cw-hub-side" aria-label="[[t:profile.side.label]]" hidden></aside>
   </div>
@@ -3564,8 +3682,10 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
         page_content = _history_page_content(view_as_banner) + remove_dialog
     if calendar:
         page_content = _calendar_page_content(view_as_banner)
-    page_name = "history" if history else "calendar" if calendar else "hub" if hub else "profile"
-    page_title = "[[t:navigation.account.myHistory]]" if history else "[[t:navigation.account.calendar]]" if calendar else "[[t:navigation.tabs.hub]]" if hub else "[[t:navigation.account.profileFallback]]"
+    if requests:
+        page_content = f'{view_as_banner}\n  <section id="my-requests" class="cw-my-requests" aria-label="[[t:navigation.account.requests]]"></section>\n'
+    page_name = "history" if history else "calendar" if calendar else "requests" if requests else "hub" if hub else "profile"
+    page_title = "[[t:navigation.account.myHistory]]" if history else "[[t:navigation.account.calendar]]" if calendar else "[[t:navigation.account.requests]]" if requests else "[[t:navigation.tabs.hub]]" if hub else "[[t:navigation.account.profileFallback]]"
     media_scripts = """<script src="/assets/helpers/selection-bar.js?v=__CW_VERSION__" defer></script>
 <script src="/assets/helpers/card-actions.js?v=__CW_VERSION__" defer></script>
 <script src="/assets/helpers/airing-card.js?v=__CW_VERSION__" defer></script>
@@ -3581,9 +3701,11 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
 <script src="/assets/js/item-actions.js?v=__CW_VERSION__" defer></script>
 <script src="/assets/js/profile-media-modal.js?v=__CW_VERSION__" defer></script>
 <script src="/assets/js/hub-side.js?v=__CW_VERSION__" defer></script>
+<script src="/assets/js/hub-compare.js?v=__CW_VERSION__" defer></script>
 <script src="/assets/helpers/month-bar.js?v=__CW_VERSION__" defer></script>""" if hub else ""
     if standalone:
-        media_scripts = media_scripts.replace('<script src="/assets/js/hub-side.js?v=__CW_VERSION__" defer></script>\n', "")
+        for name in ("hub-side", "hub-compare"):
+            media_scripts = media_scripts.replace(f'<script src="/assets/js/{name}.js?v=__CW_VERSION__" defer></script>\n', "")
     html = f"""<!DOCTYPE html>
 <html lang="en" data-cw-role="{role}" data-cw-page="{page_name}" data-cw-perm-dashboard="{dashboard}" data-cw-perm-watchlist="{watchlist}" data-cw-perm-playback="{playback}" data-cw-perm-write="{write}" data-cw-profile-id="{profile_id}">
 <head>
@@ -3649,7 +3771,7 @@ __CW_I18N_HEAD__
 }})();
 </script>
 </head>
-<body class="cw-profile-page{' cw-account-page' if not hub else ''}{' cw-history-page' if history else ''}{' cw-calendar-page' if calendar else ''}">
+<body class="cw-profile-page{' cw-account-page' if not hub else ''}{' cw-history-page' if history else ''}{' cw-calendar-page' if calendar else ''}{' cw-requests-page' if requests else ''}">
 <header>
   <div class="brand" role="button" tabindex="0" title="[[t:navigation.brand.goHub]]" onclick="location.href='/hub'" onkeypress="if(event.key==='Enter'||event.key===' ')location.href='/hub'">
     <img class="logo" src="/assets/img/CROSSWATCH.svg?v=__CW_VERSION__" alt="CrossWatch">

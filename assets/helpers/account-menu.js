@@ -9,6 +9,11 @@
   const $ = (id) => document.getElementById(id);
   const esc = (value) => String(value ?? "").replace(/[&<>"]/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[m]));
 
+  const TOOL_WINDOWS = ['fix_match', 'title_mappings', 'anime_mappings'];
+  const OWN_PAGES = ['history', 'calendar', 'requests'];
+  const ownPage = () => OWN_PAGES.find(page => window.location.pathname === `/${page}`) || '';
+  const canRequest = () => !!document.querySelector('[data-cw-profile-menu-action="requests"]:not([hidden])');
+
   function menu() {
     return $("cw-profile-menu");
   }
@@ -55,7 +60,6 @@
       navigationLayer = null;
       if (panel.contains(document.activeElement)) focusToggle();
       header.classList.remove('cw-nav-open');
-      panel.classList.remove('cw-mobile-tools-open');
       toggle.setAttribute('aria-expanded', 'false');
       $('cw-mobile-more')?.setAttribute('aria-expanded', 'false');
       panel.dispatchEvent(new Event('cw-mobile-menu-close'));
@@ -73,7 +77,7 @@
     const navigate = event => {
       if (relaying || !navigationLayer || event.defaultPrevented) return;
       const control = event.target.closest('.tab:not([aria-haspopup]), [role="menuitem"], a[href], #cw-nav-profile-link, #cw-notifications-button');
-      if (!control || control.disabled || control.getAttribute('aria-disabled') === 'true' || control.id === 'tab-tools') return;
+      if (!control || control.disabled || control.getAttribute('aria-disabled') === 'true') return;
       event.preventDefault();
       event.stopImmediatePropagation();
       void navigationLayer.dismiss(() => {
@@ -125,7 +129,9 @@
     for (const item of [['snapshots', 'photo_library', T("navigation.tabs.captures")], ['playlists', 'queue_music', T("navigation.tabs.playlists")], ['editor', 'edit_note', T("navigation.pages.editor")]]) {
       if ($(`tab-${item[0]}`)) choices.push(item);
     }
+    if ($('tab-downloads') && !$('tab-downloads').hidden) choices.push(['downloads', 'download', T("navigation.pages.downloads")]);
     if ($('tab-profile')) choices.push(['profile/overview', 'bar_chart', T("navigation.tabs.hub")], ['history', 'history', T("navigation.account.myHistory"), T("navigation.mobile.short.history")], ['calendar', 'calendar_month', T("navigation.account.calendar")]);
+    if ($('tab-profile') && canRequest()) choices.push(['requests', 'movie_info', T("navigation.account.requests"), T("navigation.mobile.short.requests")]);
     const storageKey = 'cw.mobile.shortcuts.v1';
     const knownRoute = route => choices.some(item => item[0] === route);
     const defaults = [knownRoute('profile/overview') ? 'profile/overview' : choices[0]?.[0] || '', knownRoute('calendar') ? 'calendar' : '', ''];
@@ -137,7 +143,7 @@
     };
     const shortcuts = readShortcuts();
     const routeBase = window.location.pathname === '/' ? '' : document.documentElement.dataset.cwRole === 'user' ? '/?main=1' : '/';
-    const link = ([route, icon, label, short]) => `<a href="${route === 'profile/overview' ? '/hub' : route === 'history' ? '/history' : route === 'calendar' ? '/calendar' : `${routeBase}#${route}`}" data-mobile-route="${route}" aria-label="${esc(label)}"><span class="material-symbols-rounded" aria-hidden="true">${icon}</span>${short === '' ? '' : `<span class="cw-mobile-nav-label" aria-hidden="true">${esc(short || label)}</span>`}</a>`;
+    const link = ([route, icon, label, short]) => `<a href="${route === 'profile/overview' ? '/hub' : OWN_PAGES.includes(route) ? `/${route}` : `${routeBase}#${route}`}" data-mobile-route="${route}" aria-label="${esc(label)}"><span class="material-symbols-rounded" aria-hidden="true">${icon}</span>${short === '' ? '' : `<span class="cw-mobile-nav-label" aria-hidden="true">${esc(short || label)}</span>`}</a>`;
     nav.innerHTML =
       '<button id="cw-mobile-more" type="button" aria-label="' + TH("navigation.mobile.more") + '" aria-controls="cw-mobile-navigation" aria-expanded="false"><span class="material-symbols-rounded" aria-hidden="true">menu</span><span class="cw-mobile-nav-label" aria-hidden="true">' + TH("navigation.mobile.more") + '</span></button><a id="cw-mobile-profile" href="/profile#account" aria-label="' + TH("navigation.account.profileFallback") + '"><span id="cw-mobile-profile-avatar" aria-hidden="true"></span></a>';
     document.body.appendChild(nav);
@@ -145,18 +151,6 @@
     setAvatarNode($('cw-mobile-profile-avatar'), accountAvatar?.dataset.cwAvatarUrl || accountAvatar?.querySelector('img')?.getAttribute('src') || '');
     document.body.classList.add('cw-has-bottom-nav');
     const icons = {'tab-main':'home','tab-snapshots':'photo_library','tab-playlists':'queue_music','tab-editor':'edit_note','tab-tools':'handyman','tab-settings':'settings','tab-profile':'bar_chart'};
-    const chevron = () => {
-      const mark = document.createElement('span');
-      mark.className = 'material-symbols-rounded cw-mobile-row-chevron';
-      mark.setAttribute('aria-hidden', 'true');
-      mark.textContent = 'chevron_right';
-      return mark;
-    };
-    const hint = () => {
-      const node = document.createElement('small');
-      node.className = 'cw-mobile-row-hint';
-      return node;
-    };
     document.querySelectorAll('#cw-mobile-navigation .tab:not(#cw-desktop-more-toggle)').forEach(tab => {
       let icon = tab.querySelector(':scope > .cw-mobile-destination-icon');
       if (!icon) {
@@ -173,8 +167,6 @@
           node.replaceWith(label);
         });
         tab.classList.add('cw-mobile-card');
-        tab.dataset.mobileMark = icon.textContent;
-        tab.append(hint(), chevron());
       }
     });
     const openMediaHub = event => {
@@ -194,15 +186,10 @@
     const settingsList = document.createElement('div');
     settingsList.className = 'cw-mobile-extra-destinations cw-mobile-settings-destinations';
     $('tab-settings-menu')?.before(settingsList);
-    const groupGap = document.createElement('div');
-    groupGap.className = 'cw-mobile-group-gap';
-    groupGap.setAttribute('aria-hidden', 'true');
-    (tools.nextElementSibling ? tools : settingsList.nextElementSibling ? settingsList : null)?.before(groupGap);
     navPanel.addEventListener('click', event => {
       if (!navPanel.classList.contains('cw-page-mobile-navigation')) return;
       const control = event.target.closest('a[href], button, summary');
       if (control && !control.matches(':disabled, [aria-disabled="true"]')) mobileNavigationFeedback();
-      const opener = event.target.closest('#tab-tools');
       if (event.target.closest('#tab-settings')) {
         event.preventDefault();
         event.stopPropagation();
@@ -218,12 +205,6 @@
         showView('settings');
         return;
       }
-      if (!opener) return;
-      event.preventDefault();
-      event.stopPropagation();
-      window.cwCloseToolsMenu?.();
-      renderTools();
-      showView('tools');
     }, true);
     const menuText = item => item.querySelector('span:not(.material-symbols-rounded)')?.textContent.trim() || '';
     const menuIcon = item => item.querySelector('.cw-menu-icon')?.textContent.trim() || 'chevron_right';
@@ -242,51 +223,16 @@
       mark.textContent = icon;
       const text = document.createElement('span');
       text.textContent = label;
-      node.append(mark, text, chevron());
+      node.append(mark, text);
       return node;
     };
-    const layoutFor = count => count >= 6 ? 'grid' : count === 2 || count === 4 ? 'tiles' : 'list';
-    const section = (label, nodes) => {
-      const node = document.createElement('section');
-      node.className = 'cw-mobile-section';
-      const group = document.createElement('div');
-      group.className = 'cw-mobile-group';
-      group.dataset.layout = layoutFor(nodes.filter(item => !item.hidden).length);
-      group.append(...nodes);
-      if (label) node.append(sectionLabel(label));
-      node.append(group);
-      node.hidden = !nodes.some(item => !item.hidden);
+    const group = nodes => {
+      const node = document.createElement('div');
+      node.className = 'cw-mobile-group';
+      node.append(...nodes);
       return node;
     };
-    const menuRows = (source, row) => {
-      const groups = [{label:'', nodes:[]}];
-      for (const item of source?.children || []) {
-        if (item.classList.contains('cw-menu-label')) groups.push({label:item.textContent.trim(), nodes:[]});
-        if (!item.classList.contains('cw-menu-item')) continue;
-        const node = row(item);
-        if (!node) continue;
-        node.hidden = item.hidden;
-        groups[groups.length - 1].nodes.push(node);
-      }
-      return groups.filter(group => group.nodes.length).map(group => section(group.label, group.nodes));
-    };
-    const listText = nodes => [...nodes].map(node => node.textContent.trim()).filter(Boolean).slice(0, 3).join(' \u00b7 ');
-    const renderHints = () => {
-      const toolsHint = $('tab-tools')?.querySelector('.cw-mobile-row-hint');
-      if (toolsHint) toolsHint.textContent = listText($('cw-tools-menu')?.querySelectorAll('.cw-menu-item:not([hidden])>span:not(.material-symbols-rounded)') || []);
-      const settingsHint = $('tab-settings')?.querySelector('.cw-mobile-row-hint');
-      if (settingsHint) settingsHint.textContent = listText($('cw-settings-menu')?.querySelectorAll('.cw-menu-item:not([hidden],[data-settings-pane="overview"])>span:not(.material-symbols-rounded)') || []);
-      const summary = $('cw-mobile-widgets')?.querySelector('summary');
-      if (!summary) return;
-      summary.classList.add('cw-mobile-card');
-      summary.dataset.mobileMark = 'tune';
-      let summaryHint = summary.querySelector('.cw-mobile-row-hint');
-      if (!summaryHint) {
-        summaryHint = hint();
-        summary.querySelector('.cw-mobile-row-chevron')?.before(summaryHint);
-      }
-      summaryHint.textContent = listText([...summary.parentElement.querySelectorAll('h3')].filter(node => !node.closest('[hidden]')));
-    };
+    const menuItems = (source, item) => [...source?.querySelectorAll(':scope > .cw-menu-item:not([hidden])') || []].map(item).filter(Boolean);
     const pageLink = (id, path, symbol, label, after) => {
       let link = $(id);
       if (!navPanel.classList.contains('cw-page-mobile-navigation') || after?.parentElement !== navPanel) {
@@ -313,15 +259,16 @@
     };
     const historyPage = () => {
       const history = pageLink('cw-mobile-history', '/history', 'history', T("navigation.account.myHistory"), $('tab-profile'));
-      if (history) pageLink('cw-mobile-calendar', '/calendar', 'calendar_month', T("navigation.account.calendar"), history);
-      else $('cw-mobile-calendar')?.remove();
+      const calendar = history && pageLink('cw-mobile-calendar', '/calendar', 'calendar_month', T("navigation.account.calendar"), history);
+      if (!calendar) $('cw-mobile-calendar')?.remove();
+      if (calendar && canRequest()) pageLink('cw-mobile-requests', '/requests', 'movie_info', T("navigation.account.requests"), calendar);
+      else $('cw-mobile-requests')?.remove();
     };
     const renderPages = () => {
       historyPage();
       const pages =[...navPanel.querySelectorAll(':scope > .tab')].filter(tab => !tab.hidden && getComputedStyle(tab).display !== 'none');
-      navPanel.querySelectorAll(':scope > .tab').forEach(tab => tab.classList.remove('cw-mobile-tile', 'cw-mobile-tile-wide'));
-      pages.forEach((tab, index) => tab.classList.add('cw-mobile-tile', ...(pages.length % 2 && index === pages.length - 1 ? ['cw-mobile-tile-wide'] : [])));
-      pagesLabel.hidden = !pages.length;
+      navPanel.querySelectorAll(':scope > .tab').forEach(tab => tab.classList.toggle('cw-mobile-tile', pages.includes(tab)));
+      pagesLabel.hidden = !pages.length || !contextual.childElementCount;
     };
     const renderContext = () => {
       const root = window.location.pathname === '/hub' ? document.querySelector('.cw-profile-tabs') : null;
@@ -356,29 +303,39 @@
         });
         nodes.push(node);
       }
-      contextual.replaceChildren(...(nodes.length ? [section(T("navigation.tabs.hub"), nodes)] : []));
+      contextual.replaceChildren(...(nodes.length ? [group(nodes)] : []));
     };
     const renderMain = () => {
       renderContext();
       renderPages();
-      renderHints();
+      renderTools();
+      update();
     };
-    const renderTools = () => tools.replaceChildren(...menuRows($('cw-tools-menu'), item => {
-      const route = item.id.slice(4);
-      if (!item.id.startsWith('tab-') || !/^[a-z_]+$/.test(route)) return null;
-      const node = tileNode('a', menuIcon(item), menuText(item) || route);
-      node.href = `${routeBase}#${route}`;
-      node.dataset.mobileRoute = route;
-      return node;
-    }));
-    const renderSettings = () => settingsList.replaceChildren(...menuRows($('cw-settings-menu'), item => {
+    const buttonNode = item => {
       const node = tileNode('button', menuIcon(item), menuText(item));
       node.type = 'button';
-      node.dataset.settingsPane = item.dataset.settingsPane || '';
-      if ($('tab-settings')?.classList.contains('active') && item.getAttribute('aria-current') === 'page') node.setAttribute('aria-current', 'page');
       node.addEventListener('click', () => item.click());
       return node;
-    }));
+    };
+    const toolLinks = () => menuItems($('cw-tools-menu'), item => {
+      const route = item.id.slice(4);
+      if (!item.id.startsWith('tab-') || !/^[a-z_]+$/.test(route)) return null;
+      const opens = TOOL_WINDOWS.includes(route);
+      const node = opens ? buttonNode(item) : tileNode('a', menuIcon(item), menuText(item) || route);
+      if (!opens) node.href = `${routeBase}#${route}`;
+      node.dataset.mobileRoute = route;
+      return node;
+    });
+    const renderTools = () => {
+      const links = toolLinks();
+      tools.replaceChildren(...(links.length ? [sectionLabel(T("navigation.tabs.tools")), group(links)] : []));
+    };
+    const renderSettings = () => settingsList.replaceChildren(group(menuItems($('cw-settings-menu'), item => {
+      const node = buttonNode(item);
+      node.dataset.settingsPane = item.dataset.settingsPane || '';
+      if ($('tab-settings')?.classList.contains('active') && item.getAttribute('aria-current') === 'page') node.setAttribute('aria-current', 'page');
+      return node;
+    })));
     const heading = document.createElement('div');
     heading.className = 'cw-mobile-sheet-heading';
     heading.innerHTML = '<button type="button" class="cw-mobile-sheet-back" aria-label="' + TH("common.actions.back") + '"><span class="material-symbols-rounded" aria-hidden="true">chevron_left</span></button><strong></strong><button type="button" class="cw-mobile-sheet-close" aria-label="' + TH("navigation.mobile.closeMenu") + '"><span class="material-symbols-rounded" aria-hidden="true">close</span></button>';
@@ -399,14 +356,13 @@
         }
       }
       navPanel.dataset.mobileView = view;
-      navPanel.classList.toggle('cw-mobile-tools-open', view === 'tools');
-      heading.querySelector('strong').textContent = ({tools:T("navigation.tabs.tools"),settings:T("navigation.mobile.settings"),settingsmenu:T("navigation.tabs.settings")})[view] || T("navigation.mobile.menu");
+      heading.querySelector('strong').textContent = ({settings:T("navigation.mobile.settings"),settingsmenu:T("navigation.tabs.settings")})[view] || T(contextual.childElementCount ? "navigation.tabs.hub" : "navigation.mobile.pages");
       heading.querySelector('.cw-mobile-sheet-back').hidden = view === 'main';
       const picker = $('cw-mobile-widgets');
       if (picker) picker.open = view === 'settings';
       navPanel.scrollTop = 0;
       if (focus) {
-        const target = previousView === 'settings' ? picker?.querySelector('summary') : view === 'main' ? previousView === 'tools' ? $('tab-tools') : previousView === 'settingsmenu' ? $('tab-settings') : null : heading.querySelector('.cw-mobile-sheet-back');
+        const target = previousView === 'settings' ? picker?.querySelector('summary') : view === 'main' ? previousView === 'settingsmenu' ? $('tab-settings') : null : heading.querySelector('.cw-mobile-sheet-back');
         const visible = node => node?.getClientRects().length && !node.disabled;
         (visible(target) ? target : [...navPanel.querySelectorAll('button, a[href], summary')].find(visible))?.focus();
       }
@@ -469,7 +425,7 @@
       hub?.classList.toggle('active', onHub);
       if (onHub) hub?.setAttribute('aria-current', 'page');
       else hub?.removeAttribute('aria-current');
-      const route = window.location.pathname === '/' ? window.location.hash.slice(1).split('?')[0] || 'main' : onHub ? 'profile/overview' : window.location.pathname === '/history' ? 'history' : window.location.pathname === '/calendar' ? 'calendar' : '';
+      const route = window.location.pathname === '/' ? window.location.hash.slice(1).split('?')[0] || 'main' : onHub ? 'profile/overview' : ownPage();
       const onProfile = window.location.pathname === '/profile';
       const profile = $('cw-mobile-profile');
       profile.classList.toggle('active', onProfile);
@@ -491,7 +447,6 @@
     document.addEventListener('cw-settings-pane-changed', scheduleUpdate);
     const profileTabs = document.querySelector('.cw-profile-tabs');
     if (profileTabs) new MutationObserver(scheduleUpdate).observe(profileTabs, {subtree:true, attributes:true, attributeFilter:['class']});
-    renderTools();
     renderSettings();
     renderMain();
     window.matchMedia('(max-width: 760px)').addEventListener('change', () => setTimeout(renderPages));
@@ -509,8 +464,7 @@
       document.querySelector('.cw-nav-open, .cw-card-sheet-open, .cw-ia-sheet-open, .cw-mm-open, .cx-modal-open') ||
       [...document.querySelectorAll('dialog[open], [aria-modal="true"], [role="dialog"], [popover]:popover-open')].some(node => node.getClientRects().length);
     const currentRoute = () => window.location.pathname === '/hub' ? 'profile/overview' :
-      window.location.pathname === '/history' ? 'history' : window.location.pathname === '/calendar' ? 'calendar' :
-      window.location.pathname === '/' ? window.location.hash.slice(1).split('?')[0] || 'main' : '';
+      window.location.pathname === '/' ? window.location.hash.slice(1).split('?')[0] || 'main' : ownPage();
     const destination = dx => {
       const links = [...nav.querySelectorAll('a[data-mobile-route]')];
       const index = links.findIndex(link => link.dataset.mobileRoute === currentRoute());
@@ -634,7 +588,7 @@
 
   function markCurrentPage() {
     const onProfile = window.location.pathname === '/profile';
-    const current = onProfile ? 'account' : window.location.pathname === '/history' ? 'history' : window.location.pathname === '/calendar' ? 'calendar' : '';
+    const current = onProfile ? 'account' : ownPage();
     menu()?.querySelectorAll('[data-cw-profile-menu-action]').forEach(item => {
       if (item.dataset.cwProfileMenuAction === current) item.setAttribute('aria-current', 'page');
       else item.removeAttribute('aria-current');
@@ -713,8 +667,7 @@
       close();
       const value = String(action.dataset.cwProfileMenuAction || "");
       if (value === "account" || value === "preferences") openProfileTab(value);
-      else if (value === "history") window.location.href = "/history";
-      else if (value === "calendar") window.location.href = "/calendar";
+      else if (OWN_PAGES.includes(value)) window.location.href = `/${value}`;
       else if (value === "help" || value === "about") void openHelpAbout(value);
       else if (value === "logout") void logout();
       return;
