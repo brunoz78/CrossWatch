@@ -1,6 +1,6 @@
 # cw_platform/local_db/schema.py
 # CrossWatch - Local database schema
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import sqlite3
@@ -498,6 +498,7 @@ def apply_schema(conn: sqlite3.Connection) -> int:
             _ensure_column(conn, table, "path_metadata_json", "TEXT")
             _ensure_column(conn, table, "media_json", "TEXT")
             _ensure_column(conn, table, "plex_cloud_history", "INTEGER")
+            _ensure_column(conn, table, "added_at", "TEXT")
         conn.execute(_CREATE_LAST_SYNC_SUMMARY)
         conn.execute(_CREATE_LAST_SYNC_FIELDS)
         conn.execute(_CREATE_LAST_SYNC_RESULT_METRICS)
@@ -529,6 +530,20 @@ def apply_schema(conn: sqlite3.Connection) -> int:
         _ensure_column(conn, "manual_policy_add_items", "collected_at", "TEXT")
         _ensure_column(conn, "manual_policy_features", "mappings_json", "TEXT")
         conn.execute(_CREATE_WATCHLIST_HIDDEN_ITEMS)
+        conn.execute("""CREATE TABLE IF NOT EXISTS ignored_items (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, batch TEXT NOT NULL, pair_id TEXT NOT NULL, provider TEXT NOT NULL,
+            instance TEXT NOT NULL, feature TEXT NOT NULL, kind TEXT NOT NULL, item_key TEXT NOT NULL, media_type TEXT NOT NULL,
+            title TEXT NOT NULL, series_title TEXT NOT NULL, year INTEGER, season INTEGER, episode INTEGER, part INTEGER,
+            ids_json TEXT NOT NULL, show_ids_json TEXT NOT NULL, events_json TEXT NOT NULL, watched_at INTEGER,
+            origin TEXT NOT NULL, identity TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL, used INTEGER NOT NULL DEFAULT 0
+        )""")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_ignored_scope ON ignored_items(pair_id,provider,instance,feature)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_ignored_batch ON ignored_items(batch)")
+        conn.execute("""CREATE TABLE IF NOT EXISTS ignored_releases (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, scope TEXT NOT NULL, feature TEXT NOT NULL, rule_json TEXT NOT NULL,
+            created_at INTEGER NOT NULL
+        )""")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_ignored_releases ON ignored_releases(scope,feature)")
         conn.execute("""CREATE TABLE IF NOT EXISTS request_libraries (
             kind TEXT NOT NULL, instance TEXT NOT NULL, address TEXT NOT NULL, checked_at INTEGER NOT NULL,
             changed INTEGER NOT NULL, PRIMARY KEY(kind,instance)
@@ -561,8 +576,9 @@ def apply_schema(conn: sqlite3.Connection) -> int:
         conn.execute("""CREATE TABLE IF NOT EXISTS request_watchlist (
             account TEXT NOT NULL, item TEXT NOT NULL, kind TEXT NOT NULL, tmdb INTEGER NOT NULL, tvdb INTEGER NOT NULL, imdb TEXT NOT NULL,
             state TEXT NOT NULL, reason TEXT NOT NULL, title TEXT NOT NULL, year INTEGER NOT NULL, ids TEXT NOT NULL, at INTEGER NOT NULL,
-            gone INTEGER NOT NULL, PRIMARY KEY(account,item)
+            gone INTEGER NOT NULL, tried INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(account,item)
         ) WITHOUT ROWID""")
+        _ensure_column(conn, "request_watchlist", "tried", "INTEGER NOT NULL DEFAULT 0")
         for name, real in (("tmdb", "tmdb>0"), ("tvdb", "tvdb>0"), ("imdb", "imdb<>''"), ("state", "state<>'old'")):
             conn.execute(f"CREATE INDEX IF NOT EXISTS idx_request_watchlist_{name} ON request_watchlist({name}) WHERE {real}")
         conn.execute("CREATE TABLE IF NOT EXISTS request_watchlist_accounts (account TEXT PRIMARY KEY, since INTEGER NOT NULL, marker INTEGER NOT NULL) WITHOUT ROWID")

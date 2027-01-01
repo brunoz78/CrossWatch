@@ -1,6 +1,6 @@
 # services/snapshots.py
 # CrossWatch - Provider captures (watchlist/ratings/history/progress/collection)
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
@@ -17,8 +17,10 @@ import re
 import time
 import uuid
 
+from _logging import _redact_log_text
 from cw_platform import capture_mode
 from cw_platform.config_base import CONFIG, load_config
+from cw_platform.history_dates import feature_flag
 from cw_platform.modules_registry import load_sync_ops, state_read_features, sync_provider_names
 from cw_platform.provider_instances import (
     build_provider_config_view,
@@ -245,13 +247,14 @@ def _capture_progress_done(progress_id: str | None, *, result: Mapping[str, Any]
 
 
 def _capture_progress_error(progress_id: str | None, error: Any) -> None:
+    message = _redact_log_text(error or "Capture failed")
     _capture_progress_update(
         progress_id,
         ok=False,
         done=True,
         stage="error",
-        message=str(error or "Capture failed"),
-        error=str(error or "Capture failed"),
+        message=message,
+        error=message,
         percent=100,
     )
 
@@ -1097,7 +1100,7 @@ def _create_snapshot(
                     feats_total[feat] = n
                     total += n
                 except Exception as e:
-                    children.append({"feature": feat, "error": str(e)})
+                    children.append({"feature": feat, "error": _redact_log_text(e)})
 
             if not children:
                 raise ValueError(f"No snapshot-capable features for provider: {pid}")
@@ -1224,6 +1227,14 @@ def _snapshot_sort_stamp(meta: Mapping[str, Any]) -> datetime:
     return datetime.fromtimestamp(0, tz=timezone.utc)
 
 
+def _is_incomplete_capture(path: str) -> bool:
+    try:
+        children = read_snapshot(path).get("children")
+    except Exception:
+        return False
+    return isinstance(children, list) and any(isinstance(child, Mapping) and "error" in child for child in children)
+
+
 @logged_operation('captures', 'Capture retention cleanup')
 def enforce_capture_retention(
     provider: str,
@@ -1233,6 +1244,7 @@ def enforce_capture_retention(
     retention_days: int = 0,
     max_captures: int = 0,
     auto_delete_old: bool = False,
+    incomplete_only: bool = False,
     trigger: str = "manual",
 ) -> dict[str, Any]:
     pid = _norm_provider(provider)
@@ -1250,6 +1262,8 @@ def enforce_capture_retention(
         and normalize_instance_id(row.get("instance") or "default") == inst
         and str(row.get("feature") or "").strip().lower() == feat_any
     ]
+    if incomplete_only:
+        rows = [row for row in rows if _is_incomplete_capture(str(row.get("path") or ""))]
     rows.sort(key=_snapshot_sort_stamp, reverse=True)
 
     cutoff = _utc_now() - timedelta(days=keep_days) if keep_days > 0 else None
@@ -1421,6 +1435,9 @@ def _restore_single_snapshot(
 
     add_items = [dict(snap_items[k]) for k in to_add_keys if isinstance(snap_items.get(k), Mapping)]
     rem_items = [dict(cur[k]) for k in to_remove_keys if isinstance(cur.get(k), Mapping)]
+    order_items = getattr(ops, "order_remove_items", None)
+    if rem_items and callable(order_items):
+        rem_items = list(cast(Iterable[dict[str, Any]], order_items(cfg_view, rem_items, feature=feat)))
     planned_total = len(add_items) + len(rem_items)
 
     _capture_progress_update(
@@ -1502,6 +1519,8 @@ def _restore_single_snapshot(
 
     if add_items:
         add_total = len(add_items)
+        if feat == "watchlist" and feature_flag(ops, "watchlist", "excludes_watched"):
+            chunk_size = max(chunk_size, 500)
         for batch in _chunk(add_items, chunk_size):
             try:
                 with guard_feature_restore(pid, inst):
@@ -2155,6 +2174,12 @@ def _cmp_record_minute(rec: Mapping[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _comparable_added(a: Any, b: Any) -> tuple[Any, Any]:
+    if isinstance(a, Mapping) and isinstance(b, Mapping) and bool(a.get("added_at")) != bool(b.get("added_at")):
+        a, b = ({key: value for key, value in row.items() if key != "added_at"} for row in (a, b))
+    return a, b
+
+
 def _history_base_key(key: str) -> str:
     return str(key or "").split("@", 1)[0]
 
@@ -2409,7 +2434,8 @@ def diff_snapshots(
             if _cmp_record_minute(oa2) != _cmp_record_minute(ob2):
                 updated_keys.append(k)
             continue
-        if va != vb:
+        ca, cb = _comparable_added(va, vb)
+        if ca != cb:
             updated_keys.append(k)
 
     unchanged = len(common) - len(updated_keys)
@@ -2449,7 +2475,7 @@ def diff_snapshots(
             if _cmp_record_minute(oa2) != _cmp_record_minute(ob2):
                 _diff_any(oa2, ob2, path="", out=changes, max_depth=max_depth, max_changes=max_changes)
         else:
-            _diff_any(va, vb, path="", out=changes, max_depth=max_depth, max_changes=max_changes)
+            _diff_any(*_comparable_added(va, vb), path="", out=changes, max_depth=max_depth, max_changes=max_changes)
 
         updated.append({"key": k, "old": _brief_item(va), "new": _brief_item(vb), "changes": changes})
 
@@ -2602,7 +2628,8 @@ def diff_snapshots_extended(
             else:
                 unchanged_keys.append(k)
             continue
-        if va != vb:
+        ca, cb = _comparable_added(va, vb)
+        if ca != cb:
             updated_keys.append(k)
         else:
             unchanged_keys.append(k)
@@ -2679,7 +2706,7 @@ def diff_snapshots_extended(
                 if _cmp_record_minute(oa2) != _cmp_record_minute(ob2):
                     _diff_any(oa2, ob2, path="", out=changes, max_depth=max_depth, max_changes=max_changes)
             else:
-                _diff_any(va, vb, path="", out=changes, max_depth=max_depth, max_changes=max_changes)
+                _diff_any(*_comparable_added(va, vb), path="", out=changes, max_depth=max_depth, max_changes=max_changes)
             row["changes"] = changes
         return row
 

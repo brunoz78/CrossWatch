@@ -1,6 +1,6 @@
 # /providers/sync/_mod_MDBLIST.py
 # CrossWatch MDBLIST module
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import os
@@ -8,6 +8,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Callable, Iterable, Mapping
 
+from cw_platform import capture_mode, manual_mode
 from cw_platform.app_version import user_agent as http_user_agent
 from cw_platform.id_map import canonical_key, minimal as id_minimal
 from cw_platform.run_control import cancel_requested
@@ -144,7 +145,7 @@ try:  # type: ignore[name-defined]
 except Exception:
     ctx = None  # type: ignore[assignment]
 
-__VERSION__ = "2.8"
+__VERSION__ = "2.9"
 _MANUAL_RATING_SCALE = {"step": 0.5, "min": 1}
 __all__ = ["get_manifest", "MDBLISTModule", "OPS"]
 
@@ -338,6 +339,9 @@ def _pick_instance_id(cfg: Mapping[str, Any] | None = None) -> str:
     explicit_instance = (cfg or {}).get("_cw_provider_instance")
     if explicit_instance is not None:
         return mdblist_auth.normalize_instance_id_value(explicit_instance)
+    for scope in (capture_mode.current(), manual_mode.current()):
+        if scope is not None and scope.provider == "MDBLIST" and scope.instance:
+            return mdblist_auth.normalize_instance_id_value(scope.instance)
     src_p = str(os.getenv("CW_PAIR_SRC") or "").upper().strip()
     dst_p = str(os.getenv("CW_PAIR_DST") or "").upper().strip()
     if src_p == "MDBLIST":

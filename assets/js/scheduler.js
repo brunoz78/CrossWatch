@@ -1,6 +1,6 @@
 /* assets/js/scheduler.js */
 /* CrossWatch - Advanced Scheduling UI */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 (() => {
   "use strict";
   if (window.__SCHED_UI_INIT__) return; window.__SCHED_UI_INIT__ = true;
@@ -296,6 +296,7 @@ html[data-cw-theme="flat-light"] #sec-scheduling .sch-card-icon{background:#eef2
 @media (max-width:980px){#sec-scheduling .sch-std-head{grid-template-columns:1fr;padding-bottom:4px}#sec-scheduling .sch-std-head .cx-toggle{justify-self:start}#sec-scheduling .sch-std-inline{grid-template-columns:1fr}.sch-adv .cw-panel-head{grid-template-columns:1fr}.sch-adv .cw-panel-head .cx-toggle{justify-self:start}}
 @media (max-width:760px){#schAdv button:not(.sch-remove-btn):not(.sch-help){min-width:44px;min-height:44px}#schAdv .btn.ghost.sch-remove-btn{width:32px;min-width:32px;height:32px;min-height:32px}.sch-adv td[data-label="Days"]{min-width:0}.sch-adv .chipdays{display:grid;width:100%;grid-template-columns:repeat(2,minmax(0,1fr))}.sch-adv .chipdays label{width:100%;min-height:44px}.sch-adv *{min-width:0;box-sizing:border-box}.sch-adv :is(.sch-adv-section,.sch-workflow-card){margin-inline:0!important;padding:12px}.sch-adv :is(.sch-adv-section-head,.sch-plan-summary){flex-wrap:wrap}.sch-adv :is(.cw-panel-head,.sch-adv-section,.sch-workflow-card,.sch-workflow-steps,.sch-card-head-copy){grid-template-columns:minmax(0,1fr)}.sch-adv :is(input,select,.cw-icon-select){max-width:100%}.sch-adv .sch-workflow-step{grid-template-columns:24px minmax(0,1fr) auto auto}.sch-adv .sch-workflow-step .cw-icon-select{grid-column:1/-1}.sch-adv .sch-adv-section-copy{overflow-wrap:anywhere}#sec-scheduling .sch-std-title{font-size:22px}#sec-scheduling .sch-std-wizard{padding:0 16px 16px}.sch-adv .cw-panel-head{padding:16px}.sch-adv-head-title{font-size:22px}.sch-adv .cw-panel-head .cx-toggle{margin-top:10px}.sch-workflow-top{grid-template-columns:1fr}.sch-workflow-actions{justify-content:flex-start}.sch-workflow-controls{justify-content:flex-start}.sch-workflow-controls select,.sch-workflow-controls input{width:100%!important}.sch-workflow-step{grid-template-columns:24px 30px minmax(0,1fr) auto auto;width:auto}}
 .sch-webhooks .sch-adv-head-copy p{max-width:none}
+.sch-adv .sch-cell-head{display:none}
 .sch-adv .sch-event-cell-head{display:none;align-items:center;min-height:24px}
 .sch-adv .sch-event-cell-head .sch-help{width:22px;height:22px;min-width:22px}
 .sch-adv .sch-event-cell-head .sch-help::before{font-size:17px}
@@ -321,6 +322,43 @@ html[data-cw-theme="flat-light"] #sec-scheduling .sch-card-icon{background:#eef2
 .sch-adv .sch-event-table td[data-label="Guardrails"] .field-mini .subnote{min-height:0;font-size:9px;letter-spacing:.04em;white-space:nowrap}
 .sch-adv .sch-event-table td[data-label="Guardrails"] input{padding:0 8px}
 }
+@media (min-width:761px) and (max-width:980px){
+.sch-adv table:not(.sch-event-table),.sch-adv table:not(.sch-event-table) tbody{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.sch-adv table:not(.sch-event-table) thead{display:none}
+.sch-adv table:not(.sch-event-table) tbody tr:not(.capture-detail-row){display:grid;grid-template-columns:repeat(12,minmax(0,1fr));border:1px solid var(--sch-border-soft);border-radius:16px}
+.sch-adv table:not(.sch-event-table) tr:not(.capture-detail-row)>td{display:grid;align-content:space-between;gap:6px;width:auto;min-width:0;padding:8px;border:none;border-radius:0}
+.sch-adv .sch-cell-head{display:flex;align-items:center;min-height:24px}
+.sch-adv .sch-cell-head .sch-help{width:22px;height:22px;min-width:22px}
+.sch-adv .sch-cell-head .sch-help::before{font-size:17px}
+.sch-adv .field-mini.control-align .subnote{display:none}
+.sch-adv .capture-provider-stack .subnote{min-height:24px}
+.sch-adv .capture-provider-stack>:first-child .subnote{visibility:hidden}
+.sch-adv td[data-label="Provider"]>.sch-cell-head{position:absolute;top:8px;left:8px}
+.sch-adv table:not(.sch-event-table) td[data-label="Sync pair"]{grid-column:span 6}
+.sch-adv table:not(.sch-event-table) td:is([data-label="Time"],[data-label="After"]){grid-column:span 3}
+.sch-adv table:not(.sch-event-table) td[data-label="After"]{order:1}
+.sch-adv table:not(.sch-event-table) td[data-label="Days"]{grid-column:span 9;order:2}
+.sch-adv table:not(.sch-event-table) td[data-label="Active"]{grid-column:span 2;order:3;justify-items:start}
+.sch-adv table:not(.sch-event-table) td:is([data-label="Remove"],[data-label="Actions"]){order:4;align-content:end;justify-items:end}
+.sch-adv table:not(.sch-event-table) td[data-label="Provider"]{grid-column:span 9}
+.sch-adv table:not(.sch-event-table) td[data-label="Provider"] .stack{grid-template-columns:repeat(2,minmax(0,1fr))}
+.sch-adv table:not(.sch-event-table) td[data-label="Feature"]{grid-column:span 3}
+.sch-adv table:not(.sch-event-table) td[data-label="Feature"]~td[data-label="Days"]{grid-column:span 6}
+.sch-adv table:not(.sch-event-table) td[data-label="Feature"]~td[data-label="Active"]{grid-column:span 1}
+.sch-adv table:not(.sch-event-table) td[data-label="Actions"]{grid-column:span 2}
+.sch-adv .chipdays{flex-wrap:nowrap;gap:6px;width:100%}
+.sch-adv .chipdays label{flex:1 1 0;width:auto;min-width:0;padding:0 2px}
+.sch-adv .sch-event-table td[data-label="Source"]{grid-column:span 8}
+.sch-adv .sch-event-table td[data-label="Source"] .stack{grid-template-columns:repeat(2,minmax(0,1fr))}
+.sch-adv .sch-event-table td[data-label="Event"]{grid-column:span 4}
+.sch-adv .sch-event-table td[data-label="Filters"]{grid-column:span 5}
+.sch-adv .sch-event-table td[data-label="Action"]{grid-column:span 7}
+.sch-adv .sch-event-table td[data-label="Guardrails"]{grid-column:span 9}
+.sch-adv .sch-event-table td[data-label="Active"]{grid-column:span 2}
+.sch-adv :is(.sch-workflow-card,.sch-workflow-steps){grid-template-columns:minmax(0,1fr)}
+.sch-adv .sch-workflow-top{grid-template-columns:minmax(0,1fr) auto}
+.sch-adv .sch-workflow-step{grid-template-columns:26px 32px minmax(0,1fr) auto auto;width:100%;box-sizing:border-box}
+}
 .sch-hook-services{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
 .sch-hook-service{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;min-height:76px;padding:12px 14px;border:1px solid var(--sch-border);border-radius:14px;background:var(--sch-card-bg);color:var(--sch-fg);font:inherit;text-align:left;cursor:pointer;transition:border-color .14s ease,box-shadow .14s ease}
 .sch-hook-service:hover{border-color:var(--sch-fg-soft)}
@@ -341,12 +379,23 @@ html[data-cw-theme="flat-light"] #sec-scheduling .sch-card-icon{background:#eef2
 .sch-hook-more>summary::before{content:"expand_more";font-family:"Material Symbols Rounded","Material Symbols Outlined","Segoe UI Symbol",sans-serif;font-size:20px;line-height:1;color:var(--sch-fg-soft);transition:transform .14s ease}
 .sch-hook-more[open]>summary::before{transform:rotate(180deg)}
 .sch-hook-more-body{display:grid;gap:12px;padding:2px 0 14px}
-.sch-hook-events{display:grid;gap:8px}
-.sch-hook-event{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;padding:12px 14px;border:1px solid var(--sch-border);border-radius:14px;background:var(--sch-card-bg)}
-.sch-hook-event-copy{display:grid;gap:3px;min-width:0}
+.sch-hook-events{border:1px solid var(--sch-border);border-radius:14px;background:var(--sch-card-bg)}
+.sch-hook-event{padding:10px 16px}
+.sch-hook-event+.sch-hook-event{border-top:1px solid var(--sch-border)}
+.sch-hook-pick,.sch-hook-option{position:relative;display:grid;align-items:center;border-radius:8px;cursor:pointer}
+.sch-hook-pick{grid-template-columns:minmax(0,1fr) auto;gap:14px;min-height:40px}
+.sch-hook-options{display:flex;flex-wrap:wrap;gap:0 28px;margin-top:4px;padding-left:16px}
+.sch-hook-options[hidden]{display:none}
+.sch-hook-option{grid-template-columns:auto minmax(0,1fr);gap:9px;min-height:34px;font-size:13px;font-weight:500;line-height:1.35;color:var(--sch-fg)}
+#sec-scheduling .sch-hook-events input{position:absolute;top:0;left:0;width:1px;height:1px;min-width:0;min-height:0;margin:0;opacity:0;clip-path:inset(50%);pointer-events:none}
+.sch-hook-events label:has(input:focus-visible){box-shadow:0 0 0 3px rgba(124,92,255,.28)}
+.sch-hook-check{display:grid;width:22px;height:22px;color:var(--sch-fg-soft)}
+.sch-hook-check::before{content:"check_box_outline_blank";font-family:"Material Symbols Rounded","Material Symbols Outlined",sans-serif;font-size:22px;font-weight:400;line-height:1;font-feature-settings:"liga";white-space:nowrap;overflow:hidden}
+.sch-hook-events input:checked~.sch-hook-check{color:#7c5cff}
+.sch-hook-events input:checked~.sch-hook-check::before{content:"check_box";font-variation-settings:"FILL" 1}
+.sch-hook-event-copy{display:grid;gap:2px;min-width:0}
 .sch-hook-event-title{font-size:14px;font-weight:800;color:var(--sch-fg)}
-.sch-hook-event-note{font-size:12px;line-height:1.45;color:var(--sch-fg-soft)}
-.sch-hook-always{display:inline-flex;align-items:center;min-height:26px;padding:0 10px;border:1px solid var(--sch-border);border-radius:6px;font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--sch-fg-soft)}
+.sch-hook-event-note{font-size:12px;font-weight:400;line-height:1.45;color:var(--sch-fg-soft)}
 .sch-hook-state{display:inline-flex;align-items:center;gap:8px;padding:8px 12px;border:1px solid var(--sch-border);border-radius:6px;background:var(--sch-card-bg);font-size:11px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--sch-fg)}
 .sch-hook-state::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--sch-fg-soft)}
 .sch-hook-state[data-state="active"]::before{background:#22c55e}
@@ -354,7 +403,7 @@ html[data-cw-theme="flat-light"] #sec-scheduling .sch-card-icon{background:#eef2
 .sch-hook-test{margin-top:0}
 @media (max-width:1180px){.sch-hook-services{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:900px){.sch-hook-more .stack.three{grid-template-columns:1fr}}
-@media (max-width:620px){.sch-hook-services{grid-template-columns:1fr}.sch-hook-event{grid-template-columns:auto minmax(0,1fr)}.sch-hook-event>.cx-toggle,.sch-hook-event>.sch-hook-always{grid-column:2;justify-self:start}}
+@media (max-width:620px){.sch-hook-services{grid-template-columns:1fr}.sch-hook-event{padding:10px 12px}.sch-hook-options{padding-left:8px}.sch-hook-option{min-height:40px}}
 .sch-workflow-move{display:none}
 .sch-m-list,#schMobileSheetHost{display:contents}
 .sch-m-list:empty{display:none}
@@ -441,8 +490,23 @@ html[data-cw-theme="flat-light"] #sec-scheduling .sch-card-icon{background:#eef2
     timeout_seconds: 10,
     alert_on_unresolved: false,
     alert_on_watcher: false,
-    alert_on_provider_auth: false
+    alert_on_provider_auth: false,
+    notify_start: true,
+    notify_success: true,
+    notify_failure: true,
+    success_only_changes: false,
+    failure_once: false
   };
+  const WEBHOOK_MESSAGE_FIELDS = [
+    ["#schWebhookNotifyStart", "notify_start"],
+    ["#schWebhookNotifySuccess", "notify_success"],
+    ["#schWebhookSuccessOnlyChanges", "success_only_changes"],
+    ["#schWebhookNotifyFailure", "notify_failure"],
+    ["#schWebhookAlertUnresolved", "alert_on_unresolved"],
+    ["#schWebhookFailureOnce", "failure_once"],
+    ["#schWebhookAlertWatcher", "alert_on_watcher"],
+    ["#schWebhookAlertProviderAuth", "alert_on_provider_auth"]
+  ];
   let _webhooksHydrated = false;
   let _webhooksSaved = null;
   let _captureProviders = [];
@@ -487,10 +551,8 @@ html[data-cw-theme="flat-light"] #sec-scheduling .sch-card-icon{background:#eef2
     webhook_start: T("scheduler.help.webhookStart"),
     webhook_success: T("scheduler.help.webhookSuccess"),
     webhook_failure: T("scheduler.help.webhookFailure"),
-    webhook_alert_watcher: T("scheduler.help.webhookAlertWatcher"),
-    webhook_alert_provider_auth: T("scheduler.help.webhookAlertProviderAuth"),
-    webhook_test: T("scheduler.help.webhookTest"),
-    webhook_alert_unresolved: T("scheduler.help.webhookAlertUnresolved")
+    webhook_messages: T("scheduler.help.webhookMessages"),
+    webhook_test: T("scheduler.help.webhookTest")
   };
   const defaultJob = () => ({ id: genId(), pair_id: null, at: null, days: [], after: null, active: true });
   const defaultWorkflowStep = () => ({ id: genId(), pair_id: null, active: true });
@@ -557,7 +619,12 @@ html[data-cw-theme="flat-light"] #sec-scheduling .sch-card-icon{background:#eef2
     timeout_seconds: Math.max(1, Math.min(60, parseInt(raw.timeout_seconds || raw.timeoutSeconds || 10, 10) || 10)),
     alert_on_unresolved: (raw.alert_on_unresolved ?? raw.alertOnUnresolved) === true,
     alert_on_watcher: (raw.alert_on_watcher ?? raw.alertOnWatcher) === true,
-    alert_on_provider_auth: (raw.alert_on_provider_auth ?? raw.alertOnProviderAuth) === true
+    alert_on_provider_auth: (raw.alert_on_provider_auth ?? raw.alertOnProviderAuth) === true,
+    notify_start: raw.notify_start !== false,
+    notify_success: raw.notify_success !== false,
+    notify_failure: raw.notify_failure !== false,
+    success_only_changes: raw.success_only_changes === true,
+    failure_once: raw.failure_once === true
   });
   const isHttpUrl = (value) => {
     const text = String(value || "").trim();
@@ -1129,11 +1196,13 @@ const ensureStdEnabledToggle = () => {
     return head;
   };
   const fieldMiniHelp = (label, control, helpKey) => stackWrap("field-mini", helpHead(label, helpKey), control);
-  const eventCell = (label, helpKey, ...children) => {
+  const headedCell = (headClass) => (label, helpKey, ...children) => {
     const head = helpHead(colCaption(label), helpKey);
-    head.classList.add("sch-event-cell-head");
+    head.classList.add(headClass);
     return tdCell(label, head, ...children);
   };
+  const eventCell = headedCell("sch-event-cell-head");
+  const planCell = headedCell("sch-cell-head");
   const setWebhookToggleState = (input, on) => {
     const toggle = input?.closest(".cx-toggle");
     if (!toggle) return;
@@ -1158,14 +1227,9 @@ const ensureStdEnabledToggle = () => {
       pushover_token: $("#schWebhookPushoverToken")?.value || "",
       pushover_user: $("#schWebhookPushoverUser")?.value || "",
       timeout_seconds: $("#schWebhookTimeout")?.value || 10,
-      alert_on_unresolved: !!$("#schWebhookAlertUnresolved")?.checked,
-      alert_on_watcher: !!$("#schWebhookAlertWatcher")?.checked,
-      alert_on_provider_auth: !!$("#schWebhookAlertProviderAuth")?.checked
+      ...Object.fromEntries(WEBHOOK_MESSAGE_FIELDS.map(([selector, key]) => [key, !!$(selector)?.checked]))
     });
     setWebhookToggleState(enabledInput, _webhooks.enabled);
-    setWebhookToggleState($("#schWebhookAlertUnresolved"), _webhooks.alert_on_unresolved);
-    setWebhookToggleState($("#schWebhookAlertWatcher"), _webhooks.alert_on_watcher);
-    setWebhookToggleState($("#schWebhookAlertProviderAuth"), _webhooks.alert_on_provider_auth);
     applyWebhookVisibility();
   };
   const webhookFormat = () => normalizeWebhookFormat(_webhooks.payload_format);
@@ -1216,6 +1280,9 @@ const ensureStdEnabledToggle = () => {
     if (!root) return;
     const format = webhookFormat();
     root.dataset.payloadFormat = format;
+    root.querySelectorAll("[data-webhook-needs]").forEach((node) => {
+      node.hidden = !_webhooks[node.dataset.webhookNeeds];
+    });
     const savedFormat = _webhooksSaved && webhookDestinationSet(_webhooksSaved) ? normalizeWebhookFormat(_webhooksSaved.payload_format) : "";
     root.querySelectorAll("[data-webhook-service]").forEach((button) => {
       button.setAttribute("aria-pressed", button.dataset.webhookService === format ? "true" : "false");
@@ -1256,7 +1323,6 @@ const ensureStdEnabledToggle = () => {
     const pushoverToken = $("#schWebhookPushoverToken");
     const pushoverUser = $("#schWebhookPushoverUser");
     const timeout = $("#schWebhookTimeout");
-    const alertUnresolved = $("#schWebhookAlertUnresolved");
     if (!enabled || !url || !base || !start || !success || !failure || !format || !notifiarrChannel || !pushoverToken || !pushoverUser || !timeout) return;
     enabled.checked = !!_webhooks.enabled;
     setWebhookToggleState(enabled, enabled.checked);
@@ -1272,14 +1338,9 @@ const ensureStdEnabledToggle = () => {
     timeout.value = String(_webhooks.timeout_seconds || 10);
     const more = $("#schWebhookMore");
     if (more) more.open = [_webhooks.base_url, _webhooks.start_url, _webhooks.success_url, _webhooks.failure_url].some(Boolean);
-    [
-      [alertUnresolved, _webhooks.alert_on_unresolved],
-      [$("#schWebhookAlertWatcher"), _webhooks.alert_on_watcher],
-      [$("#schWebhookAlertProviderAuth"), _webhooks.alert_on_provider_auth]
-    ].forEach(([input, on]) => {
-      if (!input) return;
-      input.checked = !!on;
-      setWebhookToggleState(input, input.checked);
+    WEBHOOK_MESSAGE_FIELDS.forEach(([selector, key]) => {
+      const input = $(selector);
+      if (input) input.checked = _webhooks[key];
     });
     applyWebhookVisibility();
   };
@@ -1917,16 +1978,16 @@ const ensureStdEnabledToggle = () => {
     del.innerHTML = `<span class="material-symbols-rounded" aria-hidden="true">close</span>`;
     del.onclick = () => { _jobs = _jobs.filter(x => x !== j); renderJobs(); };
 
-    const tdDays = tdCell("Days", wrap);
+    const tdDays = planCell("Days", "time_days", wrap);
     tr.append(
-      tdCell("Sync pair", ...withLastRun(`job:${j.id}`, true, enhanceIconSelect(sel, (value, option) => {
+      planCell("Sync pair", "time_pair", ...withLastRun(`job:${j.id}`, true, enhanceIconSelect(sel, (value, option) => {
         const data = pairOptionData(value);
         return data ? { ...data, disabled: !!option?.disabled } : null;
       }))),
-      tdCell("Time", t),
+      planCell("Time", "time_time", t),
       tdDays,
-      tdCell("After", sa),
-      tdCell("Active", c),
+      planCell("After", "time_after", sa),
+      planCell("Active", "", c),
       tdCell("Remove", del)
     );
     return tr;
@@ -2076,17 +2137,17 @@ const ensureStdEnabledToggle = () => {
     };
 
     tr.append(
-      tdCell("Provider", ...withLastRun(`capture:${job.id}`, false, stackWrap("stack two capture-provider-stack",
+      planCell("Provider", "capture_target", ...withLastRun(`capture:${job.id}`, false, stackWrap("stack two capture-provider-stack",
         fieldMini(T("scheduler.provider"), enhanceIconSelect(providerSel, (value) => {
           const meta = captureProviderById(value);
           return meta ? { label: meta.label || meta.id, icons: [iconMeta(String(meta.id || "").toLowerCase())].filter(Boolean) } : null;
         })),
         fieldMini(T("scheduler.profile"), instanceSel)
       ))),
-      tdCell("Feature", alignedField(featureSel)),
-      tdCell("Time", alignedField(timeInput)),
-      tdCell("Days", daysWrap),
-      tdCell("Active", activeChk),
+      planCell("Feature", "capture_feature", alignedField(featureSel)),
+      planCell("Time", "time_time", alignedField(timeInput)),
+      planCell("Days", "time_days", daysWrap),
+      planCell("Active", "", activeChk),
       tdCell("Actions", stackWrap("capture-row-actions", toggleAdv, del))
     );
     syncAdvancedState();
@@ -2641,40 +2702,62 @@ const ensureStdEnabledToggle = () => {
 <section class="sch-adv-section">
   <div class="sch-std-step-head">
     <div class="sch-std-step-kicker">${TH("scheduler.hooks.step3")}</div>
-    <div class="sch-std-step-title">${TH("scheduler.hooks.chooseWhat")}</div>
+    <div class="sch-std-step-title"><span class="th-help">${TH("scheduler.hooks.chooseWhat")}<button type="button" class="sch-help" aria-label="${TH("scheduler.hooks.chooseWhatHelp")}" data-help-key="webhook_messages"></button></span></div>
     <div class="sch-std-step-copy">${TH("scheduler.hooks.chooseWhatHint")}</div>
   </div>
   <div class="sch-hook-events">
   <div class="sch-hook-event">
-    <span class="material-symbols-rounded sch-card-icon" aria-hidden="true">sync</span>
-    <div class="sch-hook-event-copy"><div class="sch-hook-event-title">${TH("scheduler.hooks.scheduledRuns")}</div><div class="sch-hook-event-note">${TH("scheduler.hooks.scheduledRunsHint")}</div></div>
-    <span class="sch-hook-always">${TH("scheduler.hooks.always")}</span>
+    <label class="sch-hook-pick">
+      <input type="checkbox" id="schWebhookNotifySuccess" aria-label="${TH("scheduler.hooks.runSucceeded")}">
+      <span class="sch-hook-event-copy"><span class="sch-hook-event-title">${TH("scheduler.hooks.runSucceeded")}</span><span class="sch-hook-event-note">${TH("scheduler.hooks.runSucceededHint")}</span></span>
+      <span class="sch-hook-check" aria-hidden="true"></span>
+    </label>
+    <div class="sch-hook-options" data-webhook-needs="notify_success">
+      <label class="sch-hook-option">
+        <input type="checkbox" id="schWebhookSuccessOnlyChanges" aria-label="${TH("scheduler.hooks.onlyChanges")}">
+        <span class="sch-hook-check" aria-hidden="true"></span>
+        <span>${TH("scheduler.hooks.onlyChanges")}</span>
+      </label>
+    </div>
   </div>
   <div class="sch-hook-event">
-    <span class="material-symbols-rounded sch-card-icon" aria-hidden="true">rule</span>
-    <div class="sch-hook-event-copy"><div class="sch-hook-event-title"><span class="th-help">${TH("scheduler.hooks.unresolved")}<button type="button" class="sch-help" aria-label="${TH("scheduler.hooks.unresolvedHelp")}" data-help-key="webhook_alert_unresolved"></button></span></div><div class="sch-hook-event-note">${TH("scheduler.hooks.unresolvedHint")}</div></div>
-    <label class="cx-toggle">
-      <input type="checkbox" id="schWebhookAlertUnresolved" aria-label="${TH("scheduler.hooks.unresolved")}">
-      <span class="cx-toggle-ui" aria-hidden="true"></span>
-      <span class="cx-toggle-state" aria-hidden="true"></span>
+    <label class="sch-hook-pick">
+      <input type="checkbox" id="schWebhookNotifyFailure" aria-label="${TH("scheduler.hooks.runFailed")}">
+      <span class="sch-hook-event-copy"><span class="sch-hook-event-title">${TH("scheduler.hooks.runFailed")}</span><span class="sch-hook-event-note">${TH("scheduler.hooks.runFailedHint")}</span></span>
+      <span class="sch-hook-check" aria-hidden="true"></span>
+    </label>
+    <div class="sch-hook-options" data-webhook-needs="notify_failure">
+      <label class="sch-hook-option">
+        <input type="checkbox" id="schWebhookAlertUnresolved" aria-label="${TH("scheduler.hooks.unresolved")}">
+        <span class="sch-hook-check" aria-hidden="true"></span>
+        <span>${TH("scheduler.hooks.unresolved")}</span>
+      </label>
+      <label class="sch-hook-option">
+        <input type="checkbox" id="schWebhookFailureOnce" aria-label="${TH("scheduler.hooks.failureOnce")}">
+        <span class="sch-hook-check" aria-hidden="true"></span>
+        <span>${TH("scheduler.hooks.failureOnce")}</span>
+      </label>
+    </div>
+  </div>
+  <div class="sch-hook-event">
+    <label class="sch-hook-pick">
+      <input type="checkbox" id="schWebhookNotifyStart" aria-label="${TH("scheduler.hooks.runStarted")}">
+      <span class="sch-hook-event-copy"><span class="sch-hook-event-title">${TH("scheduler.hooks.runStarted")}</span><span class="sch-hook-event-note">${TH("scheduler.hooks.runStartedHint")}</span></span>
+      <span class="sch-hook-check" aria-hidden="true"></span>
     </label>
   </div>
   <div class="sch-hook-event">
-    <span class="material-symbols-rounded sch-card-icon" aria-hidden="true">visibility_off</span>
-    <div class="sch-hook-event-copy"><div class="sch-hook-event-title"><span class="th-help">${TH("scheduler.hooks.watcherStops")}<button type="button" class="sch-help" aria-label="${TH("scheduler.hooks.watcherStopsHelp")}" data-help-key="webhook_alert_watcher"></button></span></div><div class="sch-hook-event-note">${TH("scheduler.hooks.watcherStopsHint")}</div></div>
-    <label class="cx-toggle">
+    <label class="sch-hook-pick">
       <input type="checkbox" id="schWebhookAlertWatcher" aria-label="${TH("scheduler.hooks.watcherStops")}">
-      <span class="cx-toggle-ui" aria-hidden="true"></span>
-      <span class="cx-toggle-state" aria-hidden="true"></span>
+      <span class="sch-hook-event-copy"><span class="sch-hook-event-title">${TH("scheduler.hooks.watcherStops")}</span><span class="sch-hook-event-note">${TH("scheduler.hooks.watcherStopsHint")}</span></span>
+      <span class="sch-hook-check" aria-hidden="true"></span>
     </label>
   </div>
   <div class="sch-hook-event">
-    <span class="material-symbols-rounded sch-card-icon" aria-hidden="true">key_off</span>
-    <div class="sch-hook-event-copy"><div class="sch-hook-event-title"><span class="th-help">${TH("scheduler.hooks.signInLost")}<button type="button" class="sch-help" aria-label="${TH("scheduler.hooks.signInLostHelp")}" data-help-key="webhook_alert_provider_auth"></button></span></div><div class="sch-hook-event-note">${TH("scheduler.hooks.signInLostHint")}</div></div>
-    <label class="cx-toggle">
+    <label class="sch-hook-pick">
       <input type="checkbox" id="schWebhookAlertProviderAuth" aria-label="${TH("scheduler.hooks.signInLost")}">
-      <span class="cx-toggle-ui" aria-hidden="true"></span>
-      <span class="cx-toggle-state" aria-hidden="true"></span>
+      <span class="sch-hook-event-copy"><span class="sch-hook-event-title">${TH("scheduler.hooks.signInLost")}</span><span class="sch-hook-event-note">${TH("scheduler.hooks.signInLostHint")}</span></span>
+      <span class="sch-hook-check" aria-hidden="true"></span>
     </label>
   </div>
   </div>

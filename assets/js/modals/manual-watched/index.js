@@ -54,6 +54,7 @@ const postOnce = async (url, body) => {
 const JOB_POLL_MS = 700;
 const JOB_AWAY_MS = 2500;
 const JOB_MISSES = 20;
+const MARKS_WAIT_MS = 400;
 const JOB_ICONS = { waiting: "schedule", running: "progress_activity", done: "check_circle", issues: "error", failed: "error" };
 const wait = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
 const jobPath = (id, mode = "") => `/api/editor/jobs/${encodeURIComponent(id)}${mode === "follow" ? "?follow=1" : mode === "away" ? "?away=1" : ""}`;
@@ -72,6 +73,7 @@ const getJob = async (url) => {
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
 const providerKey = (item) => `${String(item?.provider || "").toUpperCase()}:${String(item?.instance || "default")}`;
 const mediaLabel = (type) => String(type || "").toLowerCase() === "show" ? T("library.quickAdd.show") : T("library.quickAdd.movie");
+const GENRES = { 28: "action", 12: "adventure", 16: "animation", 35: "comedy", 80: "crime", 99: "documentary", 18: "drama", 10751: "family", 14: "fantasy", 36: "history", 27: "horror", 10402: "music", 9648: "mystery", 10749: "romance", 878: "scienceFiction", 10770: "tvMovie", 53: "thriller", 10752: "war", 37: "western", 10759: "actionAdventure", 10762: "kids", 10763: "news", 10764: "reality", 10765: "sciFiFantasy", 10766: "soap", 10767: "talk", 10768: "warPolitics" };
 const artType = (type) => String(type || "").toLowerCase() === "show" ? "tv" : "movie";
 const todayLocal = () => new Date().toISOString().slice(0, 10);
 const closeModal = () => window.cxCloseModal?.();
@@ -226,6 +228,7 @@ export default {
       rmOpen: "",
       samePlay: 0,
       suggest: new Map(),
+      marks: new Map(),
       extraSeason: "",
       extraEpisode: "",
       resetListScroll: false,
@@ -657,7 +660,37 @@ export default {
       </div>
     `;
 
-    const pickTile = (item, list, index) => `<button type="button" class="cw-mw-pick" data-pick="${list}:${index}" title="${esc([item.title, item.year].filter(Boolean).join(" · "))}">${renderPoster(item)}${item.year ? `<span class="cw-mw-pick-year">${esc(item.year)}</span>` : ""}<span class="cw-mw-pick-title">${esc(item.title || T("library.quickAdd.untitled"))}</span></button>`;
+    const titleMarks = (item) => {
+      const held = state.marks.get(`${item.type}:${item.tmdb}`) || {};
+      const episodes = Number(held.history?.episodes) || 0;
+      return [
+        held.history && ["check", held.history.whole ? T("common.media.watched") : episodes ? T("profile.media.episodesWatched", { count: episodes }) : T("library.downloads.page.lib.watched.partly")],
+        held.watchlist && ["bookmark", T("common.media.watchlist")],
+        held.rating != null && ["star", T("events.titles.ratedValue", { rating: String(held.rating) })],
+        held.collection && ["video_library", T("library.quickAdd.collection")],
+      ].filter(Boolean);
+    };
+    const marksHtml = (type, tmdb, list) => titleMarks({ type, tmdb })
+      .filter(([icon]) => list !== "foryou" || icon !== "bookmark")
+      .map(([icon, label]) => {
+        const glyph = `<span class="material-symbols-rounded" aria-hidden="true">${icon}</span>`;
+        return list ? `<span class="cw-mw-mark" role="img" title="${esc(label)}" aria-label="${esc(label)}">${glyph}</span>` : `<span class="cw-mw-mark">${glyph}${esc(label)}</span>`;
+      }).join("");
+    const marksRow = (item, list = "") => `<span class="cw-mw-marks" data-marks="${esc(item.tmdb)}" data-marks-list="${list}">${marksHtml(item.type, item.tmdb, list)}</span>`;
+    const loadMarks = async (type, items) => {
+      const ids = [...new Set(items.map((item) => String(item.tmdb)))];
+      if (onlyKey || !ids.length) return;
+      const profile = viewerProfile() ? `&user_profile=${encodeURIComponent(viewerProfile())}` : "";
+      const data = await fjson(`/api/profile/title-marks?type=${type}&tmdb=${encodeURIComponent(ids.join(","))}${profile}`, { signal: AbortSignal.timeout(3000) }).catch(() => null);
+      if (!data) return;
+      ids.forEach((id) => state.marks.set(`${type}:${id}`, data.titles?.[id] || {}));
+      if (state.type !== type) return;
+      root.querySelectorAll?.("[data-marks]")?.forEach((node) => {
+        const tmdb = node.getAttribute("data-marks");
+        if (ids.includes(tmdb)) node.innerHTML = marksHtml(type, tmdb, node.getAttribute("data-marks-list"));
+      });
+    };
+    const pickTile = (item, list, index) => `<div class="cw-mw-pick-cell"><button type="button" class="cw-mw-pick" data-pick="${list}:${index}" title="${esc([item.title, item.year].filter(Boolean).join(" · "))}">${renderPoster(item)}${item.year ? `<span class="cw-mw-pick-year">${esc(item.year)}</span>` : ""}<span class="cw-mw-pick-foot">${marksRow(item, list)}<span class="cw-mw-pick-title">${esc(item.title || T("library.quickAdd.untitled"))}</span></span></button>${infoButton(item)}</div>`;
     const suggestionsHtml = () => {
       const data = state.suggest.get(state.type);
       if (!data) return "";
@@ -693,7 +726,9 @@ export default {
         .filter((item) => item.tmdb && item.type === type)
         .slice(0, 12);
       const pending = wall?._view?.ready === false;
-      state.suggest.set(type, { loading: false, foryou, trending: Array.isArray(trending?.results) ? trending.results.map((item) => ({ ...item, tmdb: String(item.tmdb), type })) : [] });
+      const popular = Array.isArray(trending?.results) ? trending.results.map((item) => ({ ...item, tmdb: String(item.tmdb), type })) : [];
+      await Promise.race([loadMarks(type, [...foryou, ...popular]), wait(MARKS_WAIT_MS)]);
+      state.suggest.set(type, { loading: false, foryou, trending: popular });
       if (state.step === "search" && !state.query.trim() && state.type === type) syncSearchDom(false);
       if (pending && !retried) window.setTimeout(() => {
         if (!root.isConnected || state.step !== "search") return;
@@ -701,19 +736,44 @@ export default {
         void loadSuggestions(type, true);
       }, 2500);
     };
+    const mediaCard = (item) => {
+      const card = window.CW?.ProfileMediaModal;
+      return card?.canOpen?.(item) ? card : null;
+    };
+    const infoButton = (item) => {
+      const label = TH("sync.mapping.detailsFor", { title: item.title || T("library.quickAdd.untitled") });
+      const attrs = `class="cw-mw-info" data-result-info="${esc(item.tmdb)}" title="${label}" aria-label="${label}"`;
+      return mediaCard(item)
+        ? `<button type="button" ${attrs} aria-haspopup="dialog"><span class="material-symbols-rounded" aria-hidden="true">info</span></button>`
+        : `<a ${attrs} href="https://www.themoviedb.org/${artType(item.type)}/${encodeURIComponent(item.tmdb)}" target="_blank" rel="noopener"><span class="material-symbols-rounded" aria-hidden="true">open_in_new</span></a>`;
+    };
+    const openInfo = (node) => {
+      const picks = state.suggest.get(state.type);
+      const item = [...state.results, ...(picks?.foryou || []), ...(picks?.trending || [])].find((row) => String(row.tmdb) === node.getAttribute("data-result-info"));
+      if (item) void mediaCard(item)?.open(item, { over: true });
+    };
+    const resultFacts = (item) => {
+      const votes = Number(item.vote_count) || 0;
+      const score = votes ? Number(item.vote_average) || 0 : 0;
+      const genres = (item.genre_ids || []).map((id) => GENRES[id]).filter(Boolean).slice(0, 2).map((key) => T(`library.genres.${key}`)).join(", ");
+      if (!score && !genres) return "";
+      return `<div class="cw-mw-result-facts">${score ? `<b title="${TH("profile.media.tmdbScoreVotes", { votes })}"><span class="material-symbols-rounded" aria-hidden="true">star</span>${score.toFixed(1)}</b>` : ""}${genres ? `<span>${esc(genres)}</span>` : ""}</div>`;
+    };
     const resultsHtml = () => {
       if (state.searching) return `<div class="cw-mw-empty">${TH("library.quickAdd.searching")}</div>`;
       if (!state.query.trim()) return "";
       if (!state.results.length) return `<div class="cw-mw-empty">${TH("library.quickAdd.noResults")}</div>`;
       return state.results.map((item) => {
         const active = state.selectedItem && String(state.selectedItem.tmdb) === String(item.tmdb) && state.selectedItem.type === item.type;
-        return `<button type="button" class="cw-mw-result ${active ? "active" : ""}" data-result-tmdb="${esc(item.tmdb)}">
+        return `<div class="cw-mw-result-row"><button type="button" class="cw-mw-result ${active ? "active" : ""}" data-result-tmdb="${esc(item.tmdb)}">
           ${renderPoster(item)}
           <div>
             <div class="cw-mw-result-title"><span>${esc(item.title || T("library.quickAdd.untitled"))}</span>${item.year ? `<span class="cw-mw-meta">${esc(item.year)}</span>` : ""}${plHas(item) ? `<span class="cw-mw-meta">${TH("playlists.quick.inList")}</span>` : ""}</div>
+            ${resultFacts(item)}
+            ${marksRow(item)}
             ${item.overview ? `<div class="cw-mw-overview">${esc(item.overview)}</div>` : ""}
           </div>
-        </button>`;
+        </button>${infoButton(item)}</div>`;
       }).join("");
     };
 
@@ -1290,7 +1350,7 @@ export default {
     const rxIssueText = (issue, name) => {
       const reason = String(issue.reason || "").toLowerCase();
       if (issue.status === "skipped") return T("library.quickAdd.review.issueHas", {name});
-      if (issue.status === "excluded") return T(reason === "unknown_watch_date_unsupported" ? "library.actions.err.unknownDate" : reason === "unknown_rewatch_unsupported" ? "library.actions.err.unknownRewatch" : reason === "unsupported_type" ? "library.actions.err.unsupportedType" : "library.actions.err.notUpdated", {name});
+      if (issue.status === "excluded") return T(reason === "unknown_watch_date_unsupported" ? "library.actions.err.unknownDate" : reason === "unknown_rewatch_unsupported" ? "library.actions.err.unknownRewatch" : reason === "unsupported_type" ? "library.actions.err.unsupportedType" : reason === "already_watched" ? "library.actions.err.watchedTitle" : "library.actions.err.notUpdated", {name});
       return T(reason === "unsupported_type" ? "library.actions.err.unsupportedType" : reason.includes("not_found") ? "library.actions.err.notFound" : "library.actions.err.noMatch", {name});
     };
     const rxResult = (data) => {
@@ -1306,6 +1366,7 @@ export default {
           ...(Number(result.already_present || 0) ? [{ ok: true, text: T("editor.sendModal.alreadyThere", {n: Number(result.already_present)}) }] : []),
           ...(Number(row?.left_out || 0) ? [{ ok: true, icon: "remove", text: T("library.quickAdd.review.leftOut", {count: Number(row.left_out)}) }] : []),
           ...(Number(row?.duplicates_left || 0) ? [{ ok: true, icon: "remove", text: T("library.quickAdd.review.duplicatesLeftOut", {count: Number(row.duplicates_left)}) }] : []),
+          ...(Number(row?.ignored_left || 0) ? [{ ok: true, icon: "block", text: T("common.ignored.count", {count: Number(row.ignored_left)}) }] : []),
           ...(Number(row?.not_sent || 0) ? [{ ok: false, text: T("library.quickAdd.review.notSent", {count: Number(row.not_sent)}) }] : []),
           ...(Number(row?.unconfirmed || 0) ? [{ ok: false, text: rxCopy() && rxKind() === "history" ? T("library.quickAdd.review.unconfirmed", {count: Number(row.unconfirmed)}) : T("editor.sendModal.copyUnconfirmed", {n: Number(row.unconfirmed)}) }] : []),
           ...(Number(row?.unsent || 0) ? [{ ok: false, text: T("editor.sendModal.copyStopped", {n: Number(row.unsent)}) }] : []),
@@ -1368,6 +1429,7 @@ export default {
       return [
         !acc.missing.has(index) ? T("library.quickAdd.review.there") : "",
         acc.blocked.has(index) ? T(acc.blocked.get(index)) : "",
+        acc.ignored.has(index) ? T("common.ignored.ignored") : "",
         dup ? T("library.quickAdd.review.duplicate", {title: `${dup.title} ${epCode(dup.season, dup.episode)}`}) : "",
         acc.cleaned[index] ? T("library.quickAdd.review.cleaned", {ids: acc.cleaned[index].map((key) => RV_ID_LABELS[key] || key).join(", ")}) : "",
       ].filter(Boolean);
@@ -1433,7 +1495,8 @@ export default {
       const chip = (name, label) => `<button type="button" class="${filter === name ? "on" : ""}" data-rv-filter="${name}" role="tab" aria-selected="${filter === name}">${esc(T(label, {count: counts[name]}))}</button>`;
       const filters = `<div class="cw-mw-seg cw-mw-rv-tabs" role="tablist">${chip("needs", "library.quickAdd.review.filterNeeds")}${chip("add", "library.quickAdd.review.filterAdd")}${chip("there", "library.quickAdd.review.filterThere")}</div>`;
       const unsupported = [...acc.missing].filter((index) => rvUnsupported(acc, index)).length;
-      const summary = `<p class="cw-mw-muted">${esc([T("library.quickAdd.review.summary", {add: acc.picked.size, cleaned: Object.keys(acc.cleaned).length, duplicates: Object.keys(acc.duplicates).length}), unsupported ? T("library.quickAdd.review.unsupportedCount", {count: unsupported}) : ""].filter(Boolean).join(" · "))}</p>`;
+      const ignored = [...acc.missing].filter((index) => acc.ignored.has(index)).length;
+      const summary = `<p class="cw-mw-muted">${esc([T("library.quickAdd.review.summary", {add: acc.picked.size, cleaned: Object.keys(acc.cleaned).length, duplicates: Object.keys(acc.duplicates).length}), unsupported ? T("library.quickAdd.review.unsupportedCount", {count: unsupported}) : "", ignored ? T("common.ignored.count", {count: ignored}) : ""].filter(Boolean).join(" · "))}</p>`;
       const tickable = filter !== "there";
       const groups = rvGroups(acc, filter);
       const pages = Math.max(1, Math.ceil(groups.length / RV_PAGE));
@@ -1448,7 +1511,7 @@ export default {
     };
     const rvRowKey = (index) => String(rxRows()[index]?.key || `#${index}`);
     const rvChoices = () => new Map([...state.rx.review.accounts].map(([key, acc]) => [key, new Map(acc.ok
-      ? [...acc.missing].filter((index) => rvTickable(acc, index) && acc.picked.has(index) === !!acc.duplicates[index]).map((index) => [rvRowKey(index), acc.picked.has(index)])
+      ? [...acc.missing].filter((index) => rvTickable(acc, index) && acc.picked.has(index) === !!(acc.duplicates[index] || acc.ignored.has(index))).map((index) => [rvRowKey(index), acc.picked.has(index)])
       : [])]));
     const rxReview = async (choices = rvChoices()) => {
       const rx = state.rx;
@@ -1473,10 +1536,11 @@ export default {
         const missing = res?.ok ? [...new Set([...(Array.isArray(res.missing) ? res.missing : []), ...(Array.isArray(res.invalid) ? res.invalid : [])].map(Number))] : [];
         const duplicates = res?.ok && res.duplicates && typeof res.duplicates === "object" ? res.duplicates : {};
         const chose = choices.get(providerKey(row)) || new Map();
+        const ignored = new Set(res?.ok && Array.isArray(res.ignored) ? res.ignored.map(Number) : []);
         rv.accounts.set(providerKey(row), {
           row, items, ok: !!res?.ok, error: res?.ok ? "" : res?.error === "provider_not_allowed" ? "provider_not_allowed" : "live_check_failed",
-          missing: new Set(missing), cleaned: res?.ok && res.cleaned && typeof res.cleaned === "object" ? res.cleaned : {}, duplicates, blocked,
-          picked: new Set(missing.filter((index) => !blocked.has(index) && (chose.get(rvRowKey(index)) ?? !duplicates[index]))),
+          missing: new Set(missing), cleaned: res?.ok && res.cleaned && typeof res.cleaned === "object" ? res.cleaned : {}, duplicates, blocked, ignored,
+          picked: new Set(missing.filter((index) => !blocked.has(index) && (chose.get(rvRowKey(index)) ?? !(duplicates[index] || ignored.has(index))))),
         });
       }
       rv.loading = false;
@@ -1545,7 +1609,7 @@ export default {
         const group = groupOf(el.getAttribute("data-rv-group") || "");
         if (acc && group) rvSetPicks(acc, group.members, !group.members.filter((index) => rvTickable(acc, index)).every((index) => acc.picked.has(index)));
       } else if ((el = pick("[data-rv-all]"))) {
-        if (acc) rvSetPicks(acc, rvGroups(acc, rvFilter(acc)).flatMap((group) => group.members), el.getAttribute("data-rv-all") === "on");
+        if (acc) rvSetPicks(acc, rvGroups(acc, rvFilter(acc)).flatMap((group) => group.members).filter((index) => !acc.ignored.has(index) || acc.picked.has(index)), el.getAttribute("data-rv-all") === "on");
       } else if ((el = pick("[data-rv-fix]"))) {
         const group = groupOf(el.getAttribute("data-rv-fix") || "");
         if (group) rvFix(group);
@@ -1893,12 +1957,14 @@ export default {
         const picked = [...acc.picked].sort((a, b) => a - b);
         picks.set(providerKey(row), picked);
         const unpicked = [...acc.missing].filter((index) => rvTickable(acc, index) && !acc.picked.has(index));
-        const leftOut = unpicked.filter((index) => !acc.duplicates[index]).length;
+        const ignoredLeft = unpicked.filter((index) => acc.ignored.has(index)).length;
+        const leftOut = unpicked.filter((index) => !acc.duplicates[index] && !acc.ignored.has(index)).length;
         const reviewItems = acc.items || rv.items;
         return {
           ...target,
           left_out: leftOut,
-          duplicates_left: unpicked.length - leftOut,
+          duplicates_left: unpicked.length - leftOut - ignoredLeft,
+          ignored_left: ignoredLeft,
           not_sent: [...acc.missing].filter((index) => acc.blocked.has(index)).length,
           reviewed: total - acc.missing.size,
           items: picked.map((index) => (acc.cleaned[index] ? rvClean(reviewItems[index], acc.cleaned[index]) : reviewItems[index])),
@@ -2196,6 +2262,7 @@ export default {
       const lines = [
         ...(saved.length ? [{ok: true, text: T("library.quickAdd.flow.resultSaved", {what: saved.join(", ")})}] : []),
         ...(row.outcome.history === "unsure" ? [{ok: false, text: T("library.quickAdd.flow.resultUnsure")}] : []),
+        ...(row.outcome.watchlist === "watched" ? [{ok: false, text: T("library.quickAdd.flow.watchedOffWatchlist")}] : []),
         ...(failed.length ? [{ok: false, text: T("library.quickAdd.flow.resultFailed", {what: failed.join(", ")})}] : []),
       ];
       return `<div class="cw-mw-sum" data-result="${esc(key)}"><span class="cw-mw-acc-logo">${logoHtml(row.ref.provider)}</span><div class="cw-mw-sum-text"><b>${esc(accName(row.ref))}</b><ul>${lines.map((line) => `<li class="${line.ok ? "" : "skip"}"><span class="material-symbols-rounded" aria-hidden="true">${line.ok ? "check" : "error"}</span>${esc(line.text)}</li>`).join("")}</ul></div></div>`;
@@ -2701,6 +2768,8 @@ export default {
         if (seq !== searchSeq || q !== state.query.trim()) return;
         if (data?.ok === false) throw new Error(data.error || T("library.quickAdd.searchFailed"));
         state.results = Array.isArray(data.results) ? data.results : [];
+        await Promise.race([loadMarks(state.type, state.results), wait(MARKS_WAIT_MS)]);
+        if (seq !== searchSeq) return;
         state.status = "";
         state.statusTone = "";
       } catch (err) {
@@ -3665,6 +3734,11 @@ export default {
 
     root.addEventListener("click", (e) => {
       const target = e.target;
+      const info = target.closest?.("[data-result-info]");
+      if (info) {
+        if (!info.matches("a")) openInfo(info);
+        return;
+      }
       if (Date.now() < suppressClickUntil) {
         e.preventDefault();
         return;

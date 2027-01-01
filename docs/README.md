@@ -1,6 +1,6 @@
 <!-- docs/README.md -->
 <!-- CrossWatch - Public showcase content -->
-<!-- Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) -->
+<!-- Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) -->
 <header class="site-header">
   <div class="nav-wrap">
     <a class="brand" href="#" aria-label="CrossWatch home"
@@ -12,8 +12,8 @@
       />CrossWatch<span class="brand-dot">.</span></a
     >
     <nav id="navigation" aria-label="Main navigation">
-      <a href="#product">Features</a><a href="#integrations">Integrations</a
-      ><a href="#docs">Documentation</a
+      <a href="#toolbox">Features</a><a href="#integrations">Integrations</a
+      ><a href="#faq">FAQ</a
       ><a href="https://wiki.crosswatch.app/"
         >Wiki
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -58,10 +58,14 @@
         ><span class="status-dot"></span> OPEN SOURCE. SELF-HOSTED.
         YOURS.</a
       >
-      <h1>Your media.<br /><span class="gradient-text">One home.</span></h1>
+      <h1>
+        Connect your<br />media servers<br /><span class="gradient-text"
+          >and trackers.</span
+        >
+      </h1>
       <p>
-        Connect your providers, track what you watch, keep everything in
-        sync and protect your data. All in one self-hosted hub.
+        CrossWatch sits between the services you already use and syncs your
+        watchlists, ratings, history, collections, progress and playlists.
       </p>
       <div class="hero-actions">
         <a class="button button-primary" href="#start"
@@ -78,11 +82,42 @@
         >
       </div>
       <div class="hero-assurances">
-        <span>Runs on your server</span
-        ><span>Built for your household</span>
+        <span>25+ services</span><span>Built for your household</span
+        ><span>Made for advanced setups</span>
       </div>
     </div>
-    <div class="product-roles" aria-label="What CrossWatch brings together">
+    <div
+      class="hero-stage"
+      role="img"
+      aria-label="CrossWatch in use: the Sync page, the Hub and the Calendar on a phone."
+    >
+      <img
+        class="hero-window hero-sync"
+        src="{{ '/images/hero/sync.webp' | relative_url }}"
+        alt=""
+        width="1200"
+        height="697"
+      />
+      <img
+        class="hero-window hero-hub"
+        src="{{ '/images/hero/hub.webp' | relative_url }}"
+        alt=""
+        width="1200"
+        height="697"
+      />
+      <img
+        class="hero-window hero-phone"
+        src="{{ '/images/hero/phone.webp' | relative_url }}"
+        alt=""
+        width="480"
+        height="886"
+      />
+    </div>
+  </section>
+  <section
+    class="product-roles wrap"
+    aria-label="What CrossWatch brings together"
+  >
       <p class="roles-intro">ONE CROSSWATCH. YOUR WHOLE SETUP.</p>
       <a class="product-role" href="#product" data-showcase="hub"
         ><svg viewBox="0 0 24 24" aria-hidden="true">
@@ -100,7 +135,7 @@
       >
       <a
         class="product-role"
-        href="#sync-features"
+        href="#how-it-fits"
         data-showcase="automatic"
         ><svg viewBox="0 0 24 24" aria-hidden="true">
           <path
@@ -118,11 +153,14 @@
           <path d="m7 12 3 3 7-7" />
         </svg>
         <div>
-          <h2>Your own tracker</h2>
-          <p>Keep your history, ratings and progress on your own server.</p>
+          <h2>Optional local tracker</h2>
+          <p>
+            Keep a copy of your history, ratings and progress on your own
+            server.
+          </p>
         </div></a
       >
-      <a class="product-role" href="#recovery" data-showcase="backup"
+      <a class="product-role" href="#toolbox" data-showcase="backup"
         ><svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M12 3 4 6v6c0 5 8 9 8 9s8-4 8-9V6zM8 12l3 3 5-6" />
         </svg>
@@ -133,15 +171,146 @@
           </p>
         </div></a
       >
+  </section>
+  <section class="section wrap flow-section" id="how-it-fits">
+    <div class="section-heading">
+      <div>
+        <p class="eyebrow">WHERE CROSSWATCH FITS</p>
+        <h2>
+          Keep your trackers.<br /><span class="muted-heading"
+            >CrossWatch connects them.</span
+          >
+        </h2>
+      </div>
+      <p>
+        CrossWatch is middleware: it sits between your media servers and
+        trackers. You choose what moves, and where it goes.
+      </p>
+    </div>
+    <div class="filter-list" role="group" aria-label="See how CrossWatch works">
+      <button class="active" aria-pressed="true" data-flow="sync">Sync</button
+      ><button aria-pressed="false" data-flow="watcher">Watcher</button
+      ><button aria-pressed="false" data-flow="scheduler">Scheduler</button
+      ><button aria-pressed="false" data-flow="automation">Automation</button
+      ><button aria-pressed="false" data-flow="household">Household</button>
+    </div>
+    <div class="flow-board" id="flow-board" aria-hidden="true">
+      <svg class="flow-lines"></svg>
+      <div class="flow-group flow-servers">
+        <div class="flow-node" data-service="plex" data-state="done">
+          <img
+            src="{{ '/images/providers/PLEX.svg' | relative_url }}"
+            alt=""
+            width="40"
+            height="40"
+          />
+          <strong>Plex</strong>
+          <span class="flow-status">On watchlist</span>
+        </div>
+        <div class="flow-node" data-service="jellyfin" data-state="done">
+          <img
+            src="{{ '/images/providers/JELLYFIN.svg' | relative_url }}"
+            alt=""
+            width="40"
+            height="40"
+          />
+          <strong>Jellyfin</strong>
+          <span class="flow-status">On watchlist</span>
+        </div>
+      </div>
+      <div class="flow-hub">
+        <img
+          src="{{ '/images/providers/CROSSWATCH.svg' | relative_url }}"
+          alt=""
+          width="58"
+          height="58"
+        />
+        <strong>CrossWatch</strong>
+        <span class="flow-status">In sync</span>
+      </div>
+      <div class="flow-group flow-trackers">
+        <div class="flow-node" data-service="floppy" data-state="done">
+          <img
+            src="{{ '/images/providers/FLOPPY.png' | relative_url }}"
+            alt=""
+            width="40"
+            height="40"
+          />
+          <strong>Floppy</strong>
+          <span class="flow-status">On watchlist</span>
+        </div>
+        <div class="flow-node" data-service="simkl" data-state="done">
+          <img
+            src="{{ '/images/providers/SIMKL.svg' | relative_url }}"
+            alt=""
+            width="40"
+            height="40"
+          />
+          <strong>SIMKL</strong>
+          <span class="flow-status">On watchlist</span>
+        </div>
+        <div class="flow-node" data-service="trakt" data-state="done">
+          <img
+            src="{{ '/images/providers/TRAKT.svg' | relative_url }}"
+            alt=""
+            width="40"
+            height="40"
+          />
+          <strong>Trakt</strong>
+          <span class="flow-status">On watchlist</span>
+        </div>
+      </div>
+    </div>
+    <div class="flow-captions">
+      <div class="active" data-flow-caption="sync">
+        <p>
+          Add Tears of Steel to your SIMKL watchlist, and a sync adds it to
+          Plex, Jellyfin, Floppy and Trakt. You choose what syncs, and in
+          which direction.
+        </p>
+        <a class="text-link" href="#toolbox" data-showcase="pairs"
+          >Explore sync pairs</a
+        >
+      </div>
+      <div data-flow-caption="watcher">
+        <p>
+          Finish Sintel on Plex, and Watcher marks it as watched on your
+          other services. No Plex Pass or Emby Premiere needed.
+        </p>
+        <a class="text-link" href="#toolbox" data-showcase="watcher"
+          >Meet Watcher</a
+        >
+      </div>
+      <div data-flow-caption="scheduler">
+        <p>
+          Rate Sintel on Trakt during the day. At 3:00, your scheduled sync
+          brings the 8/10 to Plex, Floppy and SIMKL.
+        </p>
+        <a class="text-link" href="#toolbox" data-showcase="automatic"
+          >Explore scheduled syncs</a
+        >
+      </div>
+      <div data-flow-caption="automation">
+        <p>
+          Run your syncs in the order you want: Plex updates Trakt first,
+          then Trakt updates Jellyfin. Playback can start a sync too.
+        </p>
+        <a class="text-link" href="#toolbox" data-showcase="automation"
+          >Explore Automation</a
+        >
+      </div>
+      <div data-flow-caption="household">
+        <p>
+          Carmen and Tom share one Plex server. Carmen’s movies go to
+          Carmen’s Trakt, Tom’s go to Tom’s SIMKL, and on Jellyfin each has
+          their own history.
+        </p>
+        <a class="text-link" href="#household" data-showcase="identities"
+          >Explore identities</a
+        >
+      </div>
     </div>
   </section>
-  <div class="capabilities-band">
-    <div class="wrap">
-      <span>WATCH HISTORY</span><span>RATINGS</span><span>WATCHLISTS</span
-      ><span>PLAYBACK PROGRESS</span><span>COLLECTIONS</span
-      ><span>PLAYLISTS</span>
-    </div>
-  </div>
   <section class="section wrap product-section" id="product">
     <div class="section-heading">
       <div>
@@ -153,8 +322,8 @@
         </h2>
       </div>
       <p>
-        Manage your connected providers, explore your own tracker and see
-        your media activity together. This is CrossWatch in use.
+        Manage your connected providers and see your media activity together.
+        This is CrossWatch in use.
       </p>
     </div>
     <div class="product-window">
@@ -175,22 +344,12 @@
         >
           <button
             role="tab"
-            id="tab-sync"
+            id="tab-main"
             aria-controls="screenshot-panel"
             aria-selected="true"
-            data-shot="sync"
+            data-shot="main"
           >
-            Sync Hub
-          </button>
-          <button
-            role="tab"
-            id="tab-tracker"
-            aria-controls="screenshot-panel"
-            aria-selected="false"
-            tabindex="-1"
-            data-shot="tracker"
-          >
-            Tracker
+            Sync
           </button>
           <button
             role="tab"
@@ -204,6 +363,46 @@
           </button>
           <button
             role="tab"
+            id="tab-compare"
+            aria-controls="screenshot-panel"
+            aria-selected="false"
+            tabindex="-1"
+            data-shot="compare"
+          >
+            Compare
+          </button>
+          <button
+            role="tab"
+            id="tab-calendar"
+            aria-controls="screenshot-panel"
+            aria-selected="false"
+            tabindex="-1"
+            data-shot="calendar"
+          >
+            Calendar
+          </button>
+          <button
+            role="tab"
+            id="tab-requests"
+            aria-controls="screenshot-panel"
+            aria-selected="false"
+            tabindex="-1"
+            data-shot="requests"
+          >
+            Requests
+          </button>
+          <button
+            role="tab"
+            id="tab-library"
+            aria-controls="screenshot-panel"
+            aria-selected="false"
+            tabindex="-1"
+            data-shot="library"
+          >
+            Downloads
+          </button>
+          <button
+            role="tab"
             id="tab-editor"
             aria-controls="screenshot-panel"
             aria-selected="false"
@@ -214,20 +413,26 @@
           </button>
         </div>
       </div>
-      <div id="screenshot-panel" role="tabpanel" aria-labelledby="tab-sync">
+      <div id="screenshot-panel" role="tabpanel" aria-labelledby="tab-main">
         <button
           class="screenshot-open"
-          aria-label="Enlarge Sync Hub screenshot"
+          aria-label="Enlarge Sync screenshot"
         >
-          <img
+          <picture
+            ><source
+              id="product-screenshot-phone"
+              media="(max-width: 680px)"
+              srcset="{{ '/images/screenshots/phone/main.webp' | relative_url }}"
+              width="780"
+              height="1440" /><img
             id="product-screenshot"
             loading="lazy"
             decoding="async"
-            src="{{ '/images/screenshots/sync-hub.webp' | relative_url }}"
-            alt="CrossWatch Sync Hub showing sync status, feature controls, provider statistics, scheduling and the synced watchlist."
-            width="2226"
-            height="1177"
-          /><span class="enlarge-label"
+            src="{{ '/images/screenshots/main.webp' | relative_url }}"
+            alt="CrossWatch Sync page after a sync with 21 changes, with statistics and the connected providers."
+            width="1850"
+            height="1075" /></picture
+          ><span class="enlarge-label"
             ><svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
               <path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5" />
             </svg>
@@ -236,10 +441,10 @@
         </button>
         <div class="screenshot-caption">
           <p id="shot-caption" aria-live="polite">
-            Your sync engine at a glance: features, providers, schedules and
-            recent results.
+            Your sync at a glance: what just changed, and if everything is up
+            to date.
           </p>
-          <span id="shot-count">01 / 04</span>
+          <span id="shot-count">01 / 07</span>
         </div>
       </div>
     </div>
@@ -251,87 +456,99 @@
       >
     </div>
   </section>
-  <section class="section wrap feature-section" id="sync-features">
+  <section
+    class="section wrap feature-section review-section"
+    id="interactive-sync"
+  >
+    <div class="review-copy">
+      <p class="eyebrow">INTERACTIVE SYNC</p>
+      <h2>
+        See the changes.<br /><span class="muted-heading"
+          >Then make the call.</span
+        >
+      </h2>
+      <p>
+        Preview additions, updates and removals. Resolve matches and apply
+        only the changes you choose.
+      </p>
+      <a
+        class="text-link"
+        href="https://wiki.crosswatch.app/crosswatch/main-dashboard/interactive-sync"
+        >Explore Interactive Sync</a
+      >
+    </div>
+    <picture>
+      <source
+        media="(max-width: 680px)"
+        srcset="{{ '/images/screenshots/phone/review.webp' | relative_url }}"
+        width="780"
+        height="1172"
+      />
+      <img
+        src="{{ '/images/screenshots/review.webp' | relative_url }}"
+        alt="CrossWatch review of a sync with eight selected changes and a removal that is not selected."
+        width="1560"
+        height="1008"
+        loading="lazy"
+        decoding="async"
+      />
+    </picture>
+  </section>
+  <section class="section wrap feature-section" id="household">
     <div class="section-heading">
       <div>
-        <p class="eyebrow">AUTOMATION, ON YOUR TERMS</p>
+        <p class="eyebrow">FOR THE WHOLE HOUSEHOLD</p>
         <h2>
-          It does the busywork.<br /><span class="muted-heading"
-            >You call the shots.</span
+          One CrossWatch.<br /><span class="muted-heading"
+            >Everyone’s own history.</span
           >
         </h2>
       </div>
       <p>
-        Run automatically, review changes yourself, or build a workflow
-        around your setup.
+        Share the servers, not the watch history. Each person gets their own
+        accounts, syncs and place in CrossWatch.
       </p>
     </div>
     <div class="sync-options">
       <article class="sync-option">
-        <span class="feature-kicker blue">AUTOMATIC SYNC</span>
-        <h3>Set it up.<br />Let it sync.</h3>
+        <span class="feature-kicker blue">PROFILES</span>
+        <h3>A place for<br />each person.</h3>
         <p>
-          Choose your pairs and features, then let scheduled runs keep your
-          services in sync using your configured rules.
-        </p>
-        <a
-          class="text-link"
-          href="https://wiki.crosswatch.app/crosswatch/settings/scheduling#standard-scheduling"
-          >Explore Automatic Sync</a
-        >
-      </article>
-      <article class="sync-option">
-        <span class="feature-kicker violet">INTERACTIVE SYNC</span>
-        <h3>See the changes.<br />Then make the call.</h3>
-        <p>
-          Preview additions, updates and removals. Resolve matches and apply
-          only the changes you choose.
-        </p>
-        <a
-          class="text-link"
-          href="https://wiki.crosswatch.app/crosswatch/main-dashboard/interactive-sync"
-          >Explore Interactive Sync</a
-        >
-      </article>
-      <article class="sync-option">
-        <span class="feature-kicker mint">AUTOMATION</span>
-        <h3>Connect the steps.<br />Let them run.</h3>
-        <p>
-          Build workflows with ordered sync steps, scheduled captures and
-          triggers from Watcher or webhook activity.
-        </p>
-        <a
-          class="text-link"
-          href="https://wiki.crosswatch.app/crosswatch/settings/scheduling#advanced-scheduling"
-          >Explore Automation</a
-        >
-      </article>
-    </div>
-    <div class="supporting-features">
-      <div>
-        <h3>Playback tracking with Watcher</h3>
-        <p>
-          Send playback activity to your trackers automatically. No Plex
-          Pass or Emby Premiere required for Watcher.
-        </p>
-        <a
-          class="text-link"
-          href="https://wiki.crosswatch.app/crosswatch/settings/scrobbler/watcher"
-          >Meet Watcher</a
-        >
-      </div>
-      <div>
-        <h3>Built for your household</h3>
-        <p>
-          Keep accounts, sync pairs and schedules separate with profiles and
-          managed users.
+          Group someone’s accounts, sync pairs and Watcher routes in one
+          profile. It works with or without a login.
         </p>
         <a
           class="text-link"
           href="https://wiki.crosswatch.app/crosswatch/settings/connections/profiles"
           >Explore profiles</a
         >
-      </div>
+      </article>
+      <article class="sync-option">
+        <span class="feature-kicker violet">MANAGED USERS</span>
+        <h3>Their own login.<br />Your rules.</h3>
+        <p>
+          They only see what belongs to them. Let them manage their own
+          pairs, routes and schedule, or give them read-only access.
+        </p>
+        <a
+          class="text-link"
+          href="https://wiki.crosswatch.app/crosswatch/settings/connections/managed-users"
+          >Explore managed users</a
+        >
+      </article>
+      <article class="sync-option">
+        <span class="feature-kicker mint">IDENTITIES</span>
+        <h3>One shared server.<br />Separate histories.</h3>
+        <p>
+          Link each person on Plex to the same person on Jellyfin, Emby,
+          Silo or Tofa. Their history never ends up with someone else.
+        </p>
+        <a
+          class="text-link"
+          href="https://wiki.crosswatch.app/crosswatch/settings/connections/media-servers/multiple-media-server-users"
+          >Explore identities</a
+        >
+      </article>
     </div>
   </section>
   <section class="section wrap feature-section" id="downloads">
@@ -348,6 +565,42 @@
         Connect Radarr for movies and Sonarr for shows. Choose what you want
         to watch and follow it until it’s ready. Now in beta.
       </p>
+    </div>
+    <div
+      class="request-card"
+      role="img"
+      aria-label="Example of a movie request, from asked and found to downloading and ready to watch."
+    >
+      <svg class="request-poster" viewBox="0 0 96 144" aria-hidden="true">
+        <defs>
+          <linearGradient id="request-sky" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#17234f" />
+            <stop offset="0.6" stop-color="#5b4a9c" />
+            <stop offset="1" stop-color="#e58d72" />
+          </linearGradient>
+        </defs>
+        <rect width="96" height="144" fill="url(#request-sky)" />
+        <circle cx="64" cy="62" r="19" fill="#ffd9a8" opacity="0.92" />
+        <path
+          d="M0 144V96h7v-7h5v-6h6v6h5v7h7V86l9-11 9 11v12h6V84h4v-7h7v-8h4v8h7v7h4v12h7V88l7-9 6 7v58z"
+          fill="#0d1226"
+        />
+        <text x="48" y="122" text-anchor="middle">TEARS</text>
+        <text x="48" y="133" text-anchor="middle">OF STEEL</text>
+      </svg>
+      <div class="request-body">
+        <div class="request-title">
+          <strong>Tears of Steel</strong><span>Movie · 2012</span>
+        </div>
+        <ol class="request-steps">
+          <li class="is-done">Asked</li>
+          <li class="is-done">Found</li>
+          <li class="is-done">Downloading</li>
+          <li class="is-done">Ready</li>
+        </ol>
+        <div class="request-bar"><span></span></div>
+        <p class="request-status">Ready to watch</p>
+      </div>
     </div>
     <div class="sync-options">
       <article class="sync-option">
@@ -476,122 +729,48 @@
       </p>
     </div>
   </section>
-  <section class="section wrap tools-section">
+  <section class="section wrap toolbox-section" id="toolbox">
     <div class="section-heading">
       <div>
-        <p class="eyebrow">GO BEYOND THE SYNC</p>
+        <p class="eyebrow">ALL FEATURES</p>
         <h2>
-          A little more order.<br /><span class="muted-heading"
-            >A lot more possibility.</span
+          The full toolbox.<br /><span class="muted-heading"
+            >Use what you need.</span
           >
         </h2>
       </div>
       <p>
-        The tools you need when your media life gets a little more
-        interesting.
+        Start with one sync pair. The rest is there when you want more
+        control. Select a feature to read more.
       </p>
     </div>
-    <div class="tools-grid">
-      <a
-        class="tool-card"
-        href="https://wiki.crosswatch.app/crosswatch/main-dashboard/navigation/captures"
-        ><svg viewBox="0 0 24 24" class="tool-icon" aria-hidden="true">
-          <path d="M4 7h4l2-3h4l2 3h4v13H4z" />
-          <circle cx="12" cy="13" r="4" />
-        </svg>
-        <h3>Keep a way back.</h3>
-        <p>
-          Capture watchlists, ratings and history. Compare snapshots and
-          restore when you need to.
-        </p>
-        <span>Captures & snapshots</span></a
-      >
-      <a
-        class="tool-card"
-        id="recovery"
-        href="https://wiki.crosswatch.app/crosswatch/main-dashboard/tools/backup-and-restore"
-        ><svg viewBox="0 0 24 24" class="tool-icon" aria-hidden="true">
-          <path d="M12 3 4 6v6c0 5 8 9 8 9s8-4 8-9V6zM8 12l3 3 5-6" />
-        </svg>
-        <h3>Protect your setup.</h3>
-        <p>
-          Back up settings, mappings and tracker data. Schedule backups and
-          keep an optional encrypted remote copy.
-        </p>
-        <span>Backup & restore</span></a
-      >
-      <a
-        class="tool-card"
-        href="https://wiki.crosswatch.app/crosswatch/main-dashboard/navigation/editor/mappings-and-episode-groups"
-        ><svg viewBox="0 0 24 24" class="tool-icon" aria-hidden="true">
-          <path d="M4 6h6l4 12h6M4 18h6l4-12h6" />
-          <circle cx="3" cy="6" r="1" />
-          <circle cx="21" cy="18" r="1" />
-        </svg>
-        <h3>Make the right match.</h3>
-        <p>
-          Fix mismatched titles, map anime IDs, and handle split episodes
-          and different numbering systems.
-        </p>
-        <span>Mappings & episode groups</span></a
-      >
-      <a
-        class="tool-card"
-        href="https://wiki.crosswatch.app/crosswatch/main-dashboard/navigation/playlists/published-lists"
-        ><svg viewBox="0 0 24 24" class="tool-icon" aria-hidden="true">
-          <path d="M4 5h16M4 11h10M4 17h8m5-3 5 4-5 4z" />
-        </svg>
-        <h3>Give your lists a life.</h3>
-        <p>
-          Build playlists and publish lists for tools like Kometa, Radarr
-          and Sonarr.
-        </p>
-        <span>Playlists & published lists</span></a
-      >
-      <a
-        class="tool-card"
-        href="https://wiki.crosswatch.app/crosswatch/main-dashboard/tools/events"
-        ><svg viewBox="0 0 24 24" class="tool-icon" aria-hidden="true">
-          <path d="M3 12h4l3-8 4 16 3-8h4" />
-        </svg>
-        <h3>See the whole story.</h3>
-        <p>
-          Follow activity from title to sync run. Open diagnostic logs when
-          it’s time to investigate.
-        </p>
-        <span>Activity & diagnostics</span></a
-      >
-      <a
-        class="tool-card"
-        href="https://wiki.crosswatch.app/crosswatch/main-dashboard/tools/analyzer"
-        ><svg viewBox="0 0 24 24" class="tool-icon" aria-hidden="true">
-          <circle cx="10" cy="10" r="7" />
-          <path d="m15 15 6 6M7 12V9m3 3V6m3 6V8" />
-        </svg>
-        <h3>Find what’s missing.</h3>
-        <p>
-          Compare snapshots, inspect differences and understand what needs
-          attention with Analyzer.
-        </p>
-        <span>Analyzer & troubleshooting</span></a
-      >
+    {% for group in site.data.toolbox %}
+    <div class="toolbox-group">
+      <div class="toolbox-title">
+        <h3>
+          <button
+            type="button"
+            aria-expanded="true"
+            aria-controls="toolbox-{{ forloop.index }}"
+            disabled
+          >
+            {{ group.name | escape }}
+          </button>
+        </h3>
+        <p>{{ group.note | escape }}</p>
+      </div>
+      <ul id="toolbox-{{ forloop.index }}">
+        {% for item in group.items %}
+        <li>
+          <a href="https://wiki.crosswatch.app{{ item.path }}"
+            ><strong>{{ item.name | escape }}</strong
+            ><span>{{ item.text | escape }}</span></a
+          >
+        </li>
+        {% endfor %}
+      </ul>
     </div>
-    <div class="extra-features">
-      <span>AND THERE’S MORE TO EXPLORE</span
-      ><a
-        href="https://wiki.crosswatch.app/crosswatch/main-dashboard/navigation/cw-tracker"
-        >Your own local tracker</a
-      ><a
-        href="https://wiki.crosswatch.app/crosswatch/main-dashboard/navigation/quick-add"
-        >Quick Add</a
-      ><a
-        href="https://wiki.crosswatch.app/crosswatch/main-dashboard/tools/sync-topology-advisor"
-        >Topology advisor</a
-      ><a
-        href="https://wiki.crosswatch.app/crosswatch/settings/ui-settings/ai-help"
-        >Optional AI assistance</a
-      >
-    </div>
+    {% endfor %}
   </section>
   <section class="start-section section" id="start">
     <div class="wrap start-grid">
@@ -603,8 +782,9 @@
           >
         </h2>
         <p class="start-intro">
-          Start with Docker. Connect your services.<br />Make your first
-          sync a small one.
+          CrossWatch is an advanced tool with a lot of options, so take
+          your time. Start with Docker, connect your services and make your
+          first sync a small one.
         </p>
         <ol class="setup-steps">
           <li>
@@ -683,53 +863,48 @@
       </div>
     </div>
   </section>
-  <section class="section wrap docs-section" id="docs">
-    <div class="section-heading">
-      <div>
-        <p class="eyebrow">TAKE A CLOSER LOOK</p>
-        <h2>
-          Get comfortable.<br /><span class="muted-heading"
-            >Then get creative.</span
-          >
-        </h2>
-      </div>
-      <button class="button button-ghost search-trigger">
-        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-          <circle cx="10.5" cy="10.5" r="6.5" />
-          <path d="m16 16 5 5" /></svg
-        >Explore the features
-      </button>
-    </div>
-    <div class="docs-grid">
-      <a href="https://wiki.crosswatch.app/getting-started/first-time-setup"
-        ><span class="doc-category">START HERE</span>
-        <h3>Your first successful sync</h3>
-        <p>
-          From installation to connected accounts and your first dry run.
-        </p>
-        <span class="doc-link">Getting started</span></a
-      ><a
-        href="https://wiki.crosswatch.app/crosswatch/settings/configure-pairs"
-        ><span class="doc-category">BUILD YOUR SETUP</span>
-        <h3>Make it work your way</h3>
-        <p>
-          Choose sync directions, profiles, schedules and supported
-          features.
-        </p>
-        <span class="doc-link">Explore configuration</span></a
-      ><a
-        href="https://wiki.crosswatch.app/crosswatch/main-dashboard/tools/logs"
-        ><span class="doc-category">GET UNSTUCK</span>
-        <h3>Understand what happened</h3>
-        <p>
-          Inspect diagnostics and share the right logs when you need help.
-        </p>
-        <span class="doc-link">Logs & troubleshooting</span></a
-      >
-    </div>
+  <section class="section wrap" id="faq">
     <div class="faq">
-      <h3>A few good questions.</h3>
+      <h2>A few good questions.</h2>
       <div>
+        <details>
+          <summary>
+            Is CrossWatch a tracker like Floppy, SIMKL or Trakt?<span>+</span>
+          </summary>
+          <p>
+            No. Those are trackers: they keep your watch history. CrossWatch
+            connects trackers and media servers and syncs data between them.
+            It works with all three, so you can keep using the one you like.
+            CrossWatch also has its own local tracker, but using it is
+            optional.
+          </p>
+        </details>
+        <details>
+          <summary>
+            Is it free, and where does my data stay?<span>+</span>
+          </summary>
+          <p>
+            Yes, CrossWatch is free and open source. It runs on your own
+            server, and that is where it keeps your settings, sign-ins and
+            local history. There is no CrossWatch cloud account to create.
+            Your watch data only goes to the services you choose to sync.
+          </p>
+        </details>
+        <details>
+          <summary>
+            Is CrossWatch a good choice for beginners?<span>+</span>
+          </summary>
+          <p>
+            Not really. It’s an advanced tool with a lot of options, made for
+            people who like to set things up their own way. It helps if you
+            know your way around Docker and don’t mind reading the wiki. The
+            <a
+              href="https://wiki.crosswatch.app/getting-started/first-time-setup"
+              >first-time setup guide</a
+            >
+            takes you through your first sync.
+          </p>
+        </details>
         <details>
           <summary>
             Does every service support every feature?<span>+</span>
@@ -742,26 +917,6 @@
               >integration overview</a
             >
             before building your pairs.
-          </p>
-        </details>
-        <details>
-          <summary>
-            Can I check changes before they happen?<span>+</span>
-          </summary>
-          <p>
-            Yes. Interactive Sync lets you review proposed additions,
-            updates and removals, resolve mappings and apply selected
-            changes. Start with one pair and a dry run.
-          </p>
-        </details>
-        <details>
-          <summary>
-            Can different people use the same installation?<span>+</span>
-          </summary>
-          <p>
-            Yes. Profiles and managed users let you scope connections,
-            pairs, Watcher routes and schedules to the people in your
-            household.
           </p>
         </details>
         <details>
@@ -868,7 +1023,7 @@
 </dialog>
 <dialog id="image-dialog" aria-labelledby="image-title">
   <div class="dialog-heading">
-    <span id="image-title">CrossWatch - Sync Hub</span>
+    <span id="image-title">CrossWatch - Sync</span>
     <div class="image-actions">
       <button id="image-zoom" aria-pressed="false">Actual size</button
       ><button class="dialog-close" aria-label="Close screenshot">
@@ -885,15 +1040,15 @@
     <img
       id="large-screenshot"
       decoding="async"
-      alt="CrossWatch Sync Hub"
-      width="2226"
-      height="1177"
+      alt="CrossWatch Sync page"
+      width="1850"
+      height="1075"
     />
   </div>
   <div class="image-footer">
     <button id="previous-shot" aria-label="Previous screenshot">
       Previous</button
-    ><span id="image-count" aria-live="polite">1 of 4</span
+    ><span id="image-count" aria-live="polite">1 of 7</span
     ><button id="next-shot" aria-label="Next screenshot">Next</button>
   </div>
 </dialog>

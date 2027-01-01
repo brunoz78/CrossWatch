@@ -64,7 +64,7 @@
       "automation",
       "pairs"
     ],
-    "shot": "sync",
+    "shot": "main",
     "aliases": [
       "/crosswatch/settings/scheduling"
     ]
@@ -137,9 +137,9 @@
   },
   {
     "key": "tracker",
-    "title": "A tracker you can call your own.",
+    "title": "An optional tracker on your own server.",
     "category": "LOCAL TRACKER",
-    "description": "Keep your media history on your own server. Browse your watches, ratings and progress in CrossWatch, and bring in activity from connected services.",
+    "description": "Keep a copy of your media history on your own server, next to the trackers you already use. Browse your watches, ratings and progress in CrossWatch, and bring in activity from connected services.",
     "tags": [
       "Watch history",
       "Ratings",
@@ -166,7 +166,7 @@
       "quickadd",
       "backup"
     ],
-    "shot": "tracker",
+    "shot": "hub",
     "aliases": []
   },
   {
@@ -304,6 +304,72 @@
     "aliases": []
   },
   {
+    "key": "managedusers",
+    "title": "Their own login. Your rules.",
+    "category": "MANAGED USERS",
+    "description": "Let the people in your household sign in to CrossWatch and see only what belongs to them. You decide what they can change.",
+    "tags": [
+      "Optional logins",
+      "Access modes",
+      "Settings per person"
+    ],
+    "highlights": [
+      [
+        "Choose the access",
+        "Give full access, read-only access or monitoring only."
+      ],
+      [
+        "Let them manage their own",
+        "Allow someone to manage their own pairs, Watcher routes and schedule."
+      ],
+      [
+        "Keep the rest with you",
+        "Connections, server addresses and app credentials stay with the administrator."
+      ]
+    ],
+    "route": "/crosswatch/settings/connections/managed-users",
+    "related": [
+      "profiles",
+      "identities",
+      "myrequests"
+    ],
+    "shot": null,
+    "aliases": []
+  },
+  {
+    "key": "identities",
+    "title": "One server. Separate histories.",
+    "category": "IDENTITIES",
+    "description": "Sync several people between Plex, Jellyfin, Emby, Silo and Tofa from one CrossWatch installation. Everyone keeps their own history.",
+    "tags": [
+      "Shared servers",
+      "People linked across servers",
+      "Separate histories"
+    ],
+    "highlights": [
+      [
+        "Link each person once",
+        "Choose who is who on both servers, also when their names differ."
+      ],
+      [
+        "Use one admin connection",
+        "Connect each media server once and pick the people to sync."
+      ],
+      [
+        "Add personal trackers",
+        "Trackers such as Trakt and SIMKL use each person’s own account and sync pair."
+      ]
+    ],
+    "route": "/crosswatch/settings/connections/media-servers/multiple-media-server-users",
+    "related": [
+      "profiles",
+      "managedusers",
+      "watcher"
+    ],
+    "shot": null,
+    "aliases": []
+  },
+  {
     "key": "profiles",
     "title": "One installation. Everyone included.",
     "category": "PROFILES & MANAGED USERS",
@@ -334,9 +400,7 @@
       "tracker"
     ],
     "shot": null,
-    "aliases": [
-      "/crosswatch/settings/connections/managed-users"
-    ]
+    "aliases": []
   },
   {
     "key": "playlists",
@@ -437,7 +501,7 @@
       "autopilot",
       "myrequests"
     ],
-    "shot": null,
+    "shot": "downloads",
     "aliases": []
   },
   {
@@ -470,7 +534,7 @@
       "profiles",
       "quickadd"
     ],
-    "shot": null,
+    "shot": "requests",
     "aliases": []
   },
   {
@@ -503,7 +567,7 @@
       "autopilot",
       "tracker"
     ],
-    "shot": null,
+    "shot": "library",
     "aliases": []
   },
   {
@@ -1136,7 +1200,7 @@
     "key": "provider-crosswatch",
     "title": "CrossWatch",
     "category": "LOCAL TRACKER",
-    "description": "Keep your media history on your own server. Browse your watches, ratings and progress in CrossWatch, and bring in activity from connected services.",
+    "description": "Keep a copy of your media history on your own server, next to the trackers you already use. Browse your watches, ratings and progress in CrossWatch, and bring in activity from connected services.",
     "tags": [
       "Watchlist",
       "Ratings",
@@ -1163,7 +1227,7 @@
       "pairs",
       "automatic"
     ],
-    "shot": "tracker",
+    "shot": "hub",
     "logo": "CROSSWATCH.svg",
     "aliases": [],
     "provider": {
@@ -1874,6 +1938,45 @@
     "provider": {
       "group": "server",
       "category": "Media server"
+    }
+  },
+  {
+    "key": "provider-fetcher",
+    "title": "Fetcher",
+    "category": "STREAMING SERVICES",
+    "description": "CrossWatch Fetcher is a browser extension for Chrome, Edge, Brave and Firefox. It reads your streaming history and sends it to your own CrossWatch, ready to sync to your trackers and media servers. It is in beta, and most services have not been tested with a real account yet.",
+    "tags": [
+      "History from streaming services",
+      "Live playback in the browser",
+      "Browser extension",
+      "Beta"
+    ],
+    "highlights": [
+      [
+        "Connect your browser",
+        "Install the extension, enter the address of your CrossWatch and confirm your profile."
+      ],
+      [
+        "Choose how to use it",
+        "Keep your history up to date with a sync pair, import it once, or follow what you play in the browser."
+      ],
+      [
+        "Know before you start",
+        "Most streaming services do not allow automated tools and could restrict your account. The extension tells you before you turn a service on."
+      ]
+    ],
+    "route": "/crosswatch/settings/connections/streaming-services/crosswatch-fetcher",
+    "related": [
+      "pairs",
+      "interactive",
+      "watcher"
+    ],
+    "shot": null,
+    "logo": "FETCHER.svg",
+    "aliases": [],
+    "provider": {
+      "group": "other",
+      "category": "Streaming history"
     }
   },
   {

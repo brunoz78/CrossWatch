@@ -1,6 +1,6 @@
 # cw_platform/orchestrator/_pair_skips.py
 # Items a pair leaves out on purpose: dropped shows in Ignore mode, watches before a rewatch reset and provider skips.
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
@@ -8,6 +8,7 @@ from typing import Any
 
 from ..history_events import history_sync_key
 from ..id_map import canonical_key
+from ..ignored_items import REASON as IGNORED
 from ..local_db import pair_skips as store
 from ..provider_instances import normalize_instance_id
 from ._dropped import matches_dropped_show
@@ -18,7 +19,7 @@ Skip = tuple[str, str]
 LIBRARY_FIELD = "not_in_library"
 _PROGRESS_TIMES = ("progress_at", "progressAt", "last_played", "lastViewedAt", "updated_at")
 _FIXED_REASONS = frozenset({"movieparadise_cleared", "movieparadise_before_connect"})
-_NAMED_REASONS = frozenset({"already_completed", "rewatch_window"})
+_NAMED_REASONS = frozenset({"already_completed", "already_watched", "rewatch_window"})
 
 
 def endpoint_token(provider: Any, instance: Any = None) -> str:
@@ -147,10 +148,12 @@ def _rule(state: Mapping[str, Any] | None) -> Rule | None:
         except (TypeError, ValueError):
             continue
     raw = state.get("skipped")
-    skipped = {str(token): {str(key) for key in keys if key} for token, keys in raw.items()
+    marks = state.get("skipped_marks")
+    own = {str(token): {key for key, value in found.items() if isinstance(value, list) and value[1:] == [IGNORED]}
+           for token, found in marks.items() if isinstance(found, Mapping)} if isinstance(marks, Mapping) else {}
+    skipped = {str(token): {str(key) for key in keys if key} - own.get(str(token), set()) for token, keys in raw.items()
                if isinstance(keys, list)} if isinstance(raw, Mapping) else {}
     skipped = {token: keys for token, keys in skipped.items() if keys}
-    marks = state.get("skipped_marks")
     named = {str(token): {str(key): str(value[1]) for key, value in found.items()
                           if isinstance(value, list) and len(value) == 2 and value[1] in _NAMED_REASONS}
              for token, found in marks.items() if isinstance(found, Mapping)} if isinstance(marks, Mapping) else {}

@@ -1,6 +1,6 @@
 /* docs/assets/js/site.js */
 /* CrossWatch - Public showcase interactions */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 
 const imageBase = document.body.dataset.imageBase;
 const wiki = "https://wiki.crosswatch.app";
@@ -74,48 +74,103 @@ providerSearch.addEventListener("input", renderProviders);
 renderProviders();
 
 const shots = {
-  sync: [
-    `${imageBase}/screenshots/sync-hub.webp`,
-    "CrossWatch Sync Hub showing sync status, feature controls, provider statistics, scheduling and the synced watchlist.",
-    "Your sync engine at a glance: features, providers, schedules and recent results.",
-    2226,
-    1177,
-  ],
-  tracker: [
-    `${imageBase}/screenshots/tracker.webp`,
-    "CrossWatch local Tracker with continue watching, playback progress, upcoming episodes and watch history navigation.",
-    "Your local tracker brings watched history, ratings, playback progress and upcoming episodes together.",
-    2235,
-    1236,
+  main: [
+    `${imageBase}/screenshots/main.webp`,
+    "CrossWatch Sync page after a sync with 21 changes, with statistics and the connected providers.",
+    "Your sync at a glance: what just changed, and if everything is up to date.",
+    1850,
+    1075,
   ],
   hub: [
     `${imageBase}/screenshots/hub.webp`,
-    "CrossWatch Hub showing playback progress across providers, recently added watchlist titles and recent sync activity.",
-    "One view across your connected services, with shared progress, watchlists and recent sync activity.",
-    2242,
-    1231,
+    "CrossWatch Hub with titles to continue watching across providers and the episodes that air soon.",
+    "Continue where you left off and see what airs soon, across all your connected services.",
+    1850,
+    1075,
+  ],
+  compare: [
+    `${imageBase}/screenshots/compare.webp`,
+    "CrossWatch Compare tab showing which titles have fewer watches on one of the connected accounts.",
+    "Put your accounts next to each other and see right away what one of them is missing.",
+    1850,
+    1075,
+  ],
+  calendar: [
+    `${imageBase}/screenshots/calendar.webp`,
+    "CrossWatch Calendar with the episodes of this week, season premieres and what is already watched.",
+    "New and upcoming episodes of the shows you watch, by week or by month.",
+    1850,
+    1075,
+  ],
+  requests: [
+    `${imageBase}/screenshots/requests.webp`,
+    "CrossWatch My requests page with a movie that is downloading and the steps from asked to ready.",
+    "Ask for a movie or show and follow it until it is ready to watch.",
+    1850,
+    1075,
+  ],
+  library: [
+    `${imageBase}/screenshots/library.webp`,
+    "CrossWatch Downloads page with the Radarr and Sonarr library as posters.",
+    "Radarr and Sonarr in one place: the queue, your library, missing titles and Autopilot.",
+    1850,
+    1075,
   ],
   editor: [
     `${imageBase}/screenshots/editor.webp`,
-    "CrossWatch Editor with editable history records, title IDs, provider selection, mapping and block rules.",
-    "Inspect the records behind a sync. Edit history, correct mappings and manage what CrossWatch syncs.",
-    2214,
-    1237,
+    "CrossWatch Editor with a list of history records, their dates and the providers that have them.",
+    "See what is stored behind your syncs. Edit dates and ratings, fix wrong matches and ignore items you never want to sync.",
+    1850,
+    1075,
   ],
 };
+const phoneView = matchMedia("(max-width: 680px)");
+const phoneShot = (src) => src.replace("/screenshots/", "/screenshots/phone/");
 const screenshot = document.querySelector("#product-screenshot");
+const screenshotPhone = document.querySelector("#product-screenshot-phone");
 const screenshotButton = document.querySelector(".screenshot-open");
 const shotTabs = [...document.querySelectorAll("[data-shot]")];
 
+function fadeShot() {
+  screenshotButton.querySelector(".shot-ghost")?.remove();
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const ghost = screenshot.cloneNode();
+  ghost.removeAttribute("id");
+  ghost.className = "shot-ghost";
+  ghost.alt = "";
+  ghost.loading = "eager";
+  ghost.src = screenshot.currentSrc;
+  screenshotButton.append(ghost);
+  return () =>
+    screenshot
+      .decode()
+      .catch(() => {})
+      .then(
+        () =>
+          ghost.animate([{ opacity: 1 }, { opacity: 0 }], {
+            duration: 240,
+            easing: "ease",
+            fill: "forwards",
+          }).finished,
+      )
+      .catch(() => {})
+      .then(() => ghost.remove());
+}
 function selectShot(button) {
   const [src, alt, caption, width, height] = shots[button.dataset.shot];
+  const fade =
+    button.getAttribute("aria-selected") !== "true" && screenshot.complete
+      ? fadeShot()
+      : null;
+  screenshotPhone.srcset = phoneShot(src);
   screenshot.src = src;
   screenshot.alt = alt;
   screenshot.width = width;
   screenshot.height = height;
+  fade?.();
   document.querySelector("#shot-caption").textContent = caption;
   document.querySelector("#shot-count").textContent =
-    `0${shotTabs.indexOf(button) + 1} / 04`;
+    `0${shotTabs.indexOf(button) + 1} / 0${shotTabs.length}`;
   screenshotButton.setAttribute(
     "aria-label",
     `Enlarge ${button.textContent.trim()} screenshot`,
@@ -144,6 +199,25 @@ shotTabs.forEach((button, index) => {
   });
 });
 
+const toolboxButtons = [...document.querySelectorAll(".toolbox-title button")];
+function openToolbox(button, open) {
+  button.setAttribute("aria-expanded", String(open));
+  document.getElementById(button.getAttribute("aria-controls")).hidden = !open;
+}
+function fitToolbox() {
+  toolboxButtons.forEach((button) => {
+    button.disabled = !phoneView.matches;
+    openToolbox(button, !phoneView.matches);
+  });
+}
+toolboxButtons.forEach((button) =>
+  button.addEventListener("click", () =>
+    openToolbox(button, button.getAttribute("aria-expanded") !== "true"),
+  ),
+);
+phoneView.addEventListener("change", fitToolbox);
+fitToolbox();
+
 const imageDialog = document.querySelector("#image-dialog");
 document.querySelectorAll("[data-gallery]").forEach((link) => {
   link.addEventListener("click", () => {
@@ -161,13 +235,14 @@ function updateImageDialog() {
   imageViewport.classList.remove("is-zoomed");
   imageViewport.scrollTo(0, 0);
   const largeImage = document.querySelector("#large-screenshot");
-  largeImage.src = screenshot.src.replace(/\.webp$/, ".png");
-  largeImage.alt = screenshot.alt;
-  largeImage.width = screenshot.width;
-  largeImage.height = screenshot.height;
   const active = shotTabs.find(
     (tab) => tab.getAttribute("aria-selected") === "true",
   );
+  const [src, alt, , width, height] = shots[active.dataset.shot];
+  largeImage.src = phoneView.matches ? phoneShot(src) : src;
+  largeImage.alt = alt;
+  largeImage.width = phoneView.matches ? 780 : width;
+  largeImage.height = phoneView.matches ? 1440 : height;
   document.querySelector("#image-title").textContent =
     `CrossWatch — ${active.textContent.trim()}`;
   document.querySelector("#image-count").textContent =
@@ -270,7 +345,7 @@ const guides = [
   ],
   [
     "Support matrix",
-    "Compare history, ratings, watchlists and progress support",
+    "Compare what you can sync with each service",
     "/getting-started/support-matrix",
   ],
   [
@@ -295,8 +370,13 @@ const guides = [
   ],
   [
     "Managed users",
-    "Configure the people using your installation",
+    "Personal logins, access and settings for each person",
     "/crosswatch/settings/connections/managed-users",
+  ],
+  [
+    "Identities",
+    "Separate histories for people on a shared media server",
+    "/crosswatch/settings/connections/media-servers/multiple-media-server-users",
   ],
   [
     "Scheduling",
@@ -380,7 +460,7 @@ const guides = [
   ],
   [
     "Local tracker",
-    "Keep your own watch history in CrossWatch",
+    "Keep an optional copy of your history in CrossWatch",
     "/crosswatch/main-dashboard/navigation/cw-tracker",
   ],
   ...providers.map(([name, , , category, path]) => [

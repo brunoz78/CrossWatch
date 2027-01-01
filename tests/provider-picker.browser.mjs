@@ -1,6 +1,6 @@
 /* tests/provider-picker.browser.mjs */
 /* CrossWatch - Connection picker categories, search, keyboard and theme layout */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 import './i18n-browser-setup.mjs';
 import assert from "node:assert/strict";
 import {readFile, mkdir} from "node:fs/promises";
@@ -42,7 +42,7 @@ async function fixture(t) {
 
 test("category Add buttons open their matching providers and generic Add resets filters",async t=>{
   const {page,picker}=await fixture(t);
-  for(const [category,count] of [["sec-auth-media",5],["sec-auth-trackers",16],["sec-auth-clients",3],["sec-auth-requests",2],["sec-auth-metadata",3]]) {
+  for(const [category,count] of [["sec-auth-media",5],["sec-auth-trackers",16],["sec-auth-clients",3],["sec-auth-streaming",1],["sec-auth-requests",2],["sec-auth-metadata",3]]) {
     await page.locator(`[data-cw-auth-category="${category}"]`).click();
     assert.equal(await picker.locator(`[data-cw-picker-category="${category}"]`).getAttribute("aria-selected"),"true");
     assert.equal(await picker.locator(".cw-auth-picker-row").count(),count);
@@ -52,13 +52,15 @@ test("category Add buttons open their matching providers and generic Add resets 
   }
   await page.locator("#add").click();
   assert.equal(await picker.getByRole("tab",{name:"All providers",exact:true}).getAttribute("aria-selected"),"true");
-  assert.equal(await picker.locator(".cw-auth-picker-row").count(),28);
+  assert.equal(await picker.locator(".cw-auth-picker-row").count(),29);
   await picker.getByRole("searchbox").fill("plex");
   assert.equal(await picker.locator(".cw-auth-picker-row").count(),1);
   assert.equal(await picker.getByRole("searchbox").evaluate(el=>el===document.activeElement),true);
   await page.evaluate(()=>CW.ProvidersUI.refreshAuthPresentation());
   assert.equal(await picker.getByRole("searchbox").inputValue(),"plex");
   assert.equal(await picker.locator(".cw-auth-picker-row").count(),1);
+  await picker.getByRole("searchbox").fill("CrossWatch Fetcher");
+  assert.deepEqual(await picker.locator(".cw-auth-picker-row strong").allTextContents(),["Fetcher"]);
   await page.keyboard.press("Escape");
   await page.locator("#add").click();
   assert.equal(await picker.getByRole("searchbox").inputValue(),"");
@@ -68,6 +70,19 @@ test("only Radarr and Sonarr carry the Beta label",async t=>{
   const {page,picker}=await fixture(t);
   await page.locator("#add").click();
   assert.deepEqual(await picker.locator(".cw-auth-picker-row:has(.cw-beta-badge) strong").allTextContents(),["Radarr Beta","Sonarr Beta"]);
+});
+
+test("only Scrob warns that it is not officially supported, on the card and in the picker",async t=>{
+  const {page,picker}=await fixture(t);
+  await page.locator("#add").click();
+  const marked=picker.locator(".cw-auth-picker-row:has([title*='not officially supported'])");
+  assert.deepEqual(await marked.evaluateAll(rows=>rows.map(row=>row.dataset.cwAuthPick)),["SCROB"]);
+  assert.match(await marked.locator("[title*='not officially supported']").getAttribute("title"),/^Scrob is not officially supported/);
+  await page.keyboard.press("Escape");
+  await page.evaluate(()=>{window.getConfiguredProviders=()=>new Set(["PLEX","FLOPPY","SCROB"]);return CW.ProvidersUI.refreshAuthPresentation();});
+  const cards=page.locator("[data-cw-auth-open]:has([title*='not officially supported'])");
+  assert.equal(await page.locator("[data-cw-auth-open]").count(),3);
+  assert.deepEqual(await cards.evaluateAll(rows=>rows.map(row=>row.dataset.cwAuthOpen)),["SCROB"]);
 });
 
 test("search stays inside the selected category, tabs support keys, and a provider opens its form",async t=>{

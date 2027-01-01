@@ -1,6 +1,6 @@
 /* assets/js/modals/pair-config/custom-rules.js */
 /* Provider-specific pair rules for the pair-config modal. */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude */
 
 const same = (a, b) => String(a || "").trim().toLowerCase() === String(b || "").trim().toLowerCase();
 const isTwoWay = state => !!state?.twoWay || String(state?.mode || "").trim().toLowerCase().startsWith("two");
@@ -13,6 +13,7 @@ const RATINGS_TYPE_RULES = {
   KITSU: { disable: ["seasons", "episodes"] },
   STREMIO: { disable: ["seasons", "episodes"] },
   KODI: { disable: ["shows", "seasons"] },
+  SILO: { disable: ["seasons", "episodes"] },
   PUBLICMETADB: { disable: ["seasons"] },
 };
 
@@ -72,7 +73,7 @@ export function undatedAsTodayAllowed(state) {
 }
 
 export function historyRemoveAllowed(state) {
-  return !["tautulli", "tracearr"].some(name => same(state?.src, name));
+  return !["tautulli", "tracearr", "fetcher"].some(name => same(state?.src, name));
 }
 
 export function featureAllowedForPair(state, feature) {

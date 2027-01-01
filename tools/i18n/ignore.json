@@ -554,5 +554,11 @@
  "idle is-{0}",
  "live is-{0}",
  "NFD",
- "{0}?returnTo={1}{2}"
+ "{0}?returnTo={1}{2}",
+ "/?main=1#import_export?{0}",
+ "CROSSWATCH FETCHER",
+ "CW FETCHER",
+ "FETCHER",
+ "Fetcher",
+ "import_export?provider=1"
 ]

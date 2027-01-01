@@ -1,6 +1,6 @@
 # /api/editorAPI.py
 # CrossWatch - Tracker editor API for history / ratings / watchlist / progress / collection
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from typing import Any, Literal, Mapping, cast
@@ -45,6 +45,7 @@ from cw_platform.provider_instances import (
 from services import playlists as playlist_svc
 from services.editor_mapping import MappingRequest as EditorMappingRequest, BlockRequest
 from services.editor_origin import OriginRequest
+from services.ignored_access import IgnoreRequest, UndoRequest
 from services.mapping_transfer import RuleBatch, RuleIdentity
 from services.episode_groups import GroupRequest
 from services.episode_alignment import AlignmentRequest, ApplyRequest
@@ -105,6 +106,24 @@ def api_editor_mapping_block(payload: BlockRequest, request: Request):
     return update_block(payload, request)
 
 
+@router.get("/ignored")
+def api_editor_ignored(provider: str, request: Request, kind: str = "watchlist", provider_instance: str = "default", pair_id: str = "") -> dict[str, Any]:
+    data = api_editor_get_state(kind=kind, provider=provider, provider_instance=provider_instance, pair_id=pair_id, request=request)
+    return {"ok": True, "ignored": data.get("ignored") or {}}
+
+
+@router.post("/ignored")
+def api_editor_ignore(payload: IgnoreRequest, request: Request):
+    from services.ignored_access import ignore_titles
+    return ignore_titles(payload, request)
+
+
+@router.post("/ignored/undo")
+def api_editor_undo_ignore(payload: UndoRequest, request: Request):
+    from services.ignored_access import undo_titles
+    return undo_titles(payload, request)
+
+
 @router.get("/mappings")
 def api_saved_mappings(request: Request, q: str = Query(default="", max_length=256),
                        provider: str = "", instance: str = "", feature: str = "",
@@ -127,6 +146,14 @@ def api_saved_mappings(request: Request, q: str = Query(default="", max_length=2
     def visible(name: str, account: str) -> bool:
         return user_can_access_instance(cfg, user, name, account) and (not profile or profile_allows_instance(scope, name, account))
 
+    query = q.strip().casefold()
+    ignored_total, ignored, ignored_accounts = 0, [], []
+    if entry_type == "block":
+        from services.ignored_access import saved_ignores
+        ignored_total, ignored, ignored_accounts = saved_ignores(
+            cfg, user, visible, pairs=pairs, profile=profile, provider=provider, instance=instance, pair_id=pair_id, feature=feature,
+            text=query, offset=0 if rules_only else offset, limit=-1 if rules_only else limit)
+
     entries = saved_blocks if entry_type == "block" else saved_corrections
     rows = [row for row in entries(_load_policy())
             if visible(row["provider"], row["instance"]) and (not row["pair_id"] or row["pair_id"] in pairs)]
@@ -134,17 +161,17 @@ def api_saved_mappings(request: Request, q: str = Query(default="", max_length=2
         pair = pairs.get(row["pair_id"]) or {}
         row["scope_label"] = str(pair.get("name") or pair.get("label") or
                                  f"{pair.get('source')} → {pair.get('target')}") if row["pair_id"] else "All pairs"
-    sources = sorted({(row["provider"], row["instance"]) for row in rows})
-    query = q.strip().casefold()
+    sources = sorted({(row["provider"], row["instance"]) for row in rows} | set(ignored_accounts))
     rows = [row for row in rows if (not provider or str(row.get("provider") or "").casefold() == provider.casefold())
             and (not pair_id or row["pair_id"] == ("" if pair_id == "shared" else pair_id))
             and (not instance or row["instance"] == instance) and (not feature or row["feature"] == feature)
             and (not query or query in json.dumps(row, ensure_ascii=False).casefold())]
     rows.sort(key=lambda row: (-(row["saved_at"] or 0), row["provider"], row["instance"], row["feature"], row["key"]))
     if rules_only:
-        return dict(ok=True, total=len(rows), rules=[dict(provider=row["provider"], instance=row["instance"], pair_id=row["pair_id"],
+        return dict(ok=True, total=ignored_total + len(rows), rules=[dict(ignored_id=row["ignored_id"]) for row in ignored] + [dict(provider=row["provider"], instance=row["instance"], pair_id=row["pair_id"],
                                                           feature=row["feature"], key=row["key"], entry_type=entry_type) for row in rows])
-    page = rows[offset:offset + limit]
+    start = max(0, offset - ignored_total)
+    page = [*ignored, *rows[start:start + limit - len(ignored)]]
     scopes: list[dict[str, str]] = []
     destination_only = False
     if entry_type == "block":
@@ -156,7 +183,7 @@ def api_saved_mappings(request: Request, q: str = Query(default="", max_length=2
             scopes = block_scopes(cfg, request, provider, instance, feature)
             destination_only = block_has_no_effect(cfg, provider, instance, feature)
         details: dict[tuple[Kind, str, str], dict[str, Any]] = {}
-        for row in page:
+        for row in page[len(ignored):]:
             if row["feature"] not in ("watchlist", "history", "ratings", "progress", "collection"):
                 continue
             identity = (cast(Kind, row["feature"]), row["provider"], row["instance"])
@@ -165,7 +192,7 @@ def api_saved_mappings(request: Request, q: str = Query(default="", max_length=2
             item = details[identity].get(row["key"])
             if not row["corrected"] and item:
                 row["corrected"] = mapping_details(item)
-    return dict(ok=True, items=page, total=len(rows), offset=offset, limit=limit,
+    return dict(ok=True, items=page, total=ignored_total + len(rows), offset=offset, limit=limit,
                 sources=[dict(provider=p, instance=i) for p, i in sources], block_scopes=scopes, destination_only=destination_only)
 
 
@@ -202,7 +229,7 @@ async def api_import_mappings(request: Request, file: UploadFile = File(...)):
     try:
         bundle = RuleBundle.model_validate_json(content)
     except ValidationError:
-        raise HTTPException(400, "Invalid mapping file. Use a Title mappings JSON export (version 1, 2 or 3).") from None
+        raise HTTPException(400, "Invalid mapping file. Use a Title mappings JSON export (version 1 to 4).") from None
     return import_rules(request, bundle)
 
 
@@ -468,10 +495,22 @@ def _save_policy_manual(
     _save_policy_manual_batch([(kind, provider, adds_items, blocks, provider_instance)], merge=merge)
 
 
+def _rekey_mapping_records(edits, mappings):
+    out = {scope: dict(records) for scope, records in (mappings or {}).items()}
+    for kind, provider, items, _blocks, instance in edits:
+        records = out.get((kind, provider, normalize_instance_id(instance))) or {}
+        for key in [key for key in items or {} if key in records]:
+            saved_key = next(iter(_canonicalize_manual_items({key: items[key]}, kind)), key)
+            if saved_key != key:
+                records[saved_key] = records.pop(key)
+    return out
+
+
 def _save_policy_manual_batch(edits, *, merge=True, mappings=None, pair_id=""):
     from cw_platform.mapping_policy import update_mappings
     prepared = [(kind, provider, _canonicalize_manual_items(items, kind), blocks, normalize_instance_id(instance))
                 for kind, provider, items, blocks, instance in edits]
+    mappings = _rekey_mapping_records(edits, mappings)
     try:
         sqlite_manual_policy.update_policy(_STATE_BASE, lambda raw: update_mappings(
             raw, prepared, mappings=mappings, pair_id=pair_id, merge=merge))
@@ -1152,11 +1191,13 @@ def api_editor_get_state(
                 ts = _policy_mtime()
         except Exception:
             ts = None
+        from services.ignored_access import ignored_keys
         return {
             "kind": k,
             "source": "state",
             "snapshot": None,
             "provider": chosen,
+            "ignored": ignored_keys(cfg, {**items, **manual_adds}, k, chosen, inst, pair_id),
             "rating_scale": rating_scale(chosen, build_provider_config_view(cfg, chosen, inst)) if k == "ratings" else None,
             "provider_instance": inst,
             "ts": ts,
@@ -1281,10 +1322,17 @@ def _editor_item_key(feature: str, key: str, item: Mapping[str, Any]) -> str:
         return str(key or "").strip().lower()
 
 
+def _minimal_with_added(feature: str, item: Mapping[str, Any]) -> dict[str, Any]:
+    out = minimal(item)
+    if feature == "watchlist" and item.get("added_at"):
+        out["added_at"] = str(item["added_at"])
+    return out
+
+
 def _editor_minimal_item(feature: str, key: str, item: Mapping[str, Any]) -> dict[str, Any]:
     if feature == "history" and _history_item_is_event(key, item):
         return minimal_history_item(item, key, event_mode=True)
-    return minimal(item)
+    return _minimal_with_added(feature, item)
 
 
 def _canonicalize_manual_items(items: dict[str, Any], feature: str) -> dict[str, Any]:
@@ -1869,6 +1917,44 @@ def _unsupported_type_items(feature: Kind, ops: Any, items: list[dict[str, Any]]
     return out
 
 
+def _saved_record_flags(feature: Kind, provider: str, instance: str, items: list[Any]) -> list[bool]:
+    try:
+        rows = _load_state_items(feature, provider, instance)
+    except Exception:
+        return [False] * len(items)
+    wanted: dict[tuple[bool, str, str], set[int]] = {}
+    for index, item in enumerate(items):
+        movie = str(item.get("type") or "").lower() == "movie"
+        for name, value in (item.get("ids") or {}).items():
+            if name in {"tmdb", "imdb", "tvdb"} and value:
+                wanted.setdefault((movie, name, str(value)), set()).add(index)
+    found: set[int] = set()
+    for row in rows.values():
+        if not isinstance(row, Mapping):
+            continue
+        kind = str(row.get("type") or "").lower()
+        ids = row.get("ids") if kind in {"movie", "show", "tv"} else row.get("show_ids")
+        for name, value in (ids or {}).items():
+            found |= wanted.get((kind == "movie", name, str(value)), set())
+    return [index in found for index in range(len(items))]
+
+
+def _watched_items(feature: Kind, ops: Any, provider: str, instance: str, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    if feature != "watchlist" or not items or not feature_flag(ops, "watchlist", "excludes_watched"):
+        return []
+    return [item for item, watched in zip(items, _saved_record_flags("history", provider, instance, items)) if watched]
+
+
+def _split_watched_skips(feature: Kind, items: list[dict[str, Any]], res: dict[str, Any]) -> tuple[dict[str, Any], list[tuple[Any, str]]]:
+    keys = {str(key) for key, reason in (res.get("skipped_reasons") or {}).items() if reason == "already_watched"}
+    watched = [item for item in items if _send_item_keys(feature, item) & keys] if feature == "watchlist" and keys else []
+    if not watched:
+        return res, []
+    left = {**res, "skipped": max(0, int(res.get("skipped", 0) or 0) - len(watched)),
+            "skipped_keys": [key for key in res.get("skipped_keys") or [] if str(key) not in keys]}
+    return left, [(item, "already_watched") for item in watched]
+
+
 def _send_issue(item: Mapping[str, Any], status: str, reason: str = "") -> dict[str, Any]:
     out: dict[str, Any] = {"status": status, "reason": reason}
     for field in ("type", "title", "year", "season", "episode", "series_title", "show_title"):
@@ -1915,14 +2001,21 @@ def _merge_sent_items_into_state(
     if replace_bases:
         current = {k: v for k, v in current.items() if base_key_from_history_event(k) not in replace_bases}
 
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     for item in items:
         key = _editor_item_key(feature, str(item.get("_cw_event_key") or ""), item)
         if not key:
             continue
+        known = current.get(str(key))
         try:
             current[str(key)] = _editor_minimal_item(feature, str(key), item)
         except Exception:
             current[str(key)] = dict(item)
+        if feature == "watchlist":
+            if known is None:
+                current[str(key)].setdefault("added_at", now)
+            elif known.get("added_at"):
+                current[str(key)]["added_at"] = known["added_at"]
 
     try:
         import time as _t
@@ -2104,6 +2197,11 @@ def api_editor_send_missing(payload: dict[str, Any] = Body(...), request: Reques
             row["cleaned"] = {str(indexed[at][0]): keys for at, keys in cleaned.items() if not flags[at]}
             row["duplicates"] = {str(indexed[at][0]): found for at, found in duplicates.items()}
             row["invalid"] = invalid
+            if len(raw_items) > 1:
+                from services.ignored_items import ignored_flags
+
+                held = ignored_flags(_STATE_BASE, cfg, items, feature=feature, place=(provider, instance))
+                row["ignored"] = [index for (index, _), found, hit in zip(indexed, flags, held) if hit and not found]
             if feature == "ratings":
                 wrong = {id(item) for item in _unsupported_type_items(feature, load_sync_ops(provider), items)}
                 row["unsupported"] = [index for index, item in indexed if id(item) in wrong]
@@ -2186,11 +2284,11 @@ def api_editor_send(payload: dict[str, Any] = Body(...), request: Request = cast
         account_items = deepcopy(items)
         eligible_items, unknown_skipped = split_unknown_dates(feature, ops, account_items, event_mode=rewatch,
             emit=_emit, provider=provider, instance=instance)
-        wrong_type = _unsupported_type_items(feature, ops, eligible_items)
-        if wrong_type:
-            wrong_ids = {id(item) for item in wrong_type}
-            eligible_items = [item for item in eligible_items if id(item) not in wrong_ids]
-            unknown_skipped = [*unknown_skipped, *((item, "unsupported_type") for item in wrong_type)]
+        for left_out, why in ((_unsupported_type_items(feature, ops, eligible_items), "unsupported_type"),
+                              (_watched_items(feature, ops, provider, instance, eligible_items), "already_watched")):
+            left_ids = {id(item) for item in left_out}
+            eligible_items = [item for item in eligible_items if id(item) not in left_ids]
+            unknown_skipped = [*unknown_skipped, *((item, why) for item in left_out)]
         if not eligible_items:
             return ({"provider": provider, "instance": instance, "ok": True,
                      "result": {"attempted": 0, "confirmed": 0, "skipped": len(unknown_skipped)},
@@ -2240,6 +2338,8 @@ def api_editor_send(payload: dict[str, Any] = Body(...), request: Request = cast
         if not dry_run:
             res = _split_queued(instance, res)
             remember_sent_items(provider, instance, feature, send_items, res, rewatch=rewatch)
+            res, watched_skips = _split_watched_skips(feature, send_items, res)
+            unknown_skipped = [*unknown_skipped, *watched_skips]
         if rejected:
             res = {**res, "errors": int(res.get("errors", 0) or 0) + len(rejected), "ok": False}
         if unknown_skipped:
@@ -2307,7 +2407,7 @@ def api_editor_send_copy(payload: dict[str, Any] = Body(...), request: Request =
     def copy_one(identity: tuple[str, str]) -> dict[str, Any]:
         raw = plan[identity]
         target = {"provider": identity[0], "instance": identity[1]}
-        counts = {name: _whole(raw.get(name)) for name in ("left_out", "duplicates_left", "not_sent")}
+        counts = {name: _whole(raw.get(name)) for name in ("left_out", "duplicates_left", "ignored_left", "not_sent")}
         reviewed = _whole(raw.get("reviewed"))
         if raw.get("error"):
             return {**target, "ok": False, "error": str(raw.get("error"))[:80]}
@@ -2588,7 +2688,7 @@ def api_editor_state_import(payload: dict[str, Any] = Body(...), request: Reques
         items_min: dict[str, Any] = {}
         for k, v in idx.items():
             try:
-                items_min[str(k)] = minimal(v)
+                items_min[str(k)] = _minimal_with_added(feature, v)
             except Exception:
                 items_min[str(k)] = dict(v) if isinstance(v, dict) else {"title": str(v)}
 

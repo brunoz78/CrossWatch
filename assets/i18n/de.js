@@ -9308,6 +9308,13 @@ window.CW_I18N_DICT = {
   "Downloads": "Downloads",
   "My requests": "Meine Wünsche",
   "{0} cannot contain |.": "{0} darf kein | enthalten.",
+  "Address for the extension": "Adresse für die Erweiterung",
+  "Browsers": "Browser",
+  "Connect your browser": "Verbinde deinen Browser",
+  "Get the extension": "Erweiterung holen",
+  "Install CrossWatch Fetcher in your browser and enter the address below. CrossWatch then asks you to approve the browser.": "Installiere CrossWatch Fetcher in deinem Browser und gib die Adresse unten ein. CrossWatch bittet dich dann, den Browser zu bestätigen.",
+  "Services": "Dienste",
+  "Shared instance. Ignored items and manual entries here apply to every user of this instance:": "Gemeinsame Instanz. Ignorierte Einträge und manuelle Einträge gelten hier für alle Benutzer dieser Instanz:",
   "← Tracker": "← Tracker"
  }
 };

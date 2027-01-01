@@ -1,6 +1,6 @@
 # cw_platform/config_base.py
 # configuration management base.
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import copy
@@ -84,6 +84,11 @@ DEFAULT_SCHEDULER_WEBHOOKS: dict[str, Any] = {
     "alert_on_unresolved": False,
     "alert_on_watcher": False,
     "alert_on_provider_auth": False,
+    "notify_start": True,
+    "notify_success": True,
+    "notify_failure": True,
+    "success_only_changes": False,
+    "failure_once": False,
 }
 
 _ENC_PREFIX = "enc:v1:"
@@ -576,6 +581,12 @@ DEFAULT_CFG: dict[str, Any] = {
          },
      },
 
+    "fetcher": {
+        "browsers": [],                                 # Approved browsers with CrossWatch Fetcher (token hashes only)
+        "services": {},                                 # Streaming services turned on in the extension
+        "watched_percent": 80                           # Watched from this percentage on (50-95)
+    },
+
     "tracearr": {
         "server_url": "",                               # http(s)://host:3000
         "api_key": "",                                  # Tracearr public API key (trr_pub_...)
@@ -622,7 +633,7 @@ DEFAULT_CFG: dict[str, Any] = {
     "downloads": {
         "profile": "",                                  # User profile whose history the rules follow, empty = all
         "stuck": {"enabled": False, "hours": 6},        # Replace downloads that stay stuck
-        "next": {"enabled": False, "episodes": 3},      # Keep the next episodes of watched shows ready
+        "next": {"enabled": False, "episodes": 3, "season": False},  # Keep the next episodes of watched shows ready; season: get a new season as a whole
         "watchlist": {"enabled": False, "ask_over": 10, "accounts": {}},  # Download new watchlist titles; accounts: {"TRAKT:default": ["movie", "show"]}
         "missing": {"enabled": False, "count": 5, "hours": 12},  # Search a few missing titles at a time
     },
@@ -978,20 +989,20 @@ DEFAULT_CFG: dict[str, Any] = {
     # --- User Interface ------------------------------------------------------
     "ui": {
         "theme": "flat-dark",                           # "flat-dark" | "flat-light" | "auto" | "original"
-        "show_watchlist_preview": True,                 # Show Watchlist Preview card on Main tab
-        "show_playingcard": True,                       # Show Now Playing card on Main tab
-        "show_recent_activity": True,                   # Show Recent Scrobble card on Main tab
-        "show_recent_history_widget": True,             # Show Recent History widget on Main tab
-        "show_latest_ratings_widget": True,             # Show Latest Ratings widget on Main tab
-        "show_recent_scrobble_widget": True,            # Show Recent Scrobble widget on Main tab
+        "show_watchlist_preview": True,                 # Show Watchlist Preview card on Sync page
+        "show_playingcard": True,                       # Show Now Playing card on Sync page
+        "show_recent_activity": True,                   # Show Recent Scrobble card on Sync page
+        "show_recent_history_widget": True,             # Show Recent History widget on Sync page
+        "show_latest_ratings_widget": True,             # Show Latest Ratings widget on Sync page
+        "show_recent_scrobble_widget": True,            # Show Recent Scrobble widget on Sync page
         "recent_history_display": "count:3",            # "count:3|4|5" | "hours:24|48|72"
         "latest_ratings_display": "count:3",            # "count:3|4|5" | "hours:24|48|72"
         "recent_activity_display": "count:3",           # "count:3|4|5" | "hours:24|48|72"
-        "recent_activity_limit": 3,                     # Recent Scrobble rows on Main tab
+        "recent_activity_limit": 3,                     # Recent Scrobble rows on Sync page
         "recent_syncs_display": "count:3",              # "count:3|4|5" | "hours:24|48|72"
-        "recent_syncs_limit": 3,                        # Recent Sync rows on Main tab
-        "show_quick_add_desktop": True,                 # Show the Main-tab quick add drawer on desktop
-        "show_quick_add_mobile": True,                  # Show the Main-tab quick add floating button on mobile
+        "recent_syncs_limit": 3,                        # Recent Sync rows on Sync page
+        "show_quick_add_desktop": True,                 # Show the Sync page quick add drawer on desktop
+        "show_quick_add_mobile": True,                  # Show the Sync page quick add floating button on mobile
         "protocol": "http",                             # "http" | "https" (HTTPS uses a self-signed cert by default)
         "tls": {
             "self_signed": True,                        # Auto-generate a self-signed certificate when missing
@@ -1054,6 +1065,7 @@ def redact_config(cfg: dict[str, Any]) -> dict[str, Any]:
         "scrob": {"api_key", "password", "access_token"},
         "tautulli": {"api_key"},
         "tracearr": {"api_key"},
+        "fetcher": set(),
         "radarr": {"api_key"},
         "sonarr": {"api_key"},
         "trakt": {"access_token", "refresh_token", "client_secret"},
@@ -1091,6 +1103,10 @@ def redact_config(cfg: dict[str, Any]) -> dict[str, Any]:
             if parent is not blk:
                 for k in keys:
                     _mask_leaf(parent, k)
+            if provider == "fetcher":
+                for row in parent.get("browsers") or []:
+                    if isinstance(row, dict):
+                        row.pop("token_hash", None)
             users = parent.get("sync_users")
             if isinstance(users, dict):
                 for entry in users.values():
@@ -1197,6 +1213,7 @@ CONFIG_TOP_LEVEL_ORDER: tuple[str, ...] = (
     "floppy",
     "scrob",
     "crosswatch",
+    "fetcher",
     "metadata",
     "tmdb",
     "fanart",
@@ -1456,6 +1473,9 @@ def _normalize_scheduler_webhooks(value: Any) -> dict[str, Any]:
     out["alert_on_provider_auth"] = _scheduler_webhook_flag(
         src.get("alert_on_provider_auth") if src.get("alert_on_provider_auth") is not None else src.get("alertOnProviderAuth")
     )
+    for key in ("notify_start", "notify_success", "notify_failure", "success_only_changes", "failure_once"):
+        if src.get(key) is not None:
+            out[key] = _scheduler_webhook_flag(src[key])
     out["url"] = _http_url_or_blank(src.get("url") or src.get("default_url"))
     out["base_url"] = _http_url_or_blank(src.get("base_url") or src.get("healthchecks_base_url"))
     for key in ("start_url", "success_url", "failure_url"):

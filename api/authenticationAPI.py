@@ -1,6 +1,6 @@
 # /api/authenticationAPI.py
 # CrossWatch - Authentication API for multiple services
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from typing import Any, Callable, Optional
@@ -3875,6 +3875,27 @@ def register_auth(app, *, log_fn: Optional[Callable[[str, str], None]] = None, p
             _safe_log(log_fn, "TRACEARR", f"[TRACEARR] ERROR disconnect: {e}")
             return {"ok": False, "error": "disconnect_failed", "instance": inst}
 
+    # CROSSWATCH FETCHER
+    @app.get("/api/fetcher/status", tags=["auth"])
+    def api_fetcher_status(instance: str | None = Query(None)) -> dict[str, Any]:
+        from services.fetcher import block_of, is_configured
+
+        inst = normalize_instance_id(instance)
+        return {"connected": is_configured(block_of(load_config(), inst)), "instance": inst}
+
+    @app.post("/api/fetcher/disconnect", tags=["auth"])
+    def api_fetcher_disconnect(instance: str | None = Query(None)) -> Any:
+        from services.fetcher import remove_browser
+
+        inst = normalize_instance_id(instance)
+        conflict = usage_conflict_response(load_config(), "fetcher", inst)
+        if conflict is not None:
+            return conflict
+        remove_browser(inst)
+        _safe_log(log_fn, "FETCHER", f"[FETCHER] disconnected instance={inst}")
+        if isinstance(probe_cache, dict):
+            probe_cache["fetcher"] = (0.0, False)
+        return {"ok": True, "instance": inst}
 
     # FLOPPY
     @app.post("/api/floppy/save", tags=["auth"])
@@ -4328,8 +4349,9 @@ def register_auth(app, *, log_fn: Optional[Callable[[str, str], None]] = None, p
         try:
             username = str(payload.pop("username", ""))
             password = str(payload.pop("password", ""))
+            save = payload.pop("save", False) is True
             connection = kitsu.login(username, password)
-            if managed_request(request):
+            if managed_request(request) or save:
                 cfg = load_config()
                 block = ensure_instance_block(cfg, "kitsu", normalize_instance_id(instance))
                 block.update(connection)

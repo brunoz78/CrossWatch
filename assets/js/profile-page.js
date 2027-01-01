@@ -1,6 +1,6 @@
 /* assets/js/profile-page.js */
 /* CrossWatch managed user profile page */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude */
 (function () {
   const T = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.t?.(key, vars) ?? key;
   const TH = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.html?.(key, vars) ?? key;
@@ -54,12 +54,14 @@
   const DISPLAY_TIME_PATHS = new Set(["/api/profile/collection", "/api/profile/history", "/api/profile/ratings", "/api/profile/watchlist", "/api/playback_progress/items"]);
   const VIEW_AS_PARAM = "as";
   const VIEW_AS_PATHS = [
-    "/api/profile/collection", "/api/profile/history", "/api/profile/ratings", "/api/profile/watchlist", "/api/profile/title", "/api/profile/airing", "/api/profile/compare",
+    "/api/profile/collection", "/api/profile/history", "/api/profile/ratings", "/api/profile/watchlist", "/api/profile/title", "/api/profile/airing", "/api/profile/compare", "/api/profile/hub-accounts",
     "/api/playback_progress/", "/api/watch/currently_watching", "/api/state/wall", "/api/insights", "/api/status",
     "/api/dashboard/widgets", "/api/events/feed", "/api/events/titles", "/api/profile/search", "/api/requests/",
   ];
   const viewAsState = { id: "", label: "" };
-  const viewingAs = () => !!viewAsState.id;
+  const ADMIN_VIEW = "__default__";
+  const viewingAs = () => !!viewAsState.id && viewAsState.id !== ADMIN_VIEW;
+  const adminSendScope = () => (viewAsState.id === ADMIN_VIEW ? { has: (account) => account.endsWith(":default") } : null);
   const TRACKER_PICK_KEY = "cw.hub.tracker-instance";
   const TRACKER_PICK_PATHS = new Set([...DISPLAY_TIME_PATHS, "/api/profile/tracker-reviews", "/api/profile/airing"]);
   const pickedTracker = () => { try { return window.localStorage?.getItem(TRACKER_PICK_KEY) || ""; } catch { return ""; } };
@@ -1456,6 +1458,11 @@
       weekStart.value = prefs.week_start || "auto";
       window.CW.IconSelect?.enhance?.(weekStart, { className: "cw-plain-select" });
     }
+    const start = $("#profile-pref-start-page");
+    if (start) {
+      start.value = prefs.start_page || start.dataset.default;
+      window.CW.IconSelect?.enhance?.(start, { className: "cw-plain-select" });
+    }
     const theme = $("#profile-pref-theme");
     if (theme) {
       theme.value = prefs.theme || "";
@@ -2760,7 +2767,7 @@
       api("/api/status").then(value => update("status", value)),
       refreshOverviewProgress(current, update, force),
     ]);
-    if (current()) renderOverview({...next, widgets:next.widgets || {}, wall:next.wall || {items:[]}});
+    if (current()) renderOverview({...next, widgets:next.widgets || {}, wall:next.wall || {items:[]}, progress:next.progress || {items:[]}});
   }
 
   async function refreshOverviewProgress(current, update, force = false) {
@@ -4691,7 +4698,7 @@
       body.count_missing = [...accountsCounts.values].filter(([, on]) => on).map(([key]) => key);
     }
     try {
-      await post("/api/profile/hub-accounts", body);
+      await post(scopeUrl("/api/profile/hub-accounts"), body);
       dialog.close();
       toast(T("profile.accounts.saved", { tab: T(HUB_ACCOUNT_TABS[feature]) }));
       invalidateLists();
@@ -4824,11 +4831,15 @@
 
   async function trackerTool(name, query = "") {
     if (!cwTracker) return;
+    if (name === "import") {
+      const returnTo = `${location.pathname}${location.search}${location.hash}`;
+      location.href = `/?main=1#import_export?${new URLSearchParams({ provider: "1", target: cwTracker.instance, returnTo })}`;
+      return;
+    }
     const version = encodeURIComponent(hubAssetVersion || window.APP_VERSION || "1");
     try {
       const tools = await import(`/assets/js/hub-tracker-tools.js?v=${version}`);
       if (name === "changes") tools.openTrackerChanges({ instance: cwTracker.instance, onChanged: refreshActiveHub, toast, query });
-      if (name === "import") tools.openTrackerImport({ instance: cwTracker.instance, onChanged: refreshActiveHub, toast });
       if (name === "duplicates") tools.openTrackerDuplicates({ instance: cwTracker.instance, onChanged: refreshActiveHub, toast });
       if (name === "automation") tools.openTrackerAutomation({ instance: cwTracker.instance, onChanged: refreshActiveHub });
       if (name === "cleanup") {
@@ -5399,7 +5410,7 @@
       }
       return pending;
     };
-    const get = (provider, instance) => labels?.get(`${String(provider).toUpperCase()}:${instance}`) || (String(instance) === "default" ? T("common.labels.default") : String(instance));
+    const get = (provider, instance) => labels?.get(`${String(provider).toUpperCase()}:${instance}`) || (String(instance) === "default" ? T("common.labels.default") : window.CW?.ProviderMeta?.instanceLabel?.(provider, instance) || String(instance));
     return { load, get };
   })();
 
@@ -5458,6 +5469,7 @@
     void window.openManualWatchedModal({ mode: "rows", rowsCtx: {
       state: { kind },
       operation: "remove",
+      sendScope: adminSendScope(),
       selectedRowsForSend: (operation = "add") => (operation === "remove" ? items : []),
       rowToSendItem: removalItem,
       fetchJSON: removalFetch,
@@ -5518,6 +5530,7 @@
       state: { kind },
       operation: "add",
       source: "hub",
+      sendScope: adminSendScope(),
       onlyMissing: true,
       dates: kind === "history",
       preselect: missing ? [missing] : null,
@@ -5892,7 +5905,7 @@
 
   async function reviewGaps({ kind, keys, endpoint = "", undo = false, reload }) {
     try {
-      const result = await post("/api/profile/history/acknowledge", { source: REVIEW_SOURCES[kind], keys, ...(endpoint ? { endpoint } : {}), ...(undo ? { undo: true } : {}) });
+      const result = await post(scopeUrl("/api/profile/history/acknowledge"), { source: REVIEW_SOURCES[kind], keys, ...(endpoint ? { endpoint } : {}), ...(undo ? { undo: true } : {}) });
       toast(T(undo ? "profile.review.undone" : "profile.review.done", { count: Number(result.count) || 0 }));
       invalidateLists();
       hubSide()?.refresh();
@@ -9524,8 +9537,8 @@
     let key = hash ? profileRouteSegment(hash) : "";
     if (!hash) {
       try {
-        const viewAs = new URLSearchParams(window.location.search).has(VIEW_AS_PARAM) || !!window.localStorage?.getItem("cw.overview.profile");
-        if (!viewAs) key = window.localStorage?.getItem(lastTabKey()) || "";
+        const viewAs = new URLSearchParams(window.location.search).get(VIEW_AS_PARAM) ?? window.localStorage?.getItem("cw.overview.profile") ?? "";
+        if (!viewAs || viewAs === ADMIN_VIEW) key = window.localStorage?.getItem(lastTabKey()) || "";
       } catch {}
     }
     if (!keys.includes(key) || (!hash && hubHidden.has(key))) return;
@@ -9606,7 +9619,7 @@
       }
       renderNowPlaying(nowPlayingPayload);
       renderHubSummary();
-      if (mobilePaging.matches && tabs) {
+      if (tabs) {
         const box = tabs.getBoundingClientRect();
         const spot = btn.getBoundingClientRect();
         tabs.scrollLeft = Math.max(0, tabs.scrollLeft + spot.left - box.left - (box.width - spot.width) / 2);
@@ -10178,7 +10191,7 @@
 
   function wirePreferences() {
     $("#profile-timezone-search")?.addEventListener("input", () => renderTimezoneOptions());
-    const inputs = [$("#profile-pref-playing-card"), $("#profile-pref-quick-add"), $("#profile-pref-timezone"), $("#profile-pref-time-format"), $("#profile-pref-date-format"), $("#profile-pref-week-start"), $("#profile-media-card"), $("#profile-pref-theme"), ...WIDGET_DISPLAY_PREFS.map(([id]) => $(`#${id}`))].filter(Boolean);
+    const inputs = [$("#profile-pref-playing-card"), $("#profile-pref-quick-add"), $("#profile-pref-timezone"), $("#profile-pref-time-format"), $("#profile-pref-date-format"), $("#profile-pref-week-start"), $("#profile-media-card"), $("#profile-pref-theme"), $("#profile-pref-start-page"), ...WIDGET_DISPLAY_PREFS.map(([id]) => $(`#${id}`))].filter(Boolean);
     for (const input of inputs) {
       const isTimezone = input.id === "profile-pref-timezone";
       input.addEventListener(isTimezone ? "blur" : "change", async () => {
@@ -10199,6 +10212,7 @@
                 date_format: $("#profile-pref-date-format")?.value || profile?.preferences?.date_format || "auto",
                 week_start: $("#profile-pref-week-start")?.value || profile?.preferences?.week_start || "auto",
                 media_card: $("#profile-media-card")?.value || "full",
+                ...($("#profile-pref-start-page") ? { start_page: $("#profile-pref-start-page").value } : {}),
                 theme: $("#profile-pref-theme") ? $("#profile-pref-theme").value : (profile?.preferences?.theme || ""),
                 ...Object.fromEntries(WIDGET_DISPLAY_PREFS.map(([id, key]) => [key, $(`#${id}`)?.value || profile?.preferences?.[key] || "auto"])),
               },

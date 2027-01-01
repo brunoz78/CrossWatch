@@ -1,6 +1,6 @@
 # /crosswatch.py
 # CrossWatch main application entry point
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 from typing import Any, Dict, List, Optional
 from collections import deque
@@ -185,6 +185,7 @@ _WEBUI_PATHS = {
     "/history",
     "/calendar",
     "/requests",
+    "/fetcher/connect",
     "/login",
     "/logout",
     "/favicon.ico",
@@ -783,6 +784,7 @@ WATCH_LOG_TAGS = {
     "KODI-WATCH",
     "SCROB-WATCH",
     "STREMIO-WATCH",
+    "FETCHER-WATCH",
     "SILO-WATCH",
     "TOFA-WATCH",
     "ANIME-WATCH",
@@ -1069,6 +1071,14 @@ async def _lifespan(app: Any) -> AsyncIterator[None]:
             LOG(f"Cleared {cleared} now-playing entries left by watchers before the restart", level="INFO", module="SCROBBLE")
     except Exception as e:
         LOG(f"Clearing watcher now-playing entries failed: {e}", level="WARN", module="SCROBBLE")
+
+    try:
+        from services.playlists import move_exclusions
+        moved = move_exclusions()
+        if moved:
+            LOG(f"Moved {moved} excluded list titles to the ignored items", level="INFO", module="PLAYLISTS")
+    except Exception as e:
+        LOG(f"Moving excluded list titles failed: {e}", level="WARN", module="PLAYLISTS")
 
     started = False
     try:
@@ -1670,9 +1680,12 @@ def _start_sync_from_scheduler(payload: dict[str, Any] | None = None) -> bool:
                 feature=feature,
             )
             res = create_snapshot(provider, feature, label=label, instance_id=instance, trigger="scheduler") or {}
+            complete = res.get("ok") is not False
             _append_log(
                 "SYNC",
-                f"[i] Scheduler capture: saved {provider} {feature} ({instance}) -> {res.get('path') or 'capture created'}",
+                f"[i] Scheduler capture: saved {provider} {feature} ({instance}) -> {res.get('path') or 'capture created'}"
+                if complete else
+                f"[!] Scheduler capture: {provider} {feature} ({instance}) -> {res.get('path') or 'no file'}. {res.get('message') or 'Capture incomplete.'}",
             )
             if auto_delete_old:
                 cleanup = enforce_capture_retention(
@@ -1682,6 +1695,7 @@ def _start_sync_from_scheduler(payload: dict[str, Any] | None = None) -> bool:
                     retention_days=retention_days,
                     max_captures=max_captures,
                     auto_delete_old=True,
+                    incomplete_only=not complete,
                     trigger="scheduler",
                 ) or {}
                 deleted = cleanup.get("deleted") or []
@@ -1689,7 +1703,7 @@ def _start_sync_from_scheduler(payload: dict[str, Any] | None = None) -> bool:
                     _append_log("SYNC", f"[i] Scheduler capture cleanup: removed {len(deleted)} older capture(s)")
                 if cleanup.get("errors"):
                     _append_log("SYNC", f"[!] Scheduler capture cleanup issues: {', '.join(map(str, cleanup.get('errors') or []))}")
-            return True
+            return complete
         except Exception as e:
             _append_log("SYNC", f"[!] Scheduler capture failed: {e}")
             return False

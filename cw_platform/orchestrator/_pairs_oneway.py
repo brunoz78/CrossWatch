@@ -1,6 +1,6 @@
 # cw_platform/orchestrator/_pairs_oneway.py
 # One-way synchronization logic for data pairs.
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from ..path_matching import PathAliases, rekey_by_path, without_placeholders, without_replaced_paths
@@ -16,7 +16,7 @@ import os
 import re
 import datetime as _dt
 
-from ._progress_completion import fcfg_for_progress_target, resume_moved_keys, single_resume_per_show
+from ._progress_completion import fcfg_for_progress_target, progress_caps_from_ops, resume_moved_keys, single_resume_per_show
 from ..run_control import cancel_requested
 from ..interactive_reads import read_once
 from ..matching_details import match_details
@@ -262,7 +262,7 @@ def select_baseline_keys(success_keys, result) -> list:
 from ..provider_instances import normalize_instance_id
 
 from ..collection_media import media_update as _collection_media_update
-from ..id_map import migrate_media_index, minimal as _minimal, canonical_key as _ck, merge_ids as _merge_ids, episode_own_ids as _episode_own_ids, _norm_type, part_fragment as _part_fragment, kind_suffixes as _kind_suffixes, match_order as _match_order, KIND_SCOPED_ID_KEYS
+from ..id_map import REVIEW_FIELD, migrate_media_index, minimal as _minimal, canonical_key as _ck, merge_ids as _merge_ids, episode_own_ids as _episode_own_ids, _norm_type, part_fragment as _part_fragment, kind_suffixes as _kind_suffixes, match_order as _match_order, KIND_SCOPED_ID_KEYS
 from ..history_events import has_history_watch, history_sync_key, minimal_history_item
 from ._anime_kinds import learn_anime_kinds, match_type as _match_type, split_merged_rows, with_anime_kinds
 from ..anime_mapping.service import (
@@ -306,6 +306,7 @@ from ._tombstones import clear_items_for_feature, media_tombstone_tokens
 
 
 from ._pairs_utils import (
+    carried_fields,
     ratings_step_for,
     ratings_zero_for,
     collection_media_updates_for,
@@ -327,6 +328,7 @@ from ._pairs_utils import (
     manual_policy as _manual_policy,
     merge_manual_adds as _merge_manual_adds,
     manual_corrections as _manual_corrections,
+    own_manual_blocks as _own_manual_blocks,
     filter_manual_block as _filter_manual_block,
     filter_viewing_blocks as _filter_viewing_blocks,
     viewing_blocks as _viewing_blocks,
@@ -349,9 +351,11 @@ from ._history_rewatches import (
 from ._history_copies import config_with_history_copies, copy_gap_adds, history_copies_requested, take_copy_gaps
 from ._history_resets import apply_reset_unwatches, load_reset_plan, preview_reset_unwatches
 from ._pair_skips import hold_previous_skips, previous_skips, progress_mark, record_pair_skips
-from ._completed_watches import load_completed, split_completed, without_older
+from ._completed_watches import load_completed, split_completed, with_late_positions, without_older
 from ._playing_now import playing_tokens, split_playing
 from ._same_watch import same_watch_marks, split_same_watch
+from ._ignored_titles import IgnoredRun
+from ._watched_titles import split_watched_titles, watched_title_marks
 from ..history_dates import split_unknown_dates
 from ._continue_watching import requested as continue_watching_requested, sync_removals as sync_continue_watching_removals
 
@@ -565,7 +569,7 @@ def _enrich_index_payload(cur: dict[str, Any], prev: dict[str, Any], feature: st
             out[str(k)] = cv
             continue
 
-        merged: dict[str, Any] = dict(pv)
+        merged: dict[str, Any] = carried_fields(pv, cv, feature)
 
         sids_prev = pv.get("show_ids") if isinstance(pv.get("show_ids"), Mapping) else None
         sids_cur = cv.get("show_ids") if isinstance(cv.get("show_ids"), Mapping) else None
@@ -1446,7 +1450,9 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
             loaded["items"] = {}
     loaded_baselines.clear()
 
-    groups = HistoryGroups(ctx, feature, [(src, src_inst), (dst, dst_inst)], [src_idx, dst_full],
+    ignored = IgnoredRun(ctx, feature, ((src, src_inst), (dst, dst_inst)))
+    dst_end = (dst, dst_inst)
+    groups = HistoryGroups(ctx, feature, [(src, src_inst), (dst, dst_inst)], [src_idx, dst_full], ignored=ignored.rules,
                            fcfg=fcfg, blocks=[manual_blocks, set()], translate=history_event_mode,
                            blocked="" if history_event_mode else
                            "A provider is unavailable or its snapshot is incomplete." if src_down or dst_down or src_suspect or dst_suspect else "")
@@ -1454,7 +1460,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
     src_cur, dst_cur = groups.strip(0, src_cur), groups.strip(1, dst_cur)
     prev_src, prev_dst = groups.strip(0, prev_src), groups.strip(1, prev_dst)
     note_identity_conflicts(ctx, feature, [src_idx, dst_full], [manual_adds, {}], [manual_blocks, set()],
-                            announce=not (ctx.dry_run or sync_cfg.get("dry_run", False)))
+                            announce=not (ctx.dry_run or sync_cfg.get("dry_run", False)), ignored=ignored.rules)
 
     learn_anime_kinds(src_idx, dst_full, prev_src, prev_dst, manual_adds)
     path_aliases = PathAliases((dict(prev_src) | src_idx, dict(prev_dst) | dst_full), bool(cfg.get("_cw_path_matching")) and not history_event_mode)
@@ -1552,7 +1558,9 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
             dst_for_src = dict(dst_full or {})
 
         dst_progress_fcfg = fcfg_for_progress_target(fcfg, dst_ops)
-        adds, mirror_removes = diff_progress(src_idx, dst_for_src, fcfg=dst_progress_fcfg, target_idx=dst_full)
+        late = progress_caps_from_ops(src_ops).get("late_positions") is True
+        adds, mirror_removes = diff_progress(with_late_positions(src_idx, prev_src, dst_for_src) if late else src_idx, dst_for_src,
+                                             fcfg=dst_progress_fcfg, target_idx=dst_full)
         if dst == "CROSSWATCH":
             adds = without_older(adds, dst_for_src)
         
@@ -1896,6 +1904,10 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
             updates = list(updates) + planned_redates
             emit("debug", msg="history.redates.planned", dst=dst, feature=feature, count=len(planned_redates))
 
+    adds = ignored.take(dst_end, "add", adds)
+    updates = ignored.take(dst_end, "update", updates)
+    removes = ignored.unreleased(ignored.take(dst_end, "remove", removes))
+
     if dst_dropped_tokens:
         adds, adds_blocked = _filter_items_for_dropped_shows(adds, dst_dropped_tokens)
         updates, updates_blocked = _filter_items_for_dropped_shows(updates, dst_dropped_tokens)
@@ -1944,6 +1956,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
     if manual_blocks:
         b_adds, b_upd, b_rem = len(adds), len(updates), len(removes)
         manual_input = list(adds) + list(updates) + list(removes)
+        manual_before = (adds, updates, removes)
         adds = groups.unblocked(adds, manual_blocks)
         updates = _filter_manual_block(updates, manual_blocks)
         removes = _filter_manual_block(removes, manual_blocks)
@@ -1952,6 +1965,11 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
             adds = _filter_viewing_blocks(adds, viewings)
             updates = _filter_viewing_blocks(updates, viewings)
             removes = _filter_viewing_blocks(removes, viewings)
+        if getattr(ctx, "interactive", None) is not None:
+            own_blocks = _own_manual_blocks(prev_state, src, feature, src_inst)
+            own_viewings = _viewing_blocks(own_blocks, manual_adds) if feature == "history" and history_event_mode else set()
+            for operation, was, left in zip(("add", "update", "remove"), manual_before, (adds, updates, removes)):
+                ignored.show_blocked(dst_end, operation, was, left, lambda items: _filter_viewing_blocks(_filter_manual_block(items, own_blocks), own_viewings))
         manual_blocked = (b_adds - len(adds)) + (b_upd - len(updates)) + (b_rem - len(removes))
         manual_noted = _note_blocked(manual_input, list(adds) + list(updates) + list(removes))
         manual_reported = max(0, manual_blocked - len(_reviewed_keys(feature, dst, dst_inst, manual_noted))) if manual_blocked else 0
@@ -2000,6 +2018,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
     adds, same_watch_skipped = split_same_watch(ctx, dst_ops, dst_cfg, feature, adds, event_mode=history_event_mode,
                                                 call=provider_call, provider=dst, instance=dst_inst,
                                                 prefilter=filter_provider_adds)
+    adds, watched_titles = split_watched_titles(ctx, dst_ops, dst_cfg, feature, adds, call=provider_call, provider=dst, instance=dst_inst)
 
     adds, unknown_adds = split_unknown_dates(feature, dst_ops, adds, event_mode=history_event_mode,
         emit=emit, provider=dst, instance=dst_inst)
@@ -2055,11 +2074,12 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
             review.excluded(feature, dst, dst_inst, "add", [(item, reason) for item, (_, reason) in held_skips.values()],
                             result="skipped", labelled=True, **review_args)
         review.excluded(feature, dst, dst_inst, "add", library_skipped, **review_args)
+        ignored.review(dst_end, **review_args)
         for operation, skipped in (("add", unknown_adds), ("update", unknown_updates), ("remove", unknown_removes)):
             review.excluded(feature, dst, dst_inst, operation, skipped, result="skipped", **review_args)
         for operation, skipped in playing_skipped:
             review.excluded(feature, dst, dst_inst, operation, skipped, result="skipped", labelled=True, **review_args)
-        review.excluded(feature, dst, dst_inst, "add", same_watch_skipped, result="skipped", labelled=True, **review_args)
+        review.excluded(feature, dst, dst_inst, "add", [*same_watch_skipped, *watched_titles], result="skipped", labelled=True, **review_args)
         adds = review.filter(feature, dst, dst_inst, "add", adds, **review_args)
         updates = review.filter(feature, dst, dst_inst, "update", updates, **review_args)
         removes = review.filter(feature, dst, dst_inst, "remove", removes, **review_args)
@@ -2073,18 +2093,18 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
                 preview_dropped_tags(
                     review=review, src=src, src_inst=src_inst, dst=dst, dst_inst=dst_inst, src_cfg=src_cfg,
                     dst_ops=dst_ops, feature=feature, source=groups.restore(0, src_idx), source_tokens=src_dropped_tokens,
-                    target=planned_target, down=dst_down,
+                    target=planned_target, down=dst_down, ignored=ignored.rules,
                     target_tokens=lambda: dst_dropped_tokens or _load_provider_dropped_tokens(dst_ops, dst_cfg),
                 )
             if reset_plan and not (src_down or src_suspect or dst_suspect):
                 reset_plan.unwatch = reset_plan.settle(planned_adds, alias=_alias_index, find=_find_in_idx,
-                                                       unblocked=lambda items: _filter_manual_block(items, manual_blocks))
+                                                       unblocked=lambda items: ignored.without(_filter_manual_block(items, manual_blocks)))
                 preview_reset_unwatches(reset_plan, review=review, feature=feature, dst_inst=dst_inst, src_inst=src_inst, down=dst_down)
             if continue_watching_requested(feature, fcfg) and not (src_down or dst_down or src_suspect or dst_suspect):
                 sync_continue_watching_removals(ctx.state_store, src=(src, src_inst, src_ops, src_cfg),
                                                 dst=(dst, dst_inst, dst_ops, dst_cfg), two_way=False,
-                                                dry_run=True, emit=emit, fcfg=fcfg, blocked=manual_blocks, review=review)
-            return {"blocked": blocked_total, "manual_excluded": int(manual_blocked),
+                                                dry_run=True, emit=emit, fcfg=fcfg, blocked=manual_blocks, ignored=ignored.rules, review=review)
+            return {"blocked": blocked_total, "manual_excluded": int(manual_blocked), "ignored": ignored.count,
                     "unknown_date_skipped": unknown_skipped, "library_skipped": len(library_skipped), "cancelled": cancelled}
 
     src_idx, dst_full = groups.restore(0, src_idx), groups.restore(1, dst_full)
@@ -2149,11 +2169,23 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
     post_apply_add_res: dict[str, Any] | None = None
     cancelled = cancelled or bool(cancel_requested())
 
+    if review is not None and review.confirmed and not (cancelled or dry_run_flag):
+        confirm = getattr(src_ops, "confirm", None)
+        if callable(confirm):
+            try:
+                confirm(src_cfg, list(review.confirmed), feature=feature)
+            except Exception as exc:
+                emit("debug", msg="review.confirm_failed", provider=src, feature=feature, error=type(exc).__name__)
+        review.confirmed.clear()
+
     if matched_history_keys and not (cancelled or dry_run_flag or src_down or dst_down or src_suspect or dst_suspect):
         resolved = clear_matched_history_retries(dst, matched_history_keys, instance=dst_cfg.get("_cw_provider_instance"))
         if resolved:
             resolved_items = {key: src_idx[event_key] for key, event_key in resolved.items()}
             _emit_item_resolutions(emit, dst, feature, pair_key, resolved, resolved_items, instance=dst_cfg.get("_cw_provider_instance"))
+
+    if not dry_run_flag:
+        ignored.written(clear_unresolved, {dst_end: dst_cfg.get("_cw_provider_instance")}, cancelled=bool(cancelled))
 
     if library_skipped and not (cancelled or dry_run_flag or dst_down):
         try:
@@ -2577,24 +2609,24 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
             src=src, dst=dst, src_cfg=src_cfg, dst_ops=dst_ops, dst_cfg=dst_cfg, feature=feature,
             source=src_idx, source_tokens=src_dropped_tokens, target=with_written(dst_full, adds, post_apply_add_res, _sync_key),
             target_tokens=lambda: dst_dropped_tokens or _load_provider_dropped_tokens(dst_ops, dst_cfg),
-            dry_run=dry_run_flag, emit=emit, review=review, src_inst=src_inst, dst_inst=dst_inst,
+            dry_run=dry_run_flag, emit=emit, review=review, src_inst=src_inst, dst_inst=dst_inst, ignored=ignored.rules,
         )
 
     if continue_watching_requested(feature, fcfg) and not (cancelled or src_down or dst_down or src_suspect or dst_suspect):
         sync_continue_watching_removals(ctx.state_store, src=(src, src_inst, src_ops, src_cfg),
                                         dst=(dst, dst_inst, dst_ops, dst_cfg), two_way=False,
-                                        dry_run=dry_run_flag, emit=emit, fcfg=fcfg, blocked=manual_blocks, review=review)
+                                        dry_run=dry_run_flag, emit=emit, fcfg=fcfg, blocked=manual_blocks, ignored=ignored.rules, review=review)
 
     if reset_plan and not (cancelled or src_down or dst_down or src_suspect or dst_suspect):
         reset_plan.unwatch = reset_plan.settle(adds, alias=_alias_index, find=_find_in_idx,
-                                               unblocked=lambda items: _filter_manual_block(items, manual_blocks))
+                                               unblocked=lambda items: ignored.without(_filter_manual_block(items, manual_blocks)))
         apply_reset_unwatches(reset_plan, dst_ops=dst_ops, dst_cfg=dst_cfg, feature=feature, dry_run=dry_run_flag,
                               emit=emit, review=review, src_inst=src_inst, dst_inst=dst_inst)
     if not (cancelled or dry_run_flag) and getattr(ctx, "write_state_json", True):
         record_pair_skips(ctx.state_store, feature, ((src, src_inst), (dst, dst_inst)),
                           dropped=(set() if src_tags_dropped else set(src_dropped_tokens)) | set(dst_dropped_tokens),
-                          reset_plan=reset_plan, skipped={(dst, dst_inst): skipped_absent} if feature == "progress" else
-                          {(dst, dst_inst): same_watch_marks(same_watch_skipped)} if same_watch_skipped else None,
+                          reset_plan=reset_plan, skipped={dst_end: {**skipped_absent, **ignored.marks(dst_end)}} if feature == "progress" else
+                          {dst_end: {**same_watch_marks(same_watch_skipped), **watched_title_marks(watched_titles), **ignored.marks(dst_end)}},
                           absent=library_absent, emit=emit)
 
     if (not cancelled) and getattr(ctx, "write_state_json", True):
@@ -2617,7 +2649,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
                     if not isinstance(v, Mapping):
                         continue
 
-                    if v.get("_cw_persist") is False or v.get("_cw_transient") is True or v.get("_cw_skip_persist") is True:
+                    if v.get("_cw_persist") is False or v.get("_cw_transient") is True or v.get("_cw_skip_persist") is True or v.get(REVIEW_FIELD):
                         continue
 
                     pobj = v.get(pkey)
@@ -2625,6 +2657,8 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
                         continue
 
                     mv = _sync_minimal(v, str(k))
+                    if feature == "watchlist" and v.get("added_at"):
+                        mv["added_at"] = str(v["added_at"])
                     if libraries is not None and (lib_id := library_id_of(v) or libraries.get(str(k).split("@", 1)[0])):
                         mv["library_id"] = lib_id
                     if inst != "default":
@@ -2711,6 +2745,8 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
             ctx.state_store.save_feature_blocks(blocks, last_sync_epoch=last_sync_epoch)
             if not dry_run_flag:
                 groups.commit([src_idx, dst_commit])
+                if not (src_down or dst_down or src_suspect or dst_suspect):
+                    ignored.settle()
         except Exception:
             if getattr(ctx.state_store, "pair_scope", None):
                 raise
@@ -2735,7 +2771,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
         "skipped_exact": int((res_update or {}).get("skipped_exact", 0)) + int((res_add or {}).get("skipped_exact", 0)),
         "skipped_inferred": int((res_update or {}).get("skipped_inferred", 0)) + int((res_add or {}).get("skipped_inferred", 0)),
         "blocked": int(blocked_total),
-        "manual_excluded": int(manual_blocked),
+        "manual_excluded": int(manual_blocked), "ignored": ignored.count,
         "unknown_date_skipped": unknown_skipped, "library_skipped": len(library_skipped),
         "res_add": res_add,
         "res_update": res_update,

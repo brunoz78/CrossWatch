@@ -1,6 +1,6 @@
 # tests/test_downloads_center.py
 # CrossWatch - Downloads page and download rule tests
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
@@ -13,8 +13,8 @@ from fastapi.testclient import TestClient
 
 from cw_platform import config_base as config_module
 from cw_platform.local_db import request_autopilot as store
-from services.request_servers import autopilot, events, library, problems, service
-from services.request_servers.base import FAILED, UPDATED, RequestServerError, Result, Search
+from services.request_servers import attempts, autopilot, events, library, problems, service
+from services.request_servers.base import FAILED, UPDATED, RequestServerError, Result, Search, Title
 from services.request_servers.radarr import Radarr
 from services.request_servers.sonarr import Sonarr
 from tests.test_request_servers import ARR, Server
@@ -119,6 +119,20 @@ def test_replacing_a_pack_searches_its_season(server: Server) -> None:
     assert server.sent("DELETE")[0]["params"]["blocklist"] == "true"
     assert server.sent("POST")[0]["json"] == {"name": "SeasonSearch", "seriesId": 3, "seasonNumber": 1}
     assert Sonarr(ARR).settle(77, again=True, block=True).reason == "download_gone"
+
+
+@pytest.mark.parametrize("way", ["settle", "cancel"])
+def test_a_download_that_is_removed_but_not_searched_says_so(server: Server, way: str) -> None:
+    queue = [{"id": 5, "movieId": 7, "movie": MOVIE, "downloadId": "M"}]
+    server.on("GET", "/api/v3/queue", _paged(queue))
+    server.on("GET", "/api/v3/queue/details", queue)
+    server.on("GET", "/api/v3/movie", [MOVIE])
+    server.on("DELETE", "/api/v3/queue/5", {})
+    server.on("POST", "/api/v3/command", (500, {"message": "busy"}))
+    client = Radarr(ARR)
+    result = client.settle(5, again=True, block=True) if way == "settle" else client.cancel(Title("movie", tmdb=MOVIE["tmdbId"]), 5, again=True)
+    assert (result.outcome, result.reason, result.item_id, result.searching) == (FAILED, "not_searched", 7, False)
+    assert len(server.sent("DELETE")) == 1 and result.asked[0][0].title == MOVIE["title"]
 
 
 def test_a_search_reports_what_it_found(server: Server, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -246,6 +260,45 @@ def test_next_episodes_need_a_known_place_and_stop_at_the_future(server: Server)
     assert Sonarr(ARR).after(3, 1, 40, 5) == []
 
 
+def _season(season: int, numbers: range, day: str = "2020-01-01", **extra: Any) -> list[dict[str, Any]]:
+    return [{"id": season * 1000 + number, "seriesId": 3, "seasonNumber": season, "episodeNumber": number, "airDateUtc": f"{day}T00:00:00Z", "monitored": False, **extra} for number in numbers]
+
+
+def _codes(rows: list[dict[str, Any]]) -> list[tuple[int, int]]:
+    return [(row["season"], row["episode"]) for row in rows]
+
+
+def test_a_new_season_is_taken_whole_only_when_asked(server: Server) -> None:
+    server.on("GET", "/api/v3/episode", _season(1, range(1, 11)) + _season(2, range(1, 9)) + _season(3, range(1, 9)))
+    client = Sonarr(ARR)
+    second = [(2, number) for number in range(1, 9)]
+    assert _codes(client.after(3, 1, 8, 3)) == [(1, 9), (1, 10), (2, 1)]
+    assert _codes(client.after(3, 1, 8, 3, True)) == [(1, 9), (1, 10), *second]
+    assert _codes(client.after(3, 1, 10, 3, True)) == second
+    assert _codes(client.after(3, 1, 7, 3, True)) == [(1, 8), (1, 9), (1, 10)]
+    assert _codes(client.after(3, 2, 2, 3, True)) == [(2, 3), (2, 4), (2, 5)]
+
+
+@pytest.mark.parametrize("late", ["2999-01-01", ""])
+def test_a_season_that_is_still_running_comes_one_episode_at_a_time(server: Server, late: str) -> None:
+    server.on("GET", "/api/v3/episode", _season(1, range(1, 3)) + _season(2, range(1, 6)) + _season(2, range(6, 9), late))
+    rows = Sonarr(ARR).after(3, 1, 2, 3, True)
+    assert _codes(rows) == [(2, 1), (2, 2), (2, 3)] and not any(row.get("whole") for row in rows)
+
+
+def test_a_whole_season_is_searched_as_a_season(server: Server) -> None:
+    server.on("GET", "/api/v3/episode", _season(1, range(1, 3)) + _season(2, range(1, 301)))
+    server.on("GET", "/api/v3/series/3", {**SERIES, "monitored": True, "seasons": []})
+    server.on("PUT", "/api/v3/episode/monitor", {})
+    server.on("POST", "/api/v3/command", {"id": 1})
+    season = [2000 + number for number in range(1, 301)]
+    result = Sonarr(ARR).monitor_episodes([1002, *season], 3, [2])
+    assert result.outcome == UPDATED and result.search and result.search.items == (1002, *season)
+    assert server.sent("GET", "/episode")[0]["params"] == {"seriesId": 3}
+    assert server.sent("PUT", "/episode/monitor")[0]["json"] == {"episodeIds": [1002, *season], "monitored": True}
+    assert [call["json"] for call in server.sent("POST")] == [{"name": "SeasonSearch", "seriesId": 3, "seasonNumber": 2}, {"name": "EpisodeSearch", "episodeIds": [1002]}]
+
+
 class Fake:
     features = ("queue", "missing")
 
@@ -309,6 +362,51 @@ def test_rules_are_off_and_stay_within_their_limits() -> None:
     assert (odd["stuck"], odd["missing"]) == ({"enabled": False, "hours": 72}, {"enabled": True, "count": 1, "hours": 12})
 
 
+def test_the_whole_season_switch_is_off_until_it_is_turned_on() -> None:
+    assert autopilot.settings({})["next"] == {"enabled": False, "episodes": 3, "season": False}
+    assert autopilot.settings(_on(next={"season": "yes"}))["next"]["season"] is False
+    assert autopilot.settings(_on(next={"season": True}))["next"] == {"enabled": True, "episodes": 3, "season": True}
+
+
+class Shelf:
+    features = ("queue",)
+
+    def __init__(self, rows: list[dict[str, Any]]) -> None:
+        self.rows, self.sent = rows, []
+
+    def queue(self) -> dict[str, Any]:
+        return {"transfers": []}
+
+    def series(self, _item_id: int) -> dict[str, Any]:
+        return {"monitored": True, "seriesType": "standard"}
+
+    def after(self, _item_id: int, season: int, episode: int, count: int, whole: bool = False) -> list[dict[str, Any]]:
+        out = [row for row in self.rows if (row["season"], row["episode"]) > (season, episode)]
+        return [{**row, "whole": True} if row["season"] > season else row for row in out] if whole else out[:count]
+
+    def monitor_episodes(self, ids: list[int], series_id: int = 0, seasons: tuple[int, ...] = ()) -> Result:
+        self.sent.append((ids, series_id, list(seasons)))
+        return Result(UPDATED, searching=True)
+
+
+def test_the_next_rule_asks_for_a_season_once(fake: Fake, monkeypatch: pytest.MonkeyPatch) -> None:
+    shelf = Shelf([{"id": season * 100 + number, "season": season, "episode": number, "title": "", "have": number == 1, "monitored": number != 3} for season in (1, 2) for number in range(1, 6)])
+    row = service.Server("sonarr", "default", "Sonarr", {**ARR})
+    monkeypatch.setattr(service.Server, "client", lambda _self: shelf)
+    monkeypatch.setattr(service, "servers_for", lambda *_args, **_kwargs: [row])
+    monkeypatch.setattr(autopilot.request_titles, "item_id", lambda *_args: 3)
+    show = {"type": "show", "tmdb": 95396, "tvdb": 371980, "title": "Severance", "season": 1, "episode": 4}
+    monkeypatch.setattr(autopilot, "Viewer", lambda *_args: SimpleNamespace(recent=lambda _limit: [show], watched=lambda _media: False))
+    store.mark(config_module.CONFIG, "deleted", ("sonarr", "default"), ["203"], NOW)
+    whole = _on(next={"episodes": 3, "season": True})
+    assert [step["media"]["count"] for step in autopilot.preview(whole, "next", autopilot.settings(whole))["steps"]] == [4]
+    assert autopilot.run_rule(whole, "next") == (1, 0) and autopilot.run_rule(whole, "next") == (0, 0)
+    assert shelf.sent == [([105, 202, 204, 205], 3, [2])]
+    store.forget_rule(config_module.CONFIG, "next")
+    autopilot.run_rule(_on(next={"episodes": 3}), "next")
+    assert shelf.sent[1:] == [([105, 202], 0, [])]
+
+
 def test_a_stuck_download_is_replaced_only_after_its_wait(fake: Fake, monkeypatch: pytest.MonkeyPatch) -> None:
     cfg = _on(stuck={"hours": 2})
     fake.transfers = [_transfer(1), _transfer(2, problems.MANUAL), _transfer(3, problems.REMOVE)]
@@ -338,6 +436,35 @@ def test_an_unreachable_server_is_tried_again_and_not_counted(fake: Fake) -> Non
     fake.reply = Result(FAILED, reason="unreachable")
     assert autopilot.run_rule(cfg, "stuck", at_once=True) == (0, autopilot.RETRY_AFTER)
     assert len(fake.done) == 1 and not autopilot.journal(10, [])
+
+
+def test_one_failure_does_not_stop_the_other_steps(fake: Fake, monkeypatch: pytest.MonkeyPatch) -> None:
+    lines: list[str] = []
+    monkeypatch.setattr(attempts, "log", lambda text, **_kwargs: lines.append(text))
+    fake.transfers = [_transfer(number) for number in range(1, 7)]
+    fake.settle = lambda number, *, again, block: (fake.done.append(number), Result(FAILED, reason="server_error") if number != 2 else Result(UPDATED))[1]
+    assert autopilot.run_rule(_on(stuck={"hours": 1}), "stuck", at_once=True) == (1, autopilot.RETRY_AFTER)
+    assert fake.done == [1, 2, 3, 4, 5]
+    assert lines[0] == "Autopilot (stuck): not sent, server_error, tried again later (M1, default)" and len(lines) == 4
+
+
+def test_a_removed_download_without_a_new_search_is_recorded_and_stops_the_server(fake: Fake) -> None:
+    fake.transfers = [_transfer(1), _transfer(2)]
+    fake.reply = Result(FAILED, reason="not_searched")
+    assert autopilot.run_rule(_on(stuck={"hours": 1}), "stuck", at_once=True) == (0, autopilot.RETRY_AFTER)
+    assert fake.done == [(1, True)]
+    assert [(row["media"]["title"], row["outcome"], row["reason"]) for row in autopilot.journal(10, [])] == [("M1", FAILED, "not_searched")]
+
+
+def test_a_server_that_cannot_be_read_is_logged_until_it_answers(fake: Fake, monkeypatch: pytest.MonkeyPatch) -> None:
+    lines: list[str] = []
+    monkeypatch.setattr(attempts, "log", lambda text, **_kwargs: lines.append(text))
+    cfg, queue = _on(stuck={"hours": 1}), fake.queue
+    down = lambda: (_ for _ in ()).throw(RequestServerError("unreachable"))
+    for answer in (down, down, queue, down):
+        fake.queue = answer
+        autopilot.run_rule(cfg, "stuck")
+    assert lines == ["Autopilot (stuck): could not read Radarr, tried again later"] * 2
 
 
 def test_missing_titles_are_searched_a_few_at_a_time_and_not_again(fake: Fake) -> None:
@@ -460,6 +587,10 @@ def test_the_page_is_for_administrators_and_names_no_address(fake: Fake, monkeyp
     assert client.get("/api/requests/center/activity?server=RADARR:default").json()["error"] == "not_supported"
     done = client.post("/api/requests/center/act", json={"op": "retry", "items": [{"server": "RADARR:default", "id": 1}, {"server": "RADARR:default", "id": 1}, {"server": "RADARR:default", "id": 2}]}).json()
     assert (done["ok"], done["done"], fake.done) == (True, 2, [(1, True), (2, True)])
+    fake.done.clear()
+    fake.reply = Result(FAILED, reason="not_searched")
+    client.post("/api/requests/center/act", json={"op": "retry", "items": [{"server": "RADARR:default", "id": number} for number in (1, 2)]})
+    assert fake.done == [(1, True)]
     monkeypatch.setattr(service, "is_admin", lambda _user: False)
     for path in ("servers", "queue?server=x", "state?server=x", "arrivals?server=x", "missing?server=x", "search?server=x&commands=1&items=1", "activity?server=x", "next", "autopilot", "upcoming?server=x&start=2026-01-01&end=2026-01-02"):
         assert client.get(f"/api/requests/center/{path}").status_code == 403

@@ -1,6 +1,6 @@
 /* assets/helpers/mobile-experience.js */
 /* CrossWatch - Mobile navigation, sheets and viewport behavior */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 (function () {
   const T = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.t?.(key, vars) ?? key;
   const TH = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.html?.(key, vars) ?? key;
@@ -76,20 +76,30 @@
   function restoreScroll(top, current = () => true, done = () => {}) {
     cancelScroll();
     if (!mobile.matches || !Number.isFinite(top)) return;
-    let observer, timer, frame, stopped = false;
+    let observer, timer, settled, frame, stopped = false, reported = false;
+    const report = () => {
+      if (reported) return;
+      reported = true;
+      done();
+    };
     const stop = () => {
       if (stopped) return;
       stopped = true;
       observer?.disconnect();
       clearTimeout(timer);
+      clearTimeout(settled);
       cancelAnimationFrame(frame);
       for (const name of ['touchstart', 'wheel', 'keydown', 'pointerdown']) window.removeEventListener(name, stop);
-      done();
+      report();
     };
     const restore = () => {
       if (!current()) return stop();
       window.scrollTo({top:Math.max(0, top), behavior:'instant'});
-      if (Math.abs(window.scrollY - top) < 2) stop();
+      clearTimeout(settled);
+      if (Math.abs(window.scrollY - top) < 2) {
+        report();
+        settled = setTimeout(stop, 500);
+      }
     };
     cancelScroll = stop;
     observer = new ResizeObserver(() => { cancelAnimationFrame(frame); frame = requestAnimationFrame(restore); });
@@ -177,7 +187,7 @@
     return dialog;
   }
 
-  async function confirmAction({title, message, confirmLabel = T("common.mobile.remove"), danger = true, input = false, initialValue = '', notice = false, checks = []}) {
+  async function confirmAction({title, message, confirmLabel = T("common.mobile.remove"), danger = true, input = false, initialValue = '', notice = false, checks = [], choices = []}) {
     const dialog = document.createElement('dialog');
     dialog.className = 'cw-page-confirm';
     const id = `cw-mobile-confirm-${++serial}`;
@@ -222,6 +232,20 @@
       footer.before(row);
       return box;
     });
+    const lists = choices.map(({name, label, options, value}) => {
+      const row = document.createElement('label');
+      row.className = 'cw-confirm-choice';
+      const text = document.createElement('span');
+      text.textContent = label;
+      const list = document.createElement('select');
+      list.name = name;
+      list.append(...options.map(option => new Option(option.label, option.value, false, option.value === value)));
+      row.append(text, list);
+      footer.before(row);
+      return list;
+    });
+    const fields = [...boxes, ...lists];
+    const values = () => Object.fromEntries(fields.map(entry => [entry.name, entry.type === 'checkbox' ? entry.checked : entry.value]));
     document.body.append(dialog);
     let accepted = false;
     const result = new Promise(resolve => {
@@ -229,14 +253,14 @@
         const handle = dialogs.get(dialog);
         void (handle?.dismiss() || pending?.promise || Promise.resolve()).then(() => {
           dialog.remove();
-          resolve(input ? accepted ? field.value : null : accepted && boxes.length ? Object.fromEntries(boxes.map(box => [box.name, box.checked])) : accepted);
+          resolve(input ? accepted ? field.value : null : accepted && fields.length ? values() : accepted);
         });
       }, {once:true});
     });
     cancel.addEventListener('click', () => dialog.close());
     accept.addEventListener('click', () => { accepted = true; dialog.close(); feedback(); });
     openDialog(dialog);
-    (input ? field : notice ? accept : cancel).focus({preventScroll:true});
+    (input ? field : notice ? accept : lists[0] || cancel).focus({preventScroll:true});
     return result;
   }
 

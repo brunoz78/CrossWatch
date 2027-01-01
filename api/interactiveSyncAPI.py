@@ -1,6 +1,6 @@
 # api/interactiveSyncAPI.py
 # CrossWatch - Interactive Sync API
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from copy import deepcopy
@@ -14,11 +14,12 @@ from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
 from cw_platform.access_policy import request_user, user_can_access_pair, pair_profile_id, profile_allows_pair, profile_instances_map
-from cw_platform.provider_instances import DEFAULT_OVERVIEW_SCOPE, normalize_overview_scope
+from cw_platform.provider_instances import DEFAULT_OVERVIEW_SCOPE, instance_display_label, normalize_overview_scope
 from cw_platform.config_base import load_config
-from cw_platform.id_map import canonical_key, coalesce_ids, typed_keys_for_item, ID_KEYS
+from cw_platform.id_map import canonical_key, coalesce_ids, typed_keys_for_item, ID_KEYS, REVIEW_FIELD
 from cw_platform.value_coercion import coerce_bool
 from services import interactive_sync as svc
+from services.ignored_access import require_rules
 
 router = APIRouter(prefix="/api/interactive-sync", tags=["synchronization"])
 
@@ -49,6 +50,25 @@ class Selection(Revision):
     feature: str = Field(default="", max_length=32)
     result: str = Field(default="", max_length=32)
     q: str = Field(default="", max_length=256)
+    reason: str = Field(default="", max_length=80)
+
+
+class Ignore(Revision):
+    selection_version: int = Field(ge=0)
+    what: Literal["here", "item", "show"] = "here"
+    where: Literal["pair", "source", "target"] = "pair"
+    ids: list[str] | None = Field(default=None, min_length=1, max_length=200)
+    feature: str = Field(default="", max_length=32)
+    result: str = Field(default="", max_length=32)
+    q: str = Field(default="", max_length=256)
+    reason: str = Field(default="", max_length=80)
+
+
+class IgnoreUndo(Revision):
+    selection_version: int = Field(ge=0)
+    batch: str = Field(default="", max_length=32)
+    ids: list[int] = Field(default_factory=list, max_length=500)
+    rows: list[str] = Field(default_factory=list, max_length=200)
 
 
 class MappingChange(BaseModel):
@@ -72,6 +92,11 @@ def owner(request):
     if user and not user.get("is_admin") and not (user.get("permissions") or {}).get("write"):
         raise HTTPException(403, "Write permission required")
     return str((user or {}).get("id") or (user or {}).get("username") or "local")
+
+
+def is_admin(request):
+    user = request_user(request)
+    return not user or bool(user.get("is_admin"))
 
 
 def pair_for(cfg, request, pair_id):
@@ -147,6 +172,12 @@ def launch(session, task, *args, applying=False, prepare=None):
                                   preview_pair_id=session.pair_id)
 
 
+def _friendly_name(cfg, pair, side):
+    instance = str(pair.get(f"{side}_instance") or "default")
+    label = instance_display_label(cfg, str(pair.get(side) or ""), instance)
+    return "" if label.rpartition(" · ")[2] == instance.rpartition("~")[2] else label
+
+
 @router.get("")
 def reviews(request: Request, user_profile: str = Query(default="", max_length=64)):
     cfg = load_config()
@@ -170,9 +201,12 @@ def reviews(request: Request, user_profile: str = Query(default="", max_length=6
                 matches = assigned == profile if assigned and profile != DEFAULT_OVERVIEW_SCOPE else profile_allows_pair(instances, pair)
                 if not matches:
                     continue
+            labels = {f"{side}_label": _friendly_name(cfg, pair, side) for side in ("source", "target")}
+            if session.new_tracker is not None:
+                labels["target_label"] = session.pair.get("target_label") or labels["target_label"]
             available.append(dict(
                 id=session.id, pair_id=session.pair_id, status=session.status,
-                pair={k: pair.get(k) for k in ("source", "target", "source_instance", "target_instance", "mode", "name")},
+                pair={**{k: pair.get(k) for k in ("source", "target", "source_instance", "target_instance", "mode", "name")}, **labels},
                 planned_at=session.planned_at,
             ))
         # Listing must not extend the lifetime of unattended reviews.
@@ -236,23 +270,27 @@ def report_issues(sid: str, request: Request, offset: int = Query(default=0, ge=
 def rows(sid: str, request: Request, revision: int = Query(ge=0), offset: int = Query(default=0, ge=0),
          limit: int = Query(default=75, ge=1, le=200), feature: str = Query(default="", max_length=32),
          result: str = Query(default="", max_length=32), q: str = Query(default="", max_length=256),
-         selected_only: bool = False, editable_only: bool = False):
+         reason: str = Query(default="", max_length=80), selected_only: bool = False, editable_only: bool = False):
+    from services.interactive_sync_ignore import describe
+
     with svc.LOCK:
         session = get_session(sid, request, load_config())
         if revision != session.revision:
             raise HTTPException(409, "The plan changed. Reload this review.")
         if session.store is None:
             raise HTTPException(409, "Wait for the plan to finish")
-        return dict(ok=True, revision=session.revision, selection_version=session.selection_version,
-                    counts=dict(session.store.counts), **session.store.page(offset=offset, limit=limit, feature=feature, result=result, q=q,
-                                                                          selected_only=selected_only, editable_only=editable_only))
+        page = session.store.page(offset=offset, limit=limit, feature=feature, result=result, q=q, reason=reason,
+                                  selected_only=selected_only, editable_only=editable_only)
+        page["items"] = describe(page["items"])
+        return dict(ok=True, revision=session.revision, selection_version=session.selection_version, counts=dict(session.store.counts), **page)
 
 
 @router.get("/{sid}/export")
 def export_review(sid: str, request: Request, revision: int = Query(ge=0),
                   selection_version: int = Query(ge=0), format: Literal["csv", "json"] = "csv",
                   scope: Literal["all", "filtered"] = "all", feature: str = Query(default="", max_length=32),
-                  result: str = Query(default="", max_length=32), q: str = Query(default="", max_length=256)):
+                  result: str = Query(default="", max_length=32), q: str = Query(default="", max_length=256),
+                  reason: str = Query(default="", max_length=80)):
     from services.interactive_sync_export import build_export, capture_export, export_chunks
 
     with svc.LOCK:
@@ -262,7 +300,7 @@ def export_review(sid: str, request: Request, revision: int = Query(ge=0),
         if session.status != "review" or session.store is None:
             raise HTTPException(409, "Build a complete plan before downloading")
         filename = f"crosswatch-review-{session.id}-r{session.revision}-{scope}.{format}"
-        snapshot = capture_export(session, scope=scope, feature=feature, result=result, q=q)
+        snapshot = capture_export(session, scope=scope, feature=feature, result=result, q=q, reason=reason)
     try:
         output = build_export(snapshot, format=format)
     finally:
@@ -281,11 +319,63 @@ def selection(sid: str, payload: Selection, request: Request):
         if session.status != "review" or session.store is None:
             raise HTTPException(409, "Build a complete plan before selecting changes")
         try:
-            session.store.select(payload.selected, ids=payload.ids, feature=payload.feature, result=payload.result, q=payload.q)
+            session.store.select(payload.selected, ids=payload.ids, feature=payload.feature, result=payload.result, q=payload.q, reason=payload.reason)
         except ValueError as error:
             raise HTTPException(400, str(error)) from error
         session.selection_version += 1
         return public(session)
+
+
+def _ignore_session(sid, payload, request, cfg):
+    from . import syncAPI
+
+    session = get_session(sid, request, cfg)
+    check_revision(session, payload.revision)
+    check_selection(session, payload.selection_version)
+    if session.status != "review" or session.store is None:
+        raise HTTPException(409, "Build a complete plan first")
+    if syncAPI._is_sync_running():
+        raise HTTPException(409, "Another sync is running. Try again when it finishes.")
+    return session
+
+
+@router.post("/{sid}/ignore")
+def ignore(sid: str, payload: Ignore, request: Request):
+    from services.interactive_sync_ignore import ignore_rows
+
+    cfg = load_config()
+    with svc.LOCK:
+        session = _ignore_session(sid, payload, request, cfg)
+        if payload.where == "pair" and session.import_pair is not None:
+            raise HTTPException(400, "An import has no sync pair. Choose an account.")
+        if payload.where == "target" and session.new_tracker is not None:
+            raise HTTPException(400, "This Tracker does not exist yet")
+        try:
+            rows = list(session.store.chosen_rows(ids=payload.ids, feature=payload.feature, result=payload.result, q=payload.q, reason=payload.reason))
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from error
+        if any(row["feature"] == "playlists" for row in rows) and not is_admin(request):
+            raise HTTPException(403, "Only an administrator can ignore titles in lists")
+        found = ignore_rows(session, cfg, rows, payload.what, payload.where)
+        if not found["ignored"]:
+            raise HTTPException(400, "These items have nothing to recognise them by")
+        if found.pop("replan"):
+            launch(session, svc.recalculate, cfg, dict(session.plan.choices))
+        return {**public(session, cfg), "ignored": found}
+
+
+@router.post("/{sid}/ignore/undo")
+def undo_ignore(sid: str, payload: IgnoreUndo, request: Request):
+    from services.interactive_sync_ignore import undo_rows
+
+    cfg = load_config()
+    with svc.LOCK:
+        session = _ignore_session(sid, payload, request, cfg)
+        require_rules(cfg, request, ids=payload.ids, batch=payload.batch)
+        found = undo_rows(session, cfg, ids=payload.ids, batch=payload.batch, rows=payload.rows)
+        if found["replan"]:
+            launch(session, svc.recalculate, cfg, dict(session.plan.choices))
+        return {**public(session, cfg), "undone": found["undone"]}
 
 
 @router.post("/{sid}/apply")
@@ -308,8 +398,6 @@ def apply(sid: str, payload: Apply, request: Request):
 
 
 def mapping_row(session, row_id):
-    if session.import_pair is not None:
-        raise HTTPException(400, "Import review does not save sync mappings. Fix imported matches in Tracker.")
     row = session.plan.rows.get(row_id)
     if not row or row["operation"] not in ("add", "update") or row["feature"] == "playlists" or row["item"].get("_cw_status_mapping"):
         raise HTTPException(400, "This change cannot be remapped")
@@ -320,7 +408,7 @@ def mapping_row(session, row_id):
 
 def prepare_mapping(row, corrected):
     item = deepcopy(row["item"])
-    for key in (*ID_KEYS, "_trakt_history_id", "history_id", "_simkl_history_id", "_plex_history_id", "_wetrakr_history_id", "watched_id", "play_id", "provider_item_id", "provider_event_id"):
+    for key in (*ID_KEYS, REVIEW_FIELD, "_trakt_history_id", "history_id", "_simkl_history_id", "_plex_history_id", "_wetrakr_history_id", "watched_id", "play_id", "provider_item_id", "provider_event_id"):
         item.pop(key, None)
     for key in ("type", "title", "year", "season", "episode", "series_title", "series_year", "show_ids", "part"):
         item.pop(key, None)
@@ -369,6 +457,8 @@ def save_mappings(session, cfg, request, changes, scope="pair"):
     from .editorAPI import _require_instance_scope, _save_policy_manual_batch
     from services.saved_mappings import mapping_details
 
+    if scope == "pair" and session.import_pair is not None:
+        raise HTTPException(400, "An import has no sync pair. Save the correction for the provider instance.")
     prepared, corrections, seen, targets = [], [], set(), set()
     mappings = {}
     for edit in changes:

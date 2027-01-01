@@ -1,6 +1,6 @@
 # tests/test_tracker_review.py
 # CrossWatch - Shared interactive import review and remembered sources
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from copy import deepcopy
 from unittest.mock import Mock
 
@@ -9,6 +9,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 from api import interactiveSyncAPI, syncAPI, trackerAPI
+from cw_platform.provider_instances import crosswatch_profile_root
 from cw_platform.tracker_store import TrackerStore
 from cw_platform.orchestrator._state_store import StateStore
 from providers.sync._mod_CROSSWATCH import OPS
@@ -98,13 +99,33 @@ def test_preview_api_creates_private_review_without_persisting_a_pair(cfg, fake_
         assert cfg == original
         assert client.get(f"/api/interactive-sync/{session.id}").status_code == 200
         with pytest.raises(HTTPException) as error:
-            interactiveSyncAPI.mapping_row(session, "row")
+            interactiveSyncAPI.save_mappings(session, cfg, None, [], "pair")
         assert error.value.status_code == 400
         monkeypatch.setattr("cw_platform.access_policy.user_can_access_instance", lambda *_: False)
         assert client.get(f"/api/interactive-sync/{session.id}").status_code == 403
         assert TrackerStore(cfg["crosswatch"]["instances"]["CW-P01"]["root_dir"]).query("history")[0] == 0
     finally:
         session.close()
+        interactive_sync.SESSIONS.pop(session.id, None)
+
+
+def test_open_reviews_name_existing_accounts(cfg, fake_sources, monkeypatch):
+    cfg["trakt"] = {"instances": {"TRAKT-P01": {"label": "Ann", "access_token": "x"}}}
+    cfg["crosswatch"]["instances"]["CW-P01"]["label"] = "Living room"
+    monkeypatch.setattr(interactiveSyncAPI, "load_config", lambda: cfg)
+    pair = tracker_import.pair_for("TRAKT", "TRAKT-P01", "CW-P01", ["history"])
+    session = interactive_sync.Session(pair_id=pair["id"], owner="local", import_pair=pair)
+    monkeypatch.setattr(interactiveSyncAPI, "owner", lambda request: "local")
+    app = FastAPI()
+    app.include_router(interactiveSyncAPI.router)
+    interactive_sync.SESSIONS[session.id] = session
+    try:
+        [listed] = TestClient(app).get("/api/interactive-sync").json()["sessions"]
+        assert (listed["pair"]["source_label"], listed["pair"]["target_label"]) == ("Ann", "Living room")
+        cfg["trakt"]["instances"]["TRAKT-P01"].pop("label")
+        [unnamed] = TestClient(app).get("/api/interactive-sync").json()["sessions"]
+        assert unnamed["pair"]["source_label"] == ""
+    finally:
         interactive_sync.SESSIONS.pop(session.id, None)
 
 
@@ -210,21 +231,21 @@ def pending_import(config_base, monkeypatch):
 
 
 def test_new_tracker_is_only_created_after_selection_recheck_and_apply(pending_import):
-    from pathlib import Path
-
     cfg, session, pending, writes = pending_import
     before = deepcopy(cfg)
-    root = Path(pending["block"]["root_dir"])
+    root = crosswatch_profile_root(cfg["crosswatch"], pending["id"], pending["block"])
     interactive_sync.refresh(session, cfg, {})
     assert session.status == "review", session.message
     assert len(session.plan.rows) == 1
     assert cfg == before and writes == [] and not root.exists()
     interactive_sync.recalculate(session, cfg, {})
     assert cfg == before and writes == [] and not root.exists()
+    assert session.public()["tracker_pending"] is True
     interactive_sync.apply(session, cfg, set(session.plan.rows))
     assert session.status == "complete", session.message
     assert len(writes) == 1
     assert session.new_tracker is None
+    assert session.public()["tracker_pending"] is False
     assert cfg["crosswatch"]["instances"][pending["id"]]["label"] == pending["block"]["label"]
     assert len(TrackerStore(root).read_current("watchlist")["items"]) == 1
     assert cfg["pairs"] == before["pairs"]
@@ -232,15 +253,13 @@ def test_new_tracker_is_only_created_after_selection_recheck_and_apply(pending_i
 
 @pytest.mark.parametrize("conflict", ["settings", "directory", "selection", "mapping"])
 def test_new_tracker_preapply_checks_do_not_create_an_empty_instance(pending_import, monkeypatch, conflict):
-    from pathlib import Path
-
     cfg, session, pending, writes = pending_import
     interactive_sync.refresh(session, cfg, {})
     selected = set(session.plan.rows)
     if conflict == "settings":
         cfg["runtime"]["debug"] = True
     elif conflict == "directory":
-        Path(pending["block"]["root_dir"]).mkdir(parents=True)
+        crosswatch_profile_root(cfg["crosswatch"], pending["id"], pending["block"]).mkdir(parents=True)
     elif conflict == "mapping":
         monkeypatch.setattr(interactive_sync, "mapping_version", lambda _: "changed")
     else:
@@ -254,8 +273,6 @@ def test_new_tracker_preapply_checks_do_not_create_an_empty_instance(pending_imp
 
 @pytest.mark.parametrize("fail_launch", [False, True])
 def test_closing_or_failing_a_new_tracker_preview_leaves_config_unchanged(cfg, fake_sources, monkeypatch, fail_launch):
-    from pathlib import Path
-
     monkeypatch.setattr(trackerAPI, "load_config", lambda: cfg)
     monkeypatch.setattr(interactiveSyncAPI, "load_config", lambda: cfg)
     monkeypatch.setattr(trackerAPI, "_sync_running", lambda: False)
@@ -276,7 +293,19 @@ def test_closing_or_failing_a_new_tracker_preview_leaves_config_unchanged(cfg, f
         assert response.status_code == 200, response.text
         sid = response.json()["session"]["id"]
         session = interactive_sync.SESSIONS[sid]
-        assert not Path(session.new_tracker["block"]["root_dir"]).exists()
+        tracker = session.new_tracker
+        shown = response.json()["session"]
+        assert (shown["pair"]["target_instance"], shown["pair"]["target_label"]) == (tracker["id"], "Review me")
+        [listed] = client.get("/api/interactive-sync").json()["sessions"]
+        assert listed["pair"]["target_label"] == "Review me"
+        created = deepcopy(cfg)
+        created["crosswatch"]["instances"][tracker["id"]] = {**tracker["block"], "label": "Archive"}
+        with monkeypatch.context() as applied:
+            applied.setattr(interactiveSyncAPI, "load_config", lambda: created)
+            applied.setattr(session, "new_tracker", None)
+            [renamed] = client.get("/api/interactive-sync").json()["sessions"]
+            assert renamed["pair"]["target_label"] == "Archive"
+        assert not crosswatch_profile_root(cfg["crosswatch"], tracker["id"], tracker["block"]).exists()
         assert client.delete(f"/api/interactive-sync/{sid}").status_code == 200
     assert cfg == before
 
@@ -303,3 +332,62 @@ def test_new_tracker_apply_rechecks_config_atomically_before_creating(pending_im
         tracker_import.create_preview_tracker(pending, session.import_pair, expected)
     assert pending["id"] not in cfg["crosswatch"].get("instances", {})
     assert writes == []
+
+
+@pytest.mark.parametrize("new_tracker", [False, True])
+def test_correction_in_an_import_is_kept_for_the_same_account_only(config_base, monkeypatch, new_tracker):
+    from api import editorAPI
+
+    wrong = {"type": "movie", "title": "Twin", "ids": {}, "watched_at": "2024-01-01T12:00:00Z"}
+    cfg, source, other = feature_setup(config_base, monkeypatch, "history", [wrong], [])
+    cfg["src"] = {**(cfg.get("src") or {}), "instances": {"SRC-P01": {}}}
+    cfg["crosswatch"] = {"root_dir": str(config_base / "tracker")}
+    monkeypatch.setattr("cw_platform.orchestrator.facade.load_sync_providers", lambda: {"SRC": source, "DST": other, "CROSSWATCH": OPS})
+    monkeypatch.setattr(syncAPI, "_env", lambda: (lambda: deepcopy(cfg), lambda *_: None))
+    monkeypatch.setattr(editorAPI, "_STATE_BASE", config_base)
+    monkeypatch.setattr(editorAPI, "_require_instance_scope", lambda *_: None)
+
+    def update(mutator):
+        result = mutator(cfg)
+        return deepcopy(cfg), result
+    monkeypatch.setattr("cw_platform.config_base.update_config", update)
+
+    def launch(session, target, config, *args, prepare=None, **kwargs):
+        prepare()
+        target(session, config, *args, **kwargs)
+        assert session.status == "review", session.message
+    monkeypatch.setattr(interactiveSyncAPI, "launch", launch)
+    monkeypatch.setattr(interactiveSyncAPI, "public", lambda session, cfg: {})
+
+    pending = tracker_import.preview_tracker(cfg, "Fixed import") if new_tracker else None
+    inst = pending["id"] if pending else "default"
+
+    def review(account="default", target=inst, tracker=None):
+        pair = tracker_import.pair_for("SRC", account, target, ["history"])
+        session = interactive_sync.Session(pair_id=pair["id"], owner="local", import_pair=pair, new_tracker=tracker)
+        session.pair = pair
+        interactive_sync.refresh(session, cfg, {})
+        assert session.status == "review", session.message
+        return session
+
+    session = review(tracker=pending)
+    try:
+        [rid] = session.plan.rows
+        fixed = {"type": "movie", "title": "Twin", "year": 2020, "ids": {"tmdb": "949"}}
+        edit = interactiveSyncAPI.MappingChange(row_id=rid, item=fixed, selected=True)
+        interactiveSyncAPI.save_mappings(session, cfg, None, [edit], "shared")
+        [(rid, row)] = session.plan.rows.items()
+        assert row["key"] == "tmdb:949" and row["result"] == "add"
+        interactive_sync.apply(session, cfg, {rid})
+        assert session.status == "complete", session.message
+    finally:
+        session.close()
+    root = crosswatch_profile_root(cfg["crosswatch"], inst, cfg["crosswatch"]["instances"][inst]) if new_tracker else config_base / "tracker"
+    assert [item["ids"] for item in TrackerStore(root).read_current("history")["items"].values()] == [{"tmdb": "949"}]
+    for account, keys in (("default", ["tmdb:949"]), ("SRC-P01", ["movie|title:twin|year:"])):
+        again = review(account, "default")
+        try:
+            found = [row["key"] for row in again.plan.rows.values()]
+            assert found == ([] if account == "default" and not new_tracker else keys)
+        finally:
+            again.close()

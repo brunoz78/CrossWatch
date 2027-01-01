@@ -1,6 +1,6 @@
 # cw_platform/reason_catalog.py
 # CrossWatch - Provider Outcome Text
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import re
@@ -23,6 +23,8 @@ def stored_rewatch_window_text(code: object, reason: object) -> tuple[str, str] 
 
 
 OUTCOMES = {
+    "user_ignored": ("Ignored", "You ignored this item, so it is not added, updated or removed."),
+    "finish_unknown": ("Not sure if you finished it", "The service does not say how far this was watched. Select it if you finished it."),
     "outside_supported_progress_window": ("Progress outside supported range", "Scrob progress sync accepts positions above 5% and below 90%. This position was not written because it falls outside that range."),
     "missing_duration_or_percent": ("Playback data missing", "The item needs a usable runtime and progress percentage. Refresh the source progress before retrying."),
     "missing_supported_id_or_type": ("Media identity unsupported", "The item lacks a supported media ID or media type for this operation. Check its metadata and mapping before retrying."),
@@ -84,6 +86,10 @@ OUTCOMES = {
     "clear_failed": ("Rating could not be cleared", "The destination rating could not be cleared. Check the current rating and provider connection before retrying."),
     "favorite_failed": ("Could not add to favorites", "The destination could not mark this item as a favorite. Check its current state and connection before retrying."),
     "unfavorite_failed": ("Could not remove from favorites", "The destination could not remove this item's favorite status. Check its current state and connection before retrying."),
+    "tag_add_failed": ("Tag not added", "The destination did not add the tag to this title. Check the account's permission to edit titles before retrying."),
+    "tag_remove_failed": ("Tag not removed", "The destination did not remove the tag from this title. Check the account's permission to edit titles before retrying."),
+    "not_in_tag": ("Tag not on this title", "The destination does not have this title with the tag, so there was nothing to remove."),
+    "not_in_label": ("Label not on this title", "Plex does not have this title with the label, so there was nothing to remove."),
     "playlist_add_failed": ("Playlist addition failed", "The item could not be added to the destination playlist. Check the playlist's current contents and permissions before retrying."),
     "playlist_remove_failed": ("Playlist removal failed", "The item could not be removed from the destination playlist. Refresh its contents before retrying."),
     "collection_add_failed": ("Collection addition failed", "The item could not be added to the destination collection. Check the collection's current contents and permissions before retrying."),

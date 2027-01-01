@@ -79,6 +79,15 @@ def test_simkl_never_puts_a_watched_title_on_the_watchlist(calls, monkeypatch, a
     assert "watchlist" in [feature for provider, feature, _ in calls if provider == "TRAKT"]
 
 
+def test_quick_add_says_so_when_the_account_reports_the_title_as_watched(calls, monkeypatch) -> None:
+    monkeypatch.setattr(manualAPI, "_has_saved_record", lambda *a: False)
+    monkeypatch.setattr(_Ops, "add", lambda self, _cfg, items, feature="": {"ok": True, "count": 0, "skipped_keys": ["tmdb:605"], "skipped_reasons": {"tmdb:605": "already_watched"}})
+    row = _body(manualAPI.api_manual_watched({"request_id": "wl-live", "item": {"type": "movie", "tmdb": 605, "title": "Movie", "year": 2003},
+                                              "actions": {"history": False, "watchlist": True}, "providers": [SIMKL]}, None))["results"][0]
+    assert row["outcome"] == {"watchlist": "watched"}
+    assert row["watchlist_skipped"] == "watched_off_watchlist" and "watchlist" not in row
+
+
 @pytest.mark.parametrize("saved", [False, True])
 def test_a_changed_score_is_rated_now_and_a_first_score_keeps_the_watch_date(calls, monkeypatch, saved) -> None:
     monkeypatch.setattr(manualAPI, "_has_saved_record", lambda feature, *a: saved)
@@ -577,6 +586,22 @@ def test_quick_add_targets_report_rating_types_sync_pairs_and_undated_support(mo
     assert row["undated_write"] is True
 
 
+@pytest.mark.parametrize("typ,path", [("movie", "movie"), ("show", "tv")])
+def test_search_rows_keep_the_rating_and_genres_tmdb_already_sends(typ: str, path: str, monkeypatch) -> None:
+    from api import metaAPI
+
+    calls: list[str] = []
+    rows = [
+        {"id": 11, "title": "Rated", "release_date": "2020-01-01", "vote_average": 7.84, "vote_count": 900, "genre_ids": [878, 12]},
+        {"id": 12, "title": "Bare"},
+    ]
+    monkeypatch.setattr(metaAPI, "load_config", lambda: {"tmdb": {"api_key": "k"}})
+    monkeypatch.setattr(metaAPI, "_tmdb_get_json", lambda url, params=None, **kw: calls.append(url) or {"results": rows})
+    found = json.loads(metaAPI.api_metadata_search(q="rated", typ=typ, year=None, limit=10).body)["results"]
+    assert [(row["vote_average"], row["vote_count"], row["genre_ids"]) for row in found] == [(7.84, 900, [878, 12]), (None, 0, [])]
+    assert calls == [f"https://api.themoviedb.org/3/search/{path}"]
+
+
 def test_trending_needs_a_tmdb_key_and_returns_search_shaped_rows(monkeypatch) -> None:
     from api import metaAPI
 
@@ -919,7 +944,7 @@ def test_punchplay_does_not_resend_when_it_cannot_tell(monkeypatch, error, singl
     assert len(keys) == expected
 
 
-@pytest.mark.parametrize("status,single,sent", [(503, True, 1), (500, True, 1), (429, True, 5), (503, False, 5), (500, False, 3)])
+@pytest.mark.parametrize("status,single,sent", [(503, True, 1), (500, True, 1), (429, True, 1), (503, False, 5), (500, False, 3)])
 def test_mdblist_does_not_resend_after_an_unclear_answer(monkeypatch, tmp_path, status, single, sent) -> None:
     calls: list[str] = []
 
